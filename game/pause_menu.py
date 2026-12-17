@@ -1,0 +1,531 @@
+"""START menu on the map: deck editor, card album, medal case, options, save, close."""
+import time
+
+import pygame
+
+import tcg_ui as U
+from tcg import text as T
+from tcg.cards import CARDS, DECK_SIZE
+
+import player
+import tcg_decks as D
+
+
+def sort_key(cid):
+    c = CARDS[cid]
+    order = {"pokemon": 0, "trainer": 1, "energy": 2}[c.kind]
+    return (order, c.type or "", c.stage or 0, c.name, cid)
+
+
+class PauseMenu:
+    def __init__(self, screen, inner_context):
+        self.screen = screen
+        self.ic = inner_context
+        self.pd = inner_context.player_data
+        self.input = U.Input()
+        self.mode = "main"
+        self.message = ""
+        self.main = U.ListMenu([U.Entry("Deck", "deck"), U.Entry("Album", "album"), U.Entry("Medals", "medals"),
+                                U.Entry("Options", "options"), U.Entry("Save", "save"),
+                                U.Entry("Quit", "quit"), U.Entry("Close", "close")], "", font=U.F32, row_h=42)
+        self.quit_armed = False
+        self.medal_index = 0
+        self.medal_page = 0      # 0: TCG Island, 1: Neo Continent
+        self.option_index = 0
+        self.open = True
+        self.opened_at = time.time()
+        import pause_art
+        self.main.rows = pause_art.row_rects(len(self.main.entries))   # taps on the drawn rows
+        self.main.rect = pause_art.menu_rect()
+
+    # ---------------------------------------------------------------- deck editor
+    def open_deck(self):
+        if not self.pd.card_pool:
+            self.message = "You don't have any cards yet. Talk to Dr. Mason!"
+            return
+        import deck_slots
+        self.slots = deck_slots.DeckSlots(self.pd)         # the four decks first (user, 2026-12-16)
+        self.mode = "decks"
+
+    def edit_slot(self, i):
+        import deck_editor
+        self.editor = deck_editor.DeckEditor(self.pd)     # Master Duel style (user, 2026-12-16)
+        if i != self.editor.slot:
+            self.editor.set_slot(i)
+        self.mode = "deck"
+
+    def build_deck_menu(self, index):
+        entries = []
+        for cid in sorted(self.pd.card_pool, key=sort_key):
+            c = CARDS[cid]
+            n, owned = self.work.get(cid, 0), self.pd.card_pool[cid]
+            icons = [c.type] if c.kind == "pokemon" else ([c.energyType] if c.kind == "energy" else [])
+            entries.append(U.Entry(T.clean(c.name), cid, card=c, icons=icons, right="%d/%d" % (n, owned),
+                                   color=U.BLACK if n else U.GREY))
+        total = sum(self.work.values())
+        self.deck_menu = U.ListMenu(entries, "Deck %d/%d   (Left/Right: -/+)" % (total, DECK_SIZE), index=index)
+
+    def change(self, cid, d):
+        c = CARDS[cid]
+        n = self.work.get(cid, 0) + d
+        cap = D.player_copy_limit(c)        # forbidden cards follow Unlimited mode
+        basic_energy = cap is None
+        limit = self.pd.card_pool[cid] if basic_energy else min(cap, self.pd.card_pool[cid])
+        if n < 0 or n > limit or (d > 0 and sum(self.work.values()) >= DECK_SIZE):
+            return
+        same_name = sum(v for k, v in self.work.items() if CARDS[k].name == c.name and k != cid)
+        if d > 0 and not basic_energy and same_name + n > cap:
+            return
+        self.work[cid] = n
+        if not n:
+            del self.work[cid]
+        self.build_deck_menu(self.deck_menu.index)
+
+    def close_deck(self):
+        total = sum(self.work.values())
+        if total == DECK_SIZE:
+            if not any(CARDS[k].kind == "pokemon" and CARDS[k].stage == 0 for k in self.work):
+                self.message = "Your deck needs at least one Basic Pokemon."
+                return
+            self.pd.deck = self.work
+            self.message = "Deck saved."
+        else:
+            self.message = "A deck needs exactly %d cards (it had %d). Changes discarded." % (DECK_SIZE, total)
+        self.mode = "main"
+
+    # ---------------------------------------------------------------- loop
+    def update(self, event_list):
+        if self.mode == "decks":
+            event_list = self.slots.type_events(event_list)      # naming a deck: letters go to its name
+        if self.mode == "deck":
+            event_list = self.editor.drag_events(event_list)     # drag & drop cards (user, 2026-12-16)
+        presses, taps = self.input.read(event_list)
+        if self.mode == "main":
+            if "start" in presses:
+                self.open = False
+                return
+            before = self.main.index
+            r = self.main.handle(presses, taps)
+            if self.main.index != before:
+                self.message = ""
+                self.quit_armed = False
+            if r:
+                if r[0] == "cancel":
+                    self.open = False
+                elif r[1].value == "close":
+                    self.open = False
+                elif r[1].value == "quit":
+                    # Quit to the title, after a Yes / No (user, 2026-12-16)
+                    import audio
+                    audio.sfx("select")
+                    self.quit_menu = U.ListMenu([U.Entry("Yes", True), U.Entry("No", False)],
+                                                "Do you want to quit to title screen?", font=U.F32, row_h=46, index=1)
+                    self.mode = "quit_confirm"
+                elif r[1].value == "save":
+                    import map_helpers
+                    map_helpers.autosave(self.ic)
+                    import audio
+                    audio.sfx("save")
+                    self.message = "Game saved."
+                elif r[1].value == "deck":
+                    self.message = ""
+                    self.open_deck()
+                elif r[1].value == "album":
+                    self.message = ""
+                    import album
+                    self.album = album.Album(self.pd)      # a binder of every card (user, 2026-12-16)
+                    self.mode = "album"
+                elif r[1].value == "medals":
+                    self.message = ""
+                    self.mode = "medals"
+                elif r[1].value == "options":
+                    self.message = ""
+                    self.option_index = 0
+                    self.mode = "options"
+        elif self.mode == "quit_confirm":
+            r = self.quit_menu.handle(presses, taps)
+            if r and r[0] == "select" and r[1].value:
+                self.open = False
+                self.ic.phase_handler.set_game_phase("quit_title")
+            elif r and (r[0] == "cancel" or r[0] == "select"):
+                self.mode = "main"
+        elif self.mode == "medals":
+            self.update_medals(presses, taps)
+        elif self.mode == "album":
+            self.album.update(presses, taps)
+            if self.album.done:
+                self.mode = "main"
+        elif self.mode == "options":
+            self.update_options(presses, taps)
+        elif self.mode == "decks":
+            self.slots.update(presses, taps)
+            r = self.slots.result
+            self.slots.result = None
+            if r == "back":
+                self.mode = "main"
+            elif r and r[0] == "edit":
+                self.edit_slot(r[1])
+        elif self.mode == "deck":
+            self.editor.update(presses, taps)
+            if self.editor.result:
+                if self.editor.result == "save":
+                    ed = self.editor                     # the four slots; the saved one is in use
+                    self.pd.decks = [dict(x) for x in ed.works]
+                    self.pd.deck_slot = ed.active
+                    self.pd.deck = dict(ed.works[ed.active])
+                    self.message = ed.saved_note
+                    self.slots.say(ed.saved_note)
+                self.mode = "decks"                       # back to the four decks
+        self.draw()
+
+    def draw(self):
+        s = self.screen
+        if self.mode == "main":
+            import pause_art
+            holder = getattr(self.ic, "map_holder", None)
+            place = pause_art.place_name(getattr(holder, "current_map", None))
+            entries = [(e.value, e.label) for e in self.main.entries]
+            fits = pause_art.draw(s, self.pd, place, entries, self.main.index, self.message,
+                                  time.time() - self.opened_at)
+            if self.message and not fits:
+                U.gbc_help(s, self.message, (4, 456, 632, 116))
+        elif self.mode == "quit_confirm":
+            import pause_art
+            holder = getattr(self.ic, "map_holder", None)
+            place = pause_art.place_name(getattr(holder, "current_map", None))
+            entries = [(e.value, e.label) for e in self.main.entries]
+            pause_art.draw(s, self.pd, place, entries, self.main.index, "Unsaved progress will be lost.",
+                           time.time() - self.opened_at)
+            U.dim(s, 120)
+            self.quit_menu.draw(s, pygame.Rect(40, 180, 560, 170))
+        elif self.mode == "medals":
+            self.draw_medals()
+        elif self.mode == "album":
+            import display
+            display.want_canvas(self.album.draw())
+        elif self.mode == "options":
+            self.draw_options()
+        elif self.mode == "decks":
+            import display
+            display.want_canvas(self.slots.draw())
+        elif self.mode == "deck":
+            import display
+            display.want_canvas(self.editor.draw())
+        else:
+            U.dim(s, 170)
+            cur = self.deck_menu.current
+            if cur and cur.card is not None:
+                U.card_panel(s, cur.card, (16, 20))
+            self.deck_menu.draw(s, pygame.Rect(270, 12, 362, 436))
+            U.help_box(s, "Add or remove copies. The deck must have exactly 60 cards.", (4, 456, 632, 116))
+
+    # ---------------------------------------------------------------- album
+    def album_entries(self):
+        """(label, set id) for each island set."""
+        import shop
+        return [(shop.D.SET_NAMES[sid], sid) for sid in shop.SHOP_SETS]
+
+    def draw_album(self):
+        import shop
+        import pack_art
+        s = self.screen
+        U.dim(s, 170)
+        for e in self.album.entries:
+            have, total = shop.owned(self.pd, e.value)
+            e.right = "%d/%d" % (have, total)
+        self.album.draw(s, pygame.Rect(16, 20, 300, 300))
+        sid = self.album.current.value
+        rect = pygame.Rect(328, 20, 296, 300)
+        U.box(s, rect)
+        art = pack_art.set_pack_sprites(sid)[0]
+        if art.get_height() > rect.h - 24:
+            f = (rect.h - 24) / art.get_height()
+            art = pygame.transform.scale(art, (int(art.get_width() * f), int(art.get_height() * f)))
+        s.blit(art, art.get_rect(center=rect.center))
+        have, total = shop.owned(self.pd, sid)
+        bar = pygame.Rect(36, 352, 568, 20)
+        U.box(s, pygame.Rect(16, 332, 608, 232))
+        pygame.draw.rect(s, (200, 204, 228), bar)
+        pygame.draw.rect(s, (56, 168, 80), (bar.x, bar.y, bar.w * have // max(1, total), bar.h))
+        pygame.draw.rect(s, U.NAVY, bar, 2)
+        copies = sum(n for k, n in self.pd.card_pool.items() if CARDS[k].set == sid)
+        lines = ["%s: %d of %d different cards (%d%%)." % (shop.D.SET_NAMES[sid], have, total, 100 * have // max(1, total)),
+                 "%d copies in all." % copies,
+                 "Buy its packs at the airport card shop, or win them in duels."]
+        y = 388
+        for line in lines:
+            for part in U.wrap(line, U.F24, 568):
+                U.text(s, part, (36, y), U.F24)
+                y += 30
+
+    # ---------------------------------------------------------------- medal case
+    SLOTS = None
+
+    MEDAL_PAGES = ["TCG ISLAND", "NEO CONTINENT"]
+
+    def medal_slots(self):
+        """(name, got, center) for the 8 club medals, the Cup and the Crown; on the Neo page, the
+        8 Neo club medals ("Neo Flying"...)."""
+        import tcg_decks
+        pd = self.pd
+        if self.medal_page == 1:
+            got = set(tcg_decks.neo_medals(pd.beaten))
+            return [("Neo " + club, club in got, (116 + (i % 4) * 136, 124 + (i // 4) * 150))
+                    for i, club in enumerate(tcg_decks.NEO_CLUBS)]
+        got = set(tcg_decks.medals(pd.beaten))
+        out = []
+        for i, club in enumerate(tcg_decks.CLUBS):
+            out.append((club, club in got, (116 + (i % 4) * 136, 104 + (i // 4) * 120)))
+        out.append(("Cup", bool(pd.event_flags.get("cup_wins")), (252, 344)))
+        out.append(("Crown", bool(pd.event_flags.get("champion")), (388, 344)))
+        return out
+
+    def update_medals(self, presses, taps):
+        import audio
+        slots = self.medal_slots()
+        n = len(slots)
+        i = self.medal_index
+        for b in presses:
+            if b in ("cancel", "start"):
+                audio.sfx("back")
+                self.mode = "main"
+                return
+            # left on the first column and right on the last turn the page
+            if (b == "left" and i in (0, 4, 8)) or (b == "right" and i in (3, 7, 9)):
+                self.medal_page = 1 - self.medal_page
+                audio.sfx("move")
+                slots = self.medal_slots()
+                n = len(slots)
+                row = i // 4 if i < 8 else 2
+                row = min(row, (n - 1) // 4)
+                i = row * 4 + (3 if b == "left" else 0)
+                if i >= n:
+                    i = n - 1
+                continue
+            if b == "left":
+                i = i - 1
+            elif b == "right":
+                i = i + 1
+            elif b == "up":
+                i = {8: 1, 9: 2}.get(i, i - 4 if i >= 4 else i)
+            elif b == "down":
+                i = {4: 8, 5: 8, 6: 9, 7: 9}.get(i, i + 4 if i + 4 < n else i)
+        for pos in taps:
+            if pos[1] < 60 and (pos[0] < 200 or pos[0] > 440):   # the page arrows
+                self.medal_page = 1 - self.medal_page
+                self.medal_index = 0
+                audio.sfx("move")
+                return
+            for k, (_n, _g, c) in enumerate(slots):
+                if abs(pos[0] - c[0]) < 60 and abs(pos[1] - c[1]) < 56:
+                    i = k
+        i = max(0, min(n - 1, i))
+        if i != self.medal_index:
+            audio.sfx("move")
+        self.medal_index = i
+
+    def medal_text(self, name, got):
+        import tcg_decks
+        pd = self.pd
+        if name.startswith("Neo "):
+            club = name[4:]
+            members, leader = tcg_decks.NEO_CLUBS[club]
+            if got:
+                return "%s Medal of Neo Continent. Won from %s, Club Leader of the %s Club." % (club, leader, club)
+            left = tcg_decks.neo_members_left(club, pd.beaten)
+            if left:
+                return "%s Club on Neo Continent: beat its members (%d of %d left), then the Club Leader, %s." % (
+                    club, len(left), len(members), leader)
+            return "%s Club: every member is beaten. Only the Club Leader is left: %s!" % (club, leader)
+        if name == "Cup":
+            wins = pd.event_flags.get("cup_wins", 0)
+            if got:
+                return "Challenge Cup trophy. You have won the Cup %d time%s." % (wins, "" if wins == 1 else "s")
+            return ("Win three duels in a row at the Challenge Hall to take the Cup. You need at least %d medals "
+                    "to enter." % tcg_decks.CUP_MEDALS)
+        if name == "Crown":
+            if got:
+                return "Champion of TCG Island! You beat the four Grand Masters and Celeste at the Pokemon Dome."
+            return "Collect all %d medals, then beat the four Grand Masters and the Champion at the Pokemon Dome." % len(tcg_decks.CLUBS)
+        members, master = tcg_decks.CLUBS[name]
+        if got:
+            return "%s Medal. Won from %s, master of the %s Club." % (name, master, name)
+        left = tcg_decks.members_left(name, pd.beaten)
+        if left:
+            return "%s Club: beat its members (%d of %d left), then the master, %s." % (name, len(left), len(members), master)
+        return "%s Club: every member is beaten. Only the master is left: %s!" % (name, master)
+
+    def draw_medals(self):
+        import board_gbc as B
+        import medal_art
+        s = self.screen
+        U.dim(s, 190)
+        B.panel(s, (6, 6, 308, 216))
+        B.text(s, "MEDALS", (14, 6), B.GOLD, shadow=B.INK)
+        import tcg_decks
+        if self.medal_page == 1:
+            n, total = len(tcg_decks.neo_medals(self.pd.beaten)), len(tcg_decks.NEO_CLUBS)
+        else:
+            n, total = len(tcg_decks.medals(self.pd.beaten)), len(tcg_decks.CLUBS)
+        B.text(s, "%d / %d" % (n, total), (306, 6), B.LABEL, right=True)
+        B.text(s, "< %s >" % self.MEDAL_PAGES[self.medal_page], (160, 6), B.WHITE, shadow=B.INK, center=True)
+        slots = self.medal_slots()
+        for k, (name, got, (cx, cy)) in enumerate(slots):
+            img = medal_art.icon(name, got)
+            r = img.get_rect(center=(cx, cy - 10))
+            if k == self.medal_index:
+                box = r.inflate(28, 76).move(0, 28)
+                pygame.draw.rect(s, B.GOLD, box, 4)
+                pygame.draw.rect(s, (56, 64, 128), box.inflate(-8, -8))
+            s.blit(img, r.topleft)
+            label = {"Cup": "Cup", "Crown": "Champion"}.get(name, name.replace("Neo ", ""))
+            img_t = B.FONT.render(label, False, B.WHITE if got else (104, 104, 140))
+            s.blit(img_t, (cx - img_t.get_width() // 2, cy + 22))
+        name, got, _c = slots[self.medal_index]
+        U.gbc_help(s, self.medal_text(name, got), (4, 456, 632, 116))
+
+    # ---------------------------------------------------------------- options
+    BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("text", "Text speed"), ("duel", "Duel speed"),
+                    ("screen", "Screen"), ("hdcards", "Cards"), ("orient", "View"), ("touch", "Touch pad"),
+                    ("touchedit", "Edit touch pad")]
+    ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
+
+    @property
+    def OPTIONS(self):
+        """The rows: Unlimited mode once the game is beaten, and the Grand Master level with it on."""
+        import options
+        rows = list(self.BASE_OPTIONS)
+        if options.UNLOCKED:
+            rows.append(("unlimited", "Unlimited"))
+        if getattr(self.ic, "map_holder", None) is not None:     # in a game, not on the start menu
+            rows.append(("difficulty", "Difficulty"))       # (Grand Master is now the Very Hard difficulty)
+        return rows + [("done", "Done")]
+
+    @property
+    def ROW_H(self):
+        n = len(self.OPTIONS)
+        return min(30, (216 - self.ROW_Y0 - 4) // n)          # all rows inside the panel
+    OPTION_HELP = {
+        "music": "Music volume. Left/Right to change it, 0 turns the music off.",
+        "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
+        "text": "How fast the words appear in a conversation. A shows the whole page at once.",
+        "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
+        "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
+                  "Game Boy Color picture alone. Turn your phone upright to play it like a Game Boy.",
+        "hdcards": "HD: sharp card pictures in duels, the deck editor, packs and the album. Normal: lighter, "
+                   "for a smoother game on slower phones.",
+        "orient": "How you hold the phone. Horizontal: sideways. Vertical: upright, like a Game Boy.",
+        "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
+                 "Off: never.",
+        "touchedit": "Move the buttons on the screen, change their size and how see-through they are.",
+        "done": "Save the options and go back.",
+        "unlimited": "Unlimited mode. Off: forbidden cards stay forbidden. Symmetric: no limits, for you and the "
+                     "CPU. Asymmetric: no limits for you only.",
+        "difficulty": "Left makes the game easier. It can never be made harder again in this save!",
+    }
+    ROW_Y0 = 40          # board units
+
+    def option_row_rect(self, i):
+        return pygame.Rect(14 * 2, (self.ROW_Y0 + i * self.ROW_H) * 2 - 6, 292 * 2, self.ROW_H * 2 - 4)
+
+    def close_options(self):
+        import audio
+        import options
+        options.save()
+        audio.sfx("back")
+        self.mode = "main"
+        self.message = "Options saved."
+
+    def option_action(self, key):
+        import audio
+        if key == "done":
+            self.close_options()
+        elif key == "touchedit":
+            import controls
+            audio.sfx("select")
+            controls.open_editor()
+
+    def update_options(self, presses, taps):
+        import audio
+        import options
+        i = self.option_index
+        for b in presses:
+            if b in ("cancel", "start"):
+                self.close_options()
+                return
+            key = self.OPTIONS[i][0]
+            if b == "up" and i > 0:
+                i -= 1
+                audio.sfx("move")
+            elif b == "down" and i < len(self.OPTIONS) - 1:
+                i += 1
+                audio.sfx("move")
+            elif b in ("left", "right") and key not in self.ACTIONS:
+                if options.change(key, -1 if b == "left" else 1):
+                    audio.sfx("move" if key != "sfx" else "select")
+            elif b == "affirm":
+                if key in self.ACTIONS:
+                    self.option_index = i
+                    self.option_action(key)
+                    return
+                if options.change(key, 1) or options.change(key, -99):
+                    audio.sfx("select")
+        for pos in taps:
+            for k in range(len(self.OPTIONS)):
+                r = self.option_row_rect(k)
+                if r.collidepoint(pos):
+                    i = k
+                    key = self.OPTIONS[k][0]
+                    if key in self.ACTIONS:
+                        self.option_index = i
+                        self.option_action(key)
+                        return
+                    # the left half of the value turns it down, the right half up
+                    if pos[0] > r.x + 300:
+                        options.change(key, -1 if pos[0] < r.x + 300 + (r.w - 300) // 2 else 1)
+                        audio.sfx("move")
+        self.option_index = i
+
+    def draw_options(self):
+        import board_gbc as B
+        import options
+        self.option_index = min(self.option_index, len(self.OPTIONS) - 1)
+        s = self.screen
+        U.dim(s, 190)
+        B.panel(s, (6, 6, 308, 210))
+        B.text(s, "OPTIONS", (14, 6), B.GOLD, shadow=B.INK)
+        for i, (key, name) in enumerate(self.OPTIONS):
+            y = self.ROW_Y0 + i * self.ROW_H
+            sel = i == self.option_index
+            if sel:
+                r = self.option_row_rect(i)
+                pygame.draw.rect(s, (56, 64, 128), r)
+                pygame.draw.rect(s, B.GOLD, r, 2)
+            if key in self.ACTIONS:
+                B.text(s, name, (160, y), B.WHITE if sel else B.LABEL, shadow=B.INK, center=True)
+                continue
+            B.text(s, name, (22, y), B.WHITE if sel else B.LABEL, shadow=B.INK)
+            v = options.VALUES[key]
+            lo, hi = 0, options.top(key)
+            arrow_l = B.WHITE if v > lo else (72, 72, 110)
+            arrow_r = B.WHITE if v < hi else (72, 72, 110)
+            B.text(s, "<", (160, y), arrow_l)
+            B.text(s, ">", (296, y), arrow_r, right=True)
+            if key in ("music", "sfx"):
+                # ten little blocks, lit up to the volume
+                for k in range(options.VOLUME_STEPS):
+                    on = k < v
+                    x = 174 + k * 11
+                    h = 4 + k
+                    B.fill(s, (x, y + 18 - h, 8, h), B.GOLD if on else (48, 48, 88))
+                    if on:
+                        B.fill(s, (x, y + 18 - h, 8, 1), (255, 240, 160))
+            else:
+                B.text(s, options.label(key), (229, y), B.WHITE, shadow=B.INK, center=True)
+        key = self.OPTIONS[self.option_index][0]
+        import options
+        import display
+        if key == "orient" and options.VALUES["orient"] != display.VIEW_AT_START:
+            U.gbc_help(s, "View mode will change on the next restart", (4, 456, 632, 116))
+        else:
+            U.gbc_help(s, self.OPTION_HELP[key], (4, 456, 632, 116))

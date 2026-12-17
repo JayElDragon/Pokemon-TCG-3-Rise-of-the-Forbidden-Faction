@@ -1,0 +1,314 @@
+'''Note: I use several singleton classes because I replace variables in-
+place a lot, and if I try to manually change it, Python sometimes breaks
+the connection to the replaced object.
+
+Instead, I wrap the variable in a class and call class functions to replace
+the variable without breaking the connections to the wrapper object.'''
+
+import pygame
+import os
+import overworld_event_managers as oem
+import characters
+import ui
+import map_managers
+import mapinfo
+import player
+import numpy as np
+import animation
+import cutscenes
+import key_mappings
+
+class TempExitList():
+    '''called when the player moves into a new map, so I'm not 
+    instantiating the trigger class 60 times a second.'''
+    def __init__(self,map_holder,player_character):
+        temp_list=[]
+        triggers=getattr(map_holder.current_map,"step_triggers",[])
+        
+        for trigger in triggers:
+            temp_list.append(trigger())
+        self.temp_list=temp_list
+
+class MovementLock():
+    def __init__(self,locked=False):
+        self.locked=locked
+    
+    def __bool__(self):
+        if self.locked:
+            return True
+        else:
+            return False
+    
+    def lock(self):
+        self.locked=True
+        
+    def unlock(self):
+        self.locked=False
+
+class CurrentNPCs:
+    def __init__(self,screen,current_map_class,current_dialogue,overworld_event_manager,map_input_lock,player_character,player_data):
+        self.current_dialogue=current_dialogue
+        self.overworld_event_manager=overworld_event_manager
+        self.map_input_lock=map_input_lock
+        self.player_character=player_character
+        self.spritesheet_yellow=characters.spritesheet_yellow
+        self.spritesheet_crystal=characters.spritesheet_crystal
+        self.spritesheet_tcg2=characters.spritesheet_tcg2
+        self.screen=screen
+        self.player_data=player_data
+        self.reset(current_map_class)
+
+    def reset(self,current_map_class):
+        self.current_npcs=[]
+        for npc in getattr(current_map_class(),"npcs",[]):
+            if npc not in self.player_data.removed_npcs:
+                n = npc()
+                if hasattr(n, "place"):          # an NPC whose spot depends on the story
+                    n.place(self.player_data)
+                self.current_npcs.append(n)
+
+    def add_new_temp_npc(self,npc):
+        self.current_npcs.append(npc())
+
+
+class InnerContext:
+    def __init__(self,map_holder,player_character,event_list,screen,map_input_lock,current_dialogue,temp_exit_list,event_manager,collision_manager,current_npcs,phase_handler,player_data,animation_manager,camera):
+        self.map_holder=map_holder
+        self.player_character=player_character
+        self.event_list=event_list
+        self.screen=screen
+        self.map_input_lock=map_input_lock
+        self.current_dialogue=current_dialogue
+        self.temp_exit_list=temp_exit_list
+        self.event_manager=event_manager
+        self.collision_manager=collision_manager
+        self.current_npcs=current_npcs
+        self.phase_handler=phase_handler
+        self.player_data=player_data
+        self.prevent_step_trigger=False
+        self.animation_manager=animation_manager
+        self.camera=camera
+        
+    def disable_prevent_step_trigger(self):
+        self.prevent_step_trigger = False
+
+    def perceptual_greyscale(self,surface):
+        """Convert a surface to greyscale efficiently using numpy and preserve transparency."""
+        arr = pygame.surfarray.pixels3d(surface)
+        alpha = pygame.surfarray.pixels_alpha(surface)
+
+        grey = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]).astype(np.uint8)
+        grey_arr = np.stack((grey, grey, grey), axis=-1)
+
+        grey_surface = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        pygame.surfarray.blit_array(grey_surface, grey_arr)
+        pygame.surfarray.pixels_alpha(grey_surface)[:] = alpha
+
+        return grey_surface
+
+class Camera:
+    def __init__(self,collision_manager,player_character):
+        self.x_offset=0
+        self.y_offset=0
+        self.x_offset_offset=0
+        self.y_offset_offset=0
+        self.collision_manager=collision_manager
+        self.player_character=player_character
+
+    def update(self):
+        self.x_offset = -max(0, min(self.collision_manager.background_image.get_width() - 640, (self.player_character.rect.centerx - 320)))
+        self.y_offset = -max(0, min(self.collision_manager.background_image.get_height() - 576, (self.player_character.rect.centery - 288)))
+        self.x_offset+=self.x_offset_offset
+        self.y_offset+=self.y_offset_offset
+
+    def offset_offset_reset(self):
+        self.x_offset_offset=0
+        self.y_offset_offset=0
+    
+
+class Context:
+    def __init__(self,screen,phase_handler,fresh=False,hero_kind=None,hero_name=None,carry=None,difficulty=None):
+
+        self.player_data=player.PlayerData(current_map_class=mapinfo.MasonCenter)
+        saved=None
+        try:
+            saved=None if fresh else player.read_save()   # fresh: New Game from the start menu
+        except Exception as e:
+            print("could not read save:", e)
+        if saved:
+            self.player_data.load_json(saved)
+        self.pause_menu=None
+        if fresh and hero_kind:                 # New Game: the protagonist picked in the start menu
+            import hero
+            self.player_data.hero = hero_kind
+            self.player_data.player_name = hero_name or hero.HEROES[hero_kind]["name"]
+        if fresh:                               # the difficulty picked on the start menu
+            self.player_data.event_flags["difficulty"] = difficulty or "normal"
+        if fresh and carry is not None:         # New Game+: every card collected, Unlimited mode still there
+            self.player_data.card_pool = dict(carry.card_pool)
+            for f in ("unlimited", "forbidden_gift"):
+                self.player_data.event_flags[f] = bool(carry.event_flags.get(f))
+            self.player_data.event_flags["ng_plus"] = int(carry.event_flags.get("ng_plus", 0) or 0) + 1
+        import ff_base
+        import hero
+        ff_base.PD = self.player_data   # the FF Base rooms read what is already done
+        import options
+        options.UNLOCKED = bool(self.player_data.event_flags.get("unlimited"))   # Unlimited mode, after the credits
+        import neo_flight
+        neo_flight.PD = self.player_data
+        import difficulty as _difficulty
+        _difficulty.PD = self.player_data
+        hero.PD = self.player_data      # and everything that shows the protagonist
+
+        self.screen=screen
+        self.starting_map_class=self.player_data.current_map_class
+        #self.starting_map_class=mapinfo.TestMap
+
+        self.pc_sprite = hero.sprites(self.player_data)
+
+        #self.player_character=characters.Player(448,640+192, self.pc_sprite,"up")
+        px,py=(self.player_data.x,self.player_data.y) if self.player_data.x is not None else (448,832)
+        self.player_character=characters.Player(px,py, self.pc_sprite,self.player_data.facing or "up")
+
+        self.map_holder=map_managers.CurrentMapContainer(self.starting_map_class)
+
+        self.current_dialogue=ui.Dialogue(self.screen,"")
+
+        self.temp_exit_list=TempExitList(self.map_holder,self.player_character)
+         
+        self.map_input_lock=MovementLock()
+
+        self.overworld_event_manager = oem.OverworldEventManager(self.map_input_lock)
+
+        self.event_list=[]
+
+        self.current_npcs=CurrentNPCs(self.screen,self.starting_map_class,self.current_dialogue,self.overworld_event_manager,self.map_input_lock,self.player_character,self.player_data)
+
+        self.collision_manager=map_managers.CollisionManager(self.map_holder.current_map.bg_image, self.player_character,self.screen,self.current_dialogue,self.overworld_event_manager,self.map_input_lock,obstacles=self.map_holder.current_map.obstacles,npcs=self.current_npcs)
+
+        self.animation_manager=animation.AnimationManager()
+
+        self.camera=Camera(self.collision_manager,self.player_character)
+
+        self.inner_context=InnerContext(self.map_holder,self.player_character,self.event_list,self.screen,self.map_input_lock,self.current_dialogue,self.temp_exit_list,self.overworld_event_manager,self.collision_manager,self.current_npcs,phase_handler,self.player_data,self.animation_manager,self.camera)
+
+        if self.player_data.currently_greyscale:
+            self.map_holder.current_map.bg_image.blit(self.inner_context.perceptual_greyscale(self.map_holder.current_map.bg_image),(0,0))
+
+        if not self.player_data.event_flags["opening_cutscene"]:
+            cutscenes.opening_cutscene_events(self.inner_context)
+            self.player_data.event_flags["opening_cutscene"]=True
+
+    def update(self,event_list):
+        self._update(event_list)
+        import neo_clubs
+        import ending
+        if neo_clubs.greyscale_room(self.map_holder.current_map) or ending.GREY:
+            neo_clubs.grey_screen(self.screen)   # the Colorless Club, and the ending's flashback: all grey
+
+    def _draw_wide(self):
+        """On a screen wider than the picture: the same map and characters, wider, for the sides."""
+        import display
+        import neo_flight
+        wide = display.wide_surface()
+        if wide is None or isinstance(self.map_holder.current_map, neo_flight.PlaneCabinNight):
+            return
+        extra = (wide.get_width() - display.W) // 2
+        ox = self.camera.x_offset + self.camera.x_offset_offset + extra
+        oy = self.camera.y_offset + self.camera.y_offset_offset
+        bg = self.collision_manager.background_image
+        import overworld_paths
+        if overworld_paths.handles(self.inner_context):
+            # the island maps: the sea goes on past the map's edge (its top-left tile, repeated)
+            tile = bg.subsurface((0, 0, 64, 64))
+            for y in range((oy % 64) - 64, display.H, 64):
+                for x in range((ox % 64) - 64, wide.get_width(), 64):
+                    wide.blit(tile, (x, y))
+        else:
+            wide.fill(display.BORDER)
+        wide.blit(bg, (ox, oy))
+        if not self.player_data.currently_greyscale:
+            import map_anim
+            map_anim._tick[0] -= 1          # the same frame as the picture in the middle
+            map_anim.draw(wide, self.map_holder.current_map, ox, oy)
+        for npc in self.current_npcs.current_npcs:
+            npc.sprite.draw(wide, ox, oy, self.inner_context)
+        self.player_character.draw(wide, ox, oy, self.inner_context)
+        wide.blit(self.screen, (extra, 0), pygame.Rect(0, 0, display.W, display.H))   # what is on the picture already
+        display.show_wide()
+
+    def _update(self,event_list):
+        self.event_list[:]=event_list
+        for event in self.event_list:
+            if event.type == pygame.QUIT:
+                running = False
+        
+        self.animation_manager.update()
+        
+        self.camera.update()
+        self.screen.blit(self.collision_manager.background_image, (self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset))
+        if not self.player_data.currently_greyscale:
+            import map_anim
+            map_anim.draw(self.screen, self.map_holder.current_map, self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset)
+
+        for npc in self.current_npcs.current_npcs:
+            # NPCs walk in place, as in the original; one marked `still` (Malinda in the opening) stands still
+            # (user, 2026-12-16)
+            sp = npc.sprite
+            if not sp.pixels_remaining and not getattr(sp, "still", False):
+                sp.walk_in_place()
+            elif not sp.pixels_remaining:
+                d = getattr(sp, "facing_direction", "down")
+                if sp.image in (getattr(sp, "walking_%s_1" % d, None), getattr(sp, "walking_%s_2" % d, None)):
+                    sp.image = getattr(sp, "facing_" + d, sp.image)     # off the mid-step frame
+            npc.sprite.draw(self.screen,self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset,self.inner_context)
+        
+        keys = pygame.key.get_pressed()
+        
+        self.player_character.draw(self.screen, self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset,self.inner_context)
+
+        self.animation_manager.draw()
+        self._draw_wide()
+
+        import neo_flight
+        neo_flight.draw_world(self)      # the nightmare's dark and the jittering stranger
+        import room_fade
+        room_fade.draw(self.screen)      # the fade between rooms
+
+        if self.pause_menu:
+            self.pause_menu.update(self.event_list)
+            if not self.pause_menu.open:
+                self.pause_menu=None
+                import audio
+                audio.sfx("close")
+                self.map_input_lock.unlock()
+            return
+
+        if not self.map_input_lock and not self.player_character.pixels_remaining:
+            for event in self.event_list:
+                if event.type==pygame.KEYDOWN and key_mappings.is_key(event.key,"start"):
+                    import pause_menu
+                    self.pause_menu=pause_menu.PauseMenu(self.screen,self.inner_context)
+                    import audio
+                    audio.sfx("open")
+                    self.map_input_lock.lock()
+                    return
+
+        import overworld_paths
+        if not self.map_input_lock and overworld_paths.handles(self.inner_context):
+            overworld_paths.update(self.inner_context, keys)    # the islands: from place to place
+        elif not self.map_input_lock:
+            
+            #takes keyboad input, converts it to commands which are stored in the player_character object
+            self.player_character.process_input(keys) 
+            
+            #checks to see if the current movement command would be blocked by an obstacle
+            can_move_bool=self.collision_manager.can_move()
+            
+            #if not blocked, start movement. If blocked, change facing.
+            self.player_character.move_character(can_move_bool)
+
+
+        map_managers.check_all_interactions(self.inner_context)
+
+        self.overworld_event_manager.run_next_event()

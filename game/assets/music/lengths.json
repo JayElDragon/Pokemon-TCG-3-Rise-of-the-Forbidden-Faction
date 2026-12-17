@@ -1,0 +1,340 @@
+{
+ "airport": {
+  "length": 38.4,
+  "loop": true
+ },
+ "bash_sting": {
+  "length": 3.3224943310657595,
+  "loop": true
+ },
+ "booster": {
+  "length": 6.1,
+  "loop": false
+ },
+ "challenge_hall": {
+  "length": 66.20689342403628,
+  "loop": true
+ },
+ "champion_celeste": {
+  "length": 79.1208843537415,
+  "loop": true,
+  "intro": 5.274716553287982
+ },
+ "champion_win": {
+  "length": 3.3833333333333333,
+  "loop": true
+ },
+ "club": {
+  "length": 66.66666666666667,
+  "loop": true
+ },
+ "club_bug": {
+  "length": 53.333333333333336,
+  "loop": true
+ },
+ "club_colorless": {
+  "length": 52.363628117913834,
+  "loop": true
+ },
+ "club_dark": {
+  "length": 57.59997732426304,
+  "loop": true
+ },
+ "club_fighting": {
+  "length": 73.84614512471656,
+  "loop": true
+ },
+ "club_fire": {
+  "length": 68.57142857142857,
+  "loop": true,
+  "intro": 4.285714285714286
+ },
+ "club_flying": {
+  "length": 51.42857142857143,
+  "loop": true,
+  "intro": 4.285714285714286
+ },
+ "club_ghost": {
+  "length": 68.57142857142857,
+  "loop": true
+ },
+ "club_grass": {
+  "length": 78.36734693877551,
+  "loop": true
+ },
+ "club_ground": {
+  "length": 57.59997732426304,
+  "loop": true
+ },
+ "club_ice": {
+  "length": 62.60868480725624,
+  "loop": true
+ },
+ "club_lightning": {
+  "length": 64.0,
+  "loop": true,
+  "intro": 4.0
+ },
+ "club_metal": {
+  "length": 73.84614512471656,
+  "loop": true,
+  "intro": 4.615374149659864
+ },
+ "club_psychic": {
+  "length": 87.27272108843538,
+  "loop": true
+ },
+ "club_rock": {
+  "length": 76.8,
+  "loop": true
+ },
+ "club_science": {
+  "length": 68.57142857142857,
+  "loop": true
+ },
+ "club_water": {
+  "length": 60.0,
+  "loop": true,
+  "intro": 5.0
+ },
+ "credits": {
+  "length": 63.15789115646258,
+  "loop": true
+ },
+ "cup_vega": {
+  "length": 58.53659863945578,
+  "loop": true,
+  "intro": 2.926825396825397
+ },
+ "dance": {
+  "length": 69.39759637188209,
+  "loop": true
+ },
+ "dance_dark": {
+  "length": 72.91138321995464,
+  "loop": true
+ },
+ "defeat": {
+  "length": 10.17142857142857,
+  "loop": false
+ },
+ "desert": {
+  "length": 70.24390022675738,
+  "loop": true
+ },
+ "dome": {
+  "length": 68.1081179138322,
+  "loop": true,
+  "intro": 2.4324263038548755
+ },
+ "duel": {
+  "length": 53.333333333333336,
+  "loop": true,
+  "intro": 3.3333333333333335
+ },
+ "duel_neo": {
+  "length": 61.538480725623586,
+  "loop": true,
+  "intro": 3.0769160997732428
+ },
+ "duel_start": {
+  "length": 6.1,
+  "loop": false
+ },
+ "ex_obtained": {
+  "length": 2.8444444444444446,
+  "loop": true
+ },
+ "ff_base": {
+  "length": 72.0,
+  "loop": true
+ },
+ "ff_invasion": {
+  "length": 32.35954648526077,
+  "loop": true
+ },
+ "ff_leader": {
+  "length": 98.18183673469387,
+  "loop": true,
+  "intro": 5.45453514739229
+ },
+ "ff_lounge": {
+  "length": 64.86487528344671,
+  "loop": true
+ },
+ "ff_singers": {
+  "length": 66.97673469387755,
+  "loop": true,
+  "intro": 2.790702947845805
+ },
+ "god_imakooky": {
+  "length": 80.84208616780046,
+  "loop": true,
+  "intro": 2.526326530612245
+ },
+ "grandmaster_neo": {
+  "length": 96.77419501133787,
+  "loop": true,
+  "intro": 6.451609977324263
+ },
+ "grandmaster_tcg": {
+  "length": 102.85714285714286,
+  "loop": true,
+  "intro": 5.714285714285714
+ },
+ "gull_pier": {
+  "length": 73.84614512471656,
+  "loop": true
+ },
+ "ishihara": {
+  "length": 35.55555555555556,
+  "loop": true
+ },
+ "island": {
+  "length": 45.0,
+  "loop": true
+ },
+ "jay_goodbye": {
+  "length": 36.92308390022676,
+  "loop": true
+ },
+ "lab": {
+  "length": 62.60868480725624,
+  "loop": true
+ },
+ "malinda_dome": {
+  "length": 99.74024943310657,
+  "loop": true,
+  "intro": 6.233764172335601
+ },
+ "malinda_school": {
+  "length": 49.65517006802721,
+  "loop": true
+ },
+ "malinda_teacher": {
+  "length": 88.5,
+  "loop": true,
+  "intro": 2.6249886621315195
+ },
+ "malinda_theme": {
+  "length": 53.333333333333336,
+  "loop": true,
+  "intro": 4.444444444444445
+ },
+ "malinda_throne": {
+  "length": 75.78947845804989,
+  "loop": true
+ },
+ "mason_duel": {
+  "length": 117.3912925170068,
+  "loop": true,
+  "intro": 6.521746031746032
+ },
+ "mason_reveal": {
+  "length": 50.526326530612245,
+  "loop": true
+ },
+ "master": {
+  "length": 94.94505668934241,
+  "loop": true,
+  "intro": 2.6373696145124716
+ },
+ "master_midnight": {
+  "length": 92.5301133786848,
+  "loop": true,
+  "intro": 2.8915646258503402
+ },
+ "master_neo": {
+  "length": 55.81394557823129,
+  "loop": true,
+  "intro": 5.58140589569161
+ },
+ "medal": {
+  "length": 8.872721088435375,
+  "loop": false
+ },
+ "menu": {
+  "length": 55.38460317460317,
+  "loop": true
+ },
+ "minigame": {
+  "length": 21.818163265306122,
+  "loop": true
+ },
+ "mirror_duel": {
+  "length": 88.66666666666667,
+  "loop": true,
+  "intro": 4.666666666666667
+ },
+ "mirror_room": {
+  "length": 63.0,
+  "loop": true
+ },
+ "neo_club": {
+  "length": 72.0,
+  "loop": true
+ },
+ "neo_continent": {
+  "length": 102.85714285714286,
+  "loop": true,
+  "intro": 4.285714285714286
+ },
+ "neo_stadium": {
+  "length": 64.71909297052154,
+  "loop": true
+ },
+ "old_temple": {
+  "length": 60.0,
+  "loop": true,
+  "intro": 5.0
+ },
+ "opening": {
+  "length": 72.91138321995464,
+  "loop": true
+ },
+ "plane_day": {
+  "length": 72.0,
+  "loop": true
+ },
+ "postgame_tournament": {
+  "length": 45.714285714285715,
+  "loop": true,
+  "intro": 2.857142857142857
+ },
+ "rangers": {
+  "length": 43.636371882086166,
+  "loop": true,
+  "intro": 2.7272789115646257
+ },
+ "retro_duel": {
+  "length": 68.57142857142857,
+  "loop": true,
+  "intro": 2.857142857142857
+ },
+ "retro_master": {
+  "length": 90.94736961451247,
+  "loop": true,
+  "intro": 5.052630385487529
+ },
+ "rolando": {
+  "length": 45.714285714285715,
+  "loop": true
+ },
+ "story_clear": {
+  "length": 5.07498866213152,
+  "loop": true
+ },
+ "title": {
+  "length": 50.52630385487528,
+  "loop": true,
+  "intro": 6.31578231292517
+ },
+ "trading_post": {
+  "length": 72.0,
+  "loop": true
+ },
+ "victory": {
+  "length": 6.4,
+  "loop": false
+ }
+}

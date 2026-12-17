@@ -1,0 +1,6 @@
+.pytest_cache
+__pycache__
+*~
+*.kra-autosave.kra
+build/
+paddlewar-pygbag.py

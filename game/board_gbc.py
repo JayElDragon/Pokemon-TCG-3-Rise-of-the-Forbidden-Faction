@@ -1,0 +1,522 @@
+"""The duel board in the TCG Legacy layout, drawn GBC-style.
+
+Positions are in board units (a 320x288 grid); every unit is 2x2 screen pixels. Panels
+and the pixel font use that grid (the font at 32px is the 16px font doubled), while
+pictures (cards, symbols, card back, portraits) are drawn straight at screen resolution
+from their files, so nothing is shrunk and blown up again.
+"""
+import os
+
+import pygame
+
+Z = 2
+A = "assets"
+FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 32)
+SMALL_FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 16)
+MID_FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 24)    # the duel's messages
+
+INK = (8, 16, 32)
+WHITE = (248, 248, 240)
+GOLD = (248, 200, 48)
+RED = (216, 40, 40)
+GREEN = (64, 192, 72)
+YELLOW = (240, 208, 40)
+PANEL = (16, 16, 40)
+PANEL_EDGE = (96, 96, 152)
+LABEL = (200, 200, 232)
+GAME_BLUE, GAME_LIGHT = (0, 0, 200), (125, 125, 255)
+OPP_TINT, YOU_TINT = (255, 150, 160), (150, 175, 255)
+MID = 132  # board row where the two halves of the field meet (16:9 duel, 512 x 288 units)
+
+SYMBOL = {"Fire": "fire symbol.png", "Grass": "leaf symbol.png", "Water": "water symbol.png",
+          "Lightning": "lightning symbol.png", "Psychic": "psychic symbol.png", "Fighting": "fighting symbol.png",
+          "Darkness": "darkness symbol.png", "Metal": "metal symbol.png", "Colorless": "double colorless symbol.png"}
+STATUS = {"poisoned": ("POISON", (150, 60, 190)), "asleep": ("ASLEEP", (64, 80, 200)), "paralyzed": ("PARALYZED", (200, 160, 20)),
+          "confused": ("CONFUSED", (220, 80, 150)), "burned": ("BURNED", (220, 70, 40))}
+
+_cache = {}
+
+
+def R(r):
+    """Board rect -> screen rect."""
+    r = pygame.Rect(r)
+    return pygame.Rect(r.x * Z, r.y * Z, r.w * Z, r.h * Z)
+
+
+def P(x, y):
+    return round(x * Z), round(y * Z)
+
+
+# ---------------------------------------------------------------- pictures
+def picture(path, size=None):
+    key = (path, size)
+    img = _cache.get(key)
+    if img is None:
+        try:
+            raw = pygame.image.load(path).convert_alpha()
+        except (pygame.error, FileNotFoundError):
+            raw = pygame.Surface((240, 330))
+            raw.fill((120, 120, 140))
+        img = pygame.transform.smoothscale(raw, size) if size and size != raw.get_size() else raw
+        _cache[key] = img
+    return img
+
+
+def disc(path):
+    """The symbol PNGs are squares with opaque white corners: keep only the disc."""
+    key = ("disc", path)
+    img = _cache.get(key)
+    if img is None:
+        img = pygame.image.load(path).convert_alpha()
+        w, h = img.get_size()
+        cx, cy, rad = (w - 1) / 2, (h - 1) / 2, min(w, h) / 2 - 0.5
+        for y in range(h):
+            for x in range(w):
+                if (x - cx) ** 2 + (y - cy) ** 2 > rad * rad:
+                    img.set_at((x, y), (0, 0, 0, 0))
+        _cache[key] = img
+    return img
+
+
+def symbol(typ, d):
+    key = ("sym", typ, d)
+    img = _cache.get(key)
+    if img is None:
+        img = pygame.transform.smoothscale(disc(os.path.join(A, SYMBOL.get(typ, SYMBOL["Colorless"]))), (d * Z, d * Z))
+        _cache[key] = img
+    return img
+
+
+def native_portrait(portrait):
+    """Portraits come blown up 4x for the map: bring them back to their own 48x48 pixels."""
+    if portrait is None:
+        return None
+    key = ("portrait", id(portrait))
+    img = _cache.get(key)
+    if img is None:
+        w, h = portrait.get_size()
+        if w % 48 == 0 and h % 48 == 0 and w >= 48:
+            img = pygame.transform.scale(portrait, (48, 48))
+        else:
+            img = pygame.transform.smoothscale(portrait, (48, 48))
+        _cache[key] = (portrait, img)  # keep the source alive so id() stays unique
+        return img
+    return img[1]
+
+
+# ---------------------------------------------------------------- primitives
+def text(s, txt, pos, col=WHITE, shadow=None, right=False, center=False, small=False):
+    f = SMALL_FONT if small else FONT
+    img = f.render(txt, False, col)
+    x, y = P(*pos)
+    if right:
+        x -= img.get_width()
+    if center:
+        x -= img.get_width() // 2
+    if shadow:
+        s.blit(f.render(txt, False, shadow), (x + Z, y + Z))
+    s.blit(img, (x, y))
+    return img.get_width() / Z
+
+
+def text_w(txt):
+    return FONT.size(txt)[0] / Z
+
+
+def fill(s, r, col):
+    pygame.draw.rect(s, col, R(r))
+
+
+def panel(s, r, title=None):
+    r = pygame.Rect(r)
+    fill(s, r.inflate(-2, 0), PANEL_EDGE)
+    fill(s, r.inflate(0, -2), PANEL_EDGE)
+    fill(s, r.inflate(-2, -2), PANEL)
+    if title:
+        text(s, title, (r.x + 4, r.y - 1), LABEL)
+
+
+def game_box(s, r):
+    """The game's own dialogue box: white, blue frame, light-blue inner line."""
+    r = pygame.Rect(r)
+    fill(s, r, GAME_BLUE)
+    fill(s, r.inflate(-4, -4), GAME_LIGHT)
+    fill(s, r.inflate(-6, -6), (255, 255, 255))
+
+
+def dotted(s, r, col=(88, 136, 208)):
+    r = pygame.Rect(r)
+    for x in range(r.x, r.right, 4):
+        fill(s, (x, r.y, 1, 1), col)
+        fill(s, (x, r.bottom - 1, 1, 1), col)
+    for y in range(r.y, r.bottom, 4):
+        fill(s, (r.x, y, 1, 1), col)
+        fill(s, (r.right - 1, y, 1, 1), col)
+
+
+def pill(s, r):
+    r = pygame.Rect(r)
+    fill(s, r.inflate(-2, 0), INK)
+    fill(s, r.inflate(0, -2), INK)
+    fill(s, r.inflate(-2, -2), (40, 40, 64))
+
+
+# ---------------------------------------------------------------- pieces
+_BG = {}
+
+
+def background(s, bg):
+    if bg.get_size() != s.get_size():          # the 16:9 board: the picture scaled to cover it
+        key = (id(bg), s.get_size())
+        big = _BG.get(key)
+        if big is None:
+            k = max(s.get_width() / bg.get_width(), s.get_height() / bg.get_height())
+            big = pygame.transform.smoothscale(bg, (int(bg.get_width() * k) + 1, int(bg.get_height() * k) + 1))
+            _BG.clear()
+            _BG[key] = big
+        bg = big
+    s.blit(bg, ((s.get_width() - bg.get_width()) // 2, (s.get_height() - bg.get_height()) // 2))
+    top = pygame.Surface((s.get_width(), MID * Z))
+    top.fill(OPP_TINT)
+    s.blit(top, (0, 0), special_flags=pygame.BLEND_MULT)
+    bot = pygame.Surface((s.get_width(), s.get_height() - MID * Z))
+    bot.fill(YOU_TINT)
+    s.blit(bot, (0, MID * Z), special_flags=pygame.BLEND_MULT)
+    fill(s, (0, MID, s.get_width() // Z, 1), GOLD)
+
+
+def card_back(s, r):
+    r = R(r)
+    s.blit(picture(os.path.join(A, "cardback.png"), r.size), r.topleft)
+
+
+RAINBOW = [(248, 56, 56), (248, 152, 32), (248, 232, 48), (72, 216, 72), (56, 160, 248), (152, 88, 232)]
+
+
+def ex_aura(s, sr):
+    """The Pokemon-ex rainbow aura: a frame whose colours run round the card."""
+    t = pygame.time.get_ticks() // 90
+    box = sr.inflate(8, 8)
+    step = 8
+    pts = ([(x, box.top) for x in range(box.left, box.right, step)] +
+           [(box.right - 4, y) for y in range(box.top, box.bottom, step)] +
+           [(x, box.bottom - 4) for x in range(box.right - 4, box.left - 1, -step)] +
+           [(box.left, y) for y in range(box.bottom - 4, box.top - 1, -step)])
+    for i, (x, y) in enumerate(pts):
+        pygame.draw.rect(s, RAINBOW[(i + t) % len(RAINBOW)], (x, y, step if y in (box.top, box.bottom - 4) else 4,
+                                                             step if x in (box.left, box.right - 4) else 4))
+
+
+def face(s, r, card, selected=False, energies=(), ex=False):
+    sr = R(r)
+    if ex:
+        ex_aura(s, sr)
+    s.blit(picture(card.img, sr.size), sr.topleft)
+    if selected:
+        pygame.draw.rect(s, GOLD, sr.inflate(8, 8), 4)
+    if energies:
+        r = pygame.Rect(r)
+        energy_tags(s, r.x, r.bottom - 13, energies)
+
+
+def energy(s, typ, pos, d=9):
+    s.blit(symbol(typ, d), P(*pos))
+
+
+def energy_counts(types):
+    out = []
+    for e in types:
+        for g in out:
+            if g[0] == e:
+                g[1] += 1
+                break
+        else:
+            out.append([e, 1])
+    return out
+
+
+def energy_tags(s, x, y, types, d=8):
+    """One symbol per type with a count (x2, x3...) on a dark tag."""
+    for typ, n in energy_counts(types):
+        label = "x%d" % n if n > 1 else ""
+        w = d + 2 + (text_w(label) + 1 if label else 0)
+        fill(s, (x, y, w + 1, d + 5), INK)
+        energy(s, typ, (x + 1, y + 2), d)
+        if label:
+            text(s, label, (x + d + 2, y - 1))
+        x += w + 2
+
+
+def markers(s, pos, hp, maxhp, d=7, step=8):
+    """HP as the game's markers: a ring per 10 HP left, a filled marker per 10 damage."""
+    x, y = pos
+    ring = picture(os.path.join(A, "health marker flat.png"), (d * Z, d * Z))
+    dot = picture(os.path.join(A, "damage marker flat.png"), (d * Z, d * Z))
+    for i in range(max(1, maxhp // 10)):
+        pygame.draw.circle(s, (255, 255, 255), P(x + d / 2, y + d / 2), d * Z // 2)
+        s.blit(ring if i < (hp + 9) // 10 else dot, P(x, y))
+        x += step
+    return x
+
+
+def hp_box(s, hp, maxhp, center=None, right=None, y=None, left=None):
+    n = max(1, maxhp // 10)
+    d, step = (7, 8) if n <= 9 else (6, 7)
+    t = "%d/%d" % (hp, maxhp)
+    w = n * step + text_w(t) + 12
+    r = pygame.Rect(0, 0, round(w), 13)
+    if center:
+        r.center = center
+    elif left is not None:
+        r.x, r.y = left, y
+    else:
+        r.right, r.y = right, y
+    pill(s, r)
+    x = markers(s, (r.x + 4, r.y + 3 + (7 - d) // 2), hp, maxhp, d, step)
+    text(s, t, (x + 3, r.y - 2))
+    return r
+
+
+def num_pill(s, center, n):
+    t = str(n)
+    r = pygame.Rect(0, 0, round(text_w(t)) + 8, 11)
+    r.center = center
+    pill(s, r)
+    text(s, t, (r.x + 4, r.y - 3))
+
+
+def status_tags(s, x, y, conds):
+    for st in conds:
+        name, col = STATUS.get(st, (st.upper(), (120, 120, 140)))
+        w = round(text_w(name)) + 8
+        fill(s, (x, y, w, 12), INK)
+        fill(s, (x + 1, y + 1, w - 2, 10), col)
+        text(s, name, (x + 4, y - 2))
+        x += w + 2
+
+
+def green_bar(s, x, y, w, frac):
+    fill(s, (x, y, w, 3), INK)
+    col = GREEN if frac > 0.5 else (YELLOW if frac > 0.2 else RED)
+    fill(s, (x, y + 1, max(1, int(w * frac)), 1), col)
+
+
+def plate(s, r, portrait, name, title, col):
+    r = pygame.Rect(r)
+    panel(s, r)
+    fill(s, (r.x + 3, r.y + 3, 26, 26), PANEL_EDGE)
+    fill(s, (r.x + 4, r.y + 4, 24, 24), INK)
+    img = native_portrait(portrait)
+    if img is not None:
+        s.blit(img, P(r.x + 4, r.y + 4))
+    x = r.x + 32
+    text(s, name, (x, r.y), WHITE, INK)
+    if title:
+        # a title too long for the plate (GRAND MASTER) uses the 1x font so it stays inside
+        small = text_w(title) > r.right - x - 10
+        w = text_w(title) / 2 if small else text_w(title)
+        rib = pygame.Rect(x, r.y + 17, round(w) + 6, 10)
+        fill(s, rib, col)
+        pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y), P(rib.right, rib.bottom)])
+        text(s, title, (rib.x + 3, rib.y + 1 if small else rib.y - 3), small=small)
+
+
+def prizes(s, r, left, total=6):
+    """The Prize cards, three to a row."""
+    r = pygame.Rect(r)
+    panel(s, r)
+    lab = SMALL_FONT.render("PRIZES", False, LABEL)
+    sr = R(r)
+    s.blit(lab, (sr.centerx - lab.get_width() // 2, sr.y + 3))
+    for i in range(total):
+        q = prize_slot(r, i)
+        if i < left:
+            card_back(s, q)
+        else:
+            dotted(s, q)
+
+
+def prize_slot(r, i):
+    r = pygame.Rect(r)
+    return pygame.Rect(r.x + 4 + (i % 3) * 28, r.y + 11 + (i // 3) * 33, 24, 31)
+
+
+def pile_rects(r):
+    r = pygame.Rect(r)
+    # label on top, the card, the count on a strip underneath: nothing overlaps (user, 2026-12-16)
+    ch = r.h - 19 - 19
+    cw = min((r.w - 12) // 2, int(ch * 0.72))      # card-shaped, not wide (user, 2026-12-16)
+    half = r.w // 2
+    return (pygame.Rect(r.x + (half - cw) // 2, r.y + 19, cw, ch),
+            pygame.Rect(r.x + half + (half - cw) // 2, r.y + 19, cw, ch))
+
+
+def bench_slot_rect(r, i):
+    """Bench slot i of a bench panel r (board units)."""
+    r = pygame.Rect(r)
+    if r.h > 80:                     # a 3 + 2 grid beside the Active Pokemon (the 16:9 board)
+        w, h = 40, 50
+        sx = (r.w - 3 * w) // 4
+        return pygame.Rect(r.x + sx + (i % 3) * (w + sx), r.y + 6 + (i // 3) * (h + 6), w, h)
+    w, h, step = 28, 40, 46
+    return pygame.Rect(r.x + (r.w - (4 * step + w)) // 2 + i * step, r.y + 9, w, h)
+
+
+def piles(s, r, deck, discard):
+    r = pygame.Rect(r)
+    panel(s, r)
+    d, q = pile_rects(r)
+    text(s, "Deck", (d.centerx, r.y + 1), LABEL, center=True)
+    text(s, "Disc", (q.centerx, r.y + 1), LABEL, center=True)
+    if deck:
+        for i in (2, 1):
+            fill(s, d.move(i, -i), INK)
+        card_back(s, d)
+    else:
+        dotted(s, d)
+    fill(s, pygame.Rect(d.x, d.bottom + 1, d.w, 17), INK)
+    text(s, str(deck), (d.centerx, d.bottom + 1), GOLD, center=True)
+    if discard:
+        face(s, q, discard[-1])
+    else:
+        dotted(s, q)
+    fill(s, pygame.Rect(q.x, q.bottom + 1, q.w, 17), INK)
+    text(s, str(len(discard)), (q.centerx, q.bottom + 1), GOLD, center=True)
+
+
+def bench(s, r, mons, rects, offsets=None):
+    """Five bench slots; `rects` gets mon id -> screen rect for taps and effects."""
+    r = pygame.Rect(r)
+    panel(s, r)
+    for i in range(5):
+        slot = bench_slot_rect(r, i)
+        m = mons[i] if i < len(mons) else None
+        if m is None:
+            dotted(s, slot)
+            continue
+        dx, dy = (offsets or {}).get(m.id, (0, 0))
+        slot = slot.move(dx, dy)
+        face(s, slot, m.card, energies=m.energy_types, ex=bool(m.tool_count("pokemonEx")))
+        num_pill(s, (slot.centerx, slot.y - 4), m.hp_left)
+        green_bar(s, slot.x, slot.bottom + 1, slot.w, m.hp_left / max(1, m.max_hp))
+        rects[m.id] = slot
+
+
+def buttons(s, x, y, options, sel, active=True):
+    """The action buttons on the right; returns their board rects."""
+    cur = picture(os.path.join(A, "cursor.png"))
+    rects = []
+    for i, (name, ok) in enumerate(options):
+        r = pygame.Rect(x, y + i * 18, 82, 16)
+        rects.append(r)
+        on = active and i == sel
+        edge = GOLD if on else PANEL_EDGE
+        fill(s, r.inflate(-2, 0), edge)
+        fill(s, r.inflate(0, -2), edge)
+        fill(s, r.inflate(-2, -2), (56, 64, 128) if on else PANEL)
+        text(s, name, (r.x + 14, r.y - 1), WHITE if ok else (96, 96, 128))
+        if on:
+            s.blit(cur, P(r.x + 3, r.y + 3))
+    return rects
+
+
+def turn_banner(s, y, n, msg, mine):
+    col = (40, 80, 200) if mine else (176, 40, 56)
+    w = max(58, round(text_w(msg)) + 8)
+    fill(s, (0, y, 30 + w, 15), INK)
+    fill(s, (0, y + 1, 24, 13), GOLD)
+    text(s, "T%d" % n, (12, y - 1), INK, center=True)
+    fill(s, (24, y + 1, w, 13), col)
+    pygame.draw.polygon(s, col, [P(24 + w, y + 1), P(30 + w, y + 7), P(24 + w, y + 14)])
+    text(s, msg, (24 + w / 2, y - 1), WHITE, center=True)
+
+
+def stadium(s, r, card=None):
+    r = pygame.Rect(r)
+    if card is not None:
+        face(s, r, card)
+    else:
+        dotted(s, r)
+    tag = pygame.Rect(0, 0, 44, 10)
+    tag.midtop = (r.centerx, r.y - 5)
+    fill(s, tag, PANEL_EDGE)
+    fill(s, tag.inflate(-2, -2), PANEL)
+    text(s, "STADIUM", (tag.centerx, tag.y - 3), LABEL, center=True)
+
+
+def log_box(s, r, lines, col=INK):
+    """Latest messages, in a font big enough to read on a handheld."""
+    r = pygame.Rect(r)
+    game_box(s, r)
+    sr = R(r)
+    y = sr.y + 6
+    for line in lines[-3:]:
+        s.blit(MID_FONT.render(line, False, col), (sr.x + 8, y))
+        y += 21
+
+
+def wrap_mid(txt, width_units):
+    words, lines, cur = txt.split(), [], ""
+    for w in words:
+        t = (cur + " " + w).strip()
+        if MID_FONT.size(t)[0] <= width_units * Z:
+            cur = t
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+# the pointing hand that picks cards on the board (finger up; flipped to point down)
+_HAND = [
+    "....XX......",
+    "...XWWX.....",
+    "...XWWX.....",
+    "...XWWXXX...",
+    "...XWWXWWXX.",
+    "XX.XWWXWWXWX",
+    "XWXXWWWWWXWX",
+    "XWWXWWWWWWWX",
+    ".XWWWWWWWWWX",
+    "..XWWWWWWWX.",
+    "...XWWWWWX..",
+    "....XSSSX...",
+]
+_hand_img = {}
+
+
+def pointer(s, tip, down=True, px=3):
+    """Draw the pointing hand with its fingertip at `tip` (screen pixels)."""
+    key = (down, px)
+    img = _hand_img.get(key)
+    if img is None:
+        img = pygame.Surface((12 * px, 12 * px), pygame.SRCALPHA)
+        cols = {"X": INK, "W": (255, 255, 255), "S": (120, 168, 232)}
+        for y, row in enumerate(_HAND):
+            for x, ch in enumerate(row):
+                if ch in cols:
+                    img.fill(cols[ch], (x * px, y * px, px, px))
+        if down:
+            img = pygame.transform.flip(img, False, True)
+        _hand_img[key] = img
+    x = tip[0] - int(4.5 * px)
+    y = tip[1] - img.get_height() if down else tip[1]
+    s.blit(img, (x, y))
+
+
+def wrap_small(txt, width_units):
+    words, lines, cur = txt.split(), [], ""
+    for w in words:
+        t = (cur + " " + w).strip()
+        if SMALL_FONT.size(t)[0] <= width_units * Z:
+            cur = t
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines

@@ -1,0 +1,728 @@
+{
+ "ash": {
+  "name": "Ash",
+  "group": "trainer",
+  "types": [
+   "Lightning",
+   "Fire",
+   "Water",
+   "Grass"
+  ],
+  "list": {
+   "base1-44": 3,
+   "base1-30": 1,
+   "base1-45": 2,
+   "base1-54": 1,
+   "base2-33": 1,
+   "base1-46": 3,
+   "base1-24": 2,
+   "base1-4": 1,
+   "base1-57": 2,
+   "base1-22": 1,
+   "base1-58": 4,
+   "base1-63": 3,
+   "base1-42": 1,
+   "base1-91": 2,
+   "base1-81": 1,
+   "base1-94": 2,
+   "base1-88": 1,
+   "base1-95": 1,
+   "base1-98": 8,
+   "base1-99": 7,
+   "base1-100": 7,
+   "base1-102": 6
+  }
+ },
+ "brock": {
+  "name": "Brock",
+  "group": "trainer",
+  "types": [
+   "Fighting"
+  ],
+  "list": {
+   "gym2-68": 4,
+   "gym1-40": 3,
+   "gym1-20": 2,
+   "gym1-41": 1,
+   "gym1-69": 3,
+   "gym1-70": 2,
+   "gym1-71": 3,
+   "gym2-36": 2,
+   "gym1-73": 2,
+   "gym1-74": 2,
+   "gym1-39": 1,
+   "base1-91": 2,
+   "base1-92": 1,
+   "base1-93": 1,
+   "base1-84": 2,
+   "base1-94": 2,
+   "base1-95": 1,
+   "base1-97": 18,
+   "base1-98": 4,
+   "base1-99": 4
+  }
+ },
+ "misty": {
+  "name": "Misty",
+  "group": "trainer",
+  "types": [
+   "Water"
+  ],
+  "list": {
+   "gym1-85": 3,
+   "gym1-55": 2,
+   "gym1-86": 3,
+   "gym1-9": 2,
+   "gym1-87": 3,
+   "gym1-53": 2,
+   "gym1-31": 1,
+   "gym1-88": 2,
+   "gym2-54": 1,
+   "gym1-89": 2,
+   "gym1-90": 3,
+   "gym1-56": 2,
+   "base1-91": 2,
+   "base1-81": 1,
+   "base1-93": 1,
+   "base1-94": 2,
+   "base1-90": 1,
+   "base1-95": 1,
+   "base1-102": 26
+  }
+ },
+ "brushfire": {
+  "name": "Brushfire",
+  "group": "theme",
+  "types": [
+   "Fire",
+   "Grass"
+  ],
+  "list": {
+   "base1-46": 4,
+   "base1-24": 2,
+   "base1-28": 2,
+   "base1-23": 1,
+   "base1-55": 4,
+   "base1-66": 2,
+   "base1-68": 2,
+   "base1-12": 1,
+   "base1-69": 4,
+   "base1-92": 1,
+   "base1-81": 2,
+   "base1-93": 1,
+   "base1-75": 1,
+   "base1-84": 1,
+   "base1-94": 3,
+   "base1-95": 1,
+   "base1-98": 18,
+   "base1-99": 10
+  }
+ },
+ "overgrowth": {
+  "name": "Overgrowth",
+  "group": "theme",
+  "types": [
+   "Grass",
+   "Water"
+  ],
+  "list": {
+   "base1-44": 4,
+   "base1-30": 2,
+   "base1-35": 2,
+   "base1-6": 1,
+   "base1-65": 4,
+   "base1-64": 3,
+   "base1-69": 4,
+   "base1-33": 2,
+   "base1-17": 1,
+   "base1-91": 2,
+   "base1-93": 2,
+   "base1-94": 1,
+   "base1-90": 2,
+   "base1-95": 2,
+   "base1-99": 16,
+   "base1-102": 12
+  }
+ },
+ "zap": {
+  "name": "Zap!",
+  "group": "theme",
+  "types": [
+   "Lightning",
+   "Psychic"
+  ],
+  "list": {
+   "base1-43": 3,
+   "base1-32": 1,
+   "base1-49": 2,
+   "base1-50": 3,
+   "base1-29": 2,
+   "base1-31": 2,
+   "base1-53": 3,
+   "base1-10": 1,
+   "base1-58": 4,
+   "base1-91": 2,
+   "base1-71": 1,
+   "base1-80": 1,
+   "base1-93": 2,
+   "base1-94": 1,
+   "base1-88": 1,
+   "base1-90": 1,
+   "base1-95": 2,
+   "base1-100": 12,
+   "base1-101": 16
+  }
+ },
+ "blackout": {
+  "name": "Blackout",
+  "group": "theme",
+  "types": [
+   "Fighting",
+   "Water"
+  ],
+  "list": {
+   "base1-27": 2,
+   "base1-7": 1,
+   "base1-52": 4,
+   "base1-34": 2,
+   "base1-56": 3,
+   "base1-62": 3,
+   "base1-63": 4,
+   "base1-42": 2,
+   "base1-65": 3,
+   "base1-92": 4,
+   "base1-93": 1,
+   "base1-84": 1,
+   "base1-88": 1,
+   "base1-79": 1,
+   "base1-97": 16,
+   "base1-102": 12
+  }
+ },
+ "water-blast": {
+  "name": "Water Blast",
+  "group": "jungle",
+  "types": [
+   "Water",
+   "Fighting"
+  ],
+  "list": {
+   "base2-51": 4,
+   "base1-52": 2,
+   "base2-56": 4,
+   "base2-42": 2,
+   "base1-59": 4,
+   "base1-38": 2,
+   "base2-45": 1,
+   "base2-61": 3,
+   "base1-41": 1,
+   "base2-12": 1,
+   "base1-93": 2,
+   "base1-94": 2,
+   "base1-88": 1,
+   "base1-90": 2,
+   "base1-95": 1,
+   "base1-97": 14,
+   "base1-102": 14
+  }
+ },
+ "power-reserve": {
+  "name": "Power Reserve",
+  "group": "jungle",
+  "types": [
+   "Grass",
+   "Psychic"
+  ],
+  "list": {
+   "base1-43": 4,
+   "base2-49": 4,
+   "base2-37": 1,
+   "base1-31": 1,
+   "base1-32": 2,
+   "base2-5": 1,
+   "base2-57": 4,
+   "base2-40": 2,
+   "base2-58": 2,
+   "base2-48": 2,
+   "base1-91": 2,
+   "base1-93": 2,
+   "base1-87": 1,
+   "base1-94": 3,
+   "base1-95": 1,
+   "base1-99": 17,
+   "base1-101": 11
+  }
+ },
+ "lockdown": {
+  "name": "LockDown",
+  "group": "fossil",
+  "types": [
+   "Water",
+   "Fire"
+  ],
+  "list": {
+   "base3-49": 4,
+   "base3-38": 2,
+   "base3-51": 4,
+   "base3-10": 1,
+   "base3-39": 2,
+   "base1-60": 3,
+   "base3-42": 2,
+   "base1-68": 3,
+   "base1-91": 2,
+   "base3-59": 1,
+   "base1-82": 1,
+   "base3-60": 1,
+   "base1-94": 2,
+   "base1-90": 2,
+   "base1-95": 2,
+   "base1-98": 14,
+   "base1-102": 14
+  }
+ },
+ "bodyguard": {
+  "name": "BodyGuard",
+  "group": "fossil",
+  "types": [
+   "Grass",
+   "Fighting"
+  ],
+  "list": {
+   "base1-44": 2,
+   "base3-47": 3,
+   "base3-34": 2,
+   "base3-37": 2,
+   "base3-48": 4,
+   "base1-51": 4,
+   "base3-13": 1,
+   "base1-56": 1,
+   "base3-57": 4,
+   "base1-85": 1,
+   "base1-94": 4,
+   "base1-88": 2,
+   "base1-90": 2,
+   "base1-97": 12,
+   "base1-99": 16
+  }
+ },
+ "grass-chopper": {
+  "name": "Grass Chopper",
+  "group": "base2",
+  "types": [
+   "Grass",
+   "Fighting"
+  ],
+  "list": {
+   "base4-66": 4,
+   "base4-6": 1,
+   "base4-49": 2,
+   "base4-78": 4,
+   "base4-82": 3,
+   "base4-83": 2,
+   "base4-53": 1,
+   "base4-91": 4,
+   "base4-64": 2,
+   "base4-119": 1,
+   "base4-120": 1,
+   "base4-113": 2,
+   "base4-122": 3,
+   "base4-108": 1,
+   "base4-117": 1,
+   "base4-125": 14,
+   "base4-127": 14
+  }
+ },
+ "hot-water": {
+  "name": "Hot Water",
+  "group": "base2",
+  "types": [
+   "Water",
+   "Fire"
+  ],
+  "list": {
+   "base4-69": 3,
+   "base4-35": 1,
+   "base4-37": 1,
+   "base4-72": 3,
+   "base4-76": 3,
+   "base4-51": 2,
+   "base4-88": 4,
+   "base4-57": 2,
+   "base4-15": 1,
+   "base4-119": 3,
+   "base4-110": 2,
+   "base4-120": 1,
+   "base4-121": 2,
+   "base4-106": 1,
+   "base4-122": 3,
+   "base4-126": 13,
+   "base4-130": 15
+  }
+ },
+ "lightning-bug": {
+  "name": "Lightning Bug",
+  "group": "base2",
+  "types": [
+   "Grass",
+   "Lightning"
+  ],
+  "list": {
+   "base4-21": 1,
+   "base4-68": 4,
+   "base4-3": 1,
+   "base4-47": 2,
+   "base4-79": 3,
+   "base4-81": 1,
+   "base4-87": 4,
+   "base4-100": 4,
+   "base4-118": 3,
+   "base4-109": 2,
+   "base4-110": 2,
+   "base4-120": 2,
+   "base4-113": 1,
+   "base4-115": 1,
+   "base4-123": 1,
+   "base4-127": 16,
+   "base4-128": 12
+  }
+ },
+ "psych-out": {
+  "name": "Psych Out",
+  "group": "base2",
+  "types": [
+   "Water",
+   "Psychic"
+  ],
+  "list": {
+   "base4-65": 3,
+   "base4-73": 2,
+   "base4-77": 3,
+   "base4-45": 2,
+   "base4-46": 1,
+   "base4-61": 1,
+   "base4-93": 4,
+   "base4-94": 1,
+   "base4-95": 3,
+   "base4-63": 1,
+   "base4-19": 1,
+   "base4-101": 1,
+   "base4-109": 2,
+   "base4-120": 3,
+   "base4-122": 1,
+   "base4-117": 1,
+   "base4-123": 2,
+   "base4-129": 13,
+   "base4-130": 15
+  }
+ },
+ "thunderstorm": {
+  "name": "Thunderstorm",
+  "group": "base2",
+  "types": [
+   "Lightning",
+   "Water"
+  ],
+  "list": {
+   "base1-48": 1,
+   "base1-20": 1,
+   "base1-27": 1,
+   "base2-36": 1,
+   "base3-35": 1,
+   "gym1-84": 1,
+   "base1-53": 2,
+   "gym1-87": 1,
+   "base2-60": 4,
+   "base3-53": 2,
+   "base5-65": 1,
+   "base3-29": 1,
+   "base2-62": 2,
+   "base3-15": 1,
+   "base1-91": 2,
+   "base1-80": 1,
+   "base1-81": 2,
+   "base3-59": 2,
+   "gym1-114": 1,
+   "base2-64": 1,
+   "base1-94": 1,
+   "base1-88": 1,
+   "base1-90": 1,
+   "base1-96": 2,
+   "base5-81": 1,
+   "base4-128": 16,
+   "base5-82": 1,
+   "base4-130": 8
+  }
+ },
+ "devastation": {
+  "name": "Devastation",
+  "group": "rocket",
+  "types": [
+   "Grass",
+   "Water"
+  ],
+  "list": {
+   "base5-36": 1,
+   "base5-45": 2,
+   "base5-46": 1,
+   "base5-14": 1,
+   "base5-55": 3,
+   "base5-58": 4,
+   "base4-50": 1,
+   "base5-63": 3,
+   "base4-93": 3,
+   "base4-96": 3,
+   "base4-63": 1,
+   "base4-100": 3,
+   "base4-111": 1,
+   "base4-120": 1,
+   "base5-76": 1,
+   "base4-122": 2,
+   "base4-117": 1,
+   "base4-127": 18,
+   "base4-130": 10
+  }
+ },
+ "trouble": {
+  "name": "Trouble",
+  "group": "rocket",
+  "types": [
+   "Psychic",
+   "Grass"
+  ],
+  "list": {
+   "base4-65": 2,
+   "base5-49": 2,
+   "base5-2": 1,
+   "base5-39": 2,
+   "base5-54": 3,
+   "base5-56": 4,
+   "base4-40": 2,
+   "base4-75": 2,
+   "base4-43": 1,
+   "base4-45": 1,
+   "base4-46": 1,
+   "base5-62": 2,
+   "base4-100": 2,
+   "base4-118": 1,
+   "base4-120": 1,
+   "base4-122": 2,
+   "base4-123": 1,
+   "base5-73": 1,
+   "base5-81": 1,
+   "base4-127": 10,
+   "base4-129": 18
+  }
+ },
+ "gym-brock": {
+  "name": "Brock's Rock",
+  "group": "gym1",
+  "types": [
+   "Fighting"
+  ],
+  "list": {
+   "gym1-66": 3,
+   "gym1-40": 1,
+   "gym1-41": 1,
+   "gym1-67": 3,
+   "gym1-69": 4,
+   "gym1-2": 1,
+   "gym1-70": 3,
+   "gym1-71": 2,
+   "gym1-72": 1,
+   "base4-118": 1,
+   "gym1-98": 1,
+   "gym1-106": 2,
+   "base4-110": 2,
+   "base4-111": 1,
+   "gym1-115": 1,
+   "base4-122": 3,
+   "base4-123": 2,
+   "gym1-127": 28
+  }
+ },
+ "gym-misty": {
+  "name": "Misty's Water",
+  "group": "gym1",
+  "types": [
+   "Water"
+  ],
+  "list": {
+   "gym1-85": 3,
+   "gym1-86": 4,
+   "gym1-87": 3,
+   "gym1-53": 1,
+   "gym1-54": 2,
+   "gym1-56": 2,
+   "gym1-90": 4,
+   "gym1-57": 2,
+   "gym1-10": 1,
+   "gym1-108": 1,
+   "base4-119": 2,
+   "gym1-102": 1,
+   "base4-121": 3,
+   "base4-122": 2,
+   "base4-123": 1,
+   "gym1-132": 28
+  }
+ },
+ "lt-surge": {
+  "name": "Lt. Surge's Lightning",
+  "group": "gym1",
+  "types": [
+   "Lightning"
+  ],
+  "list": {
+   "gym1-80": 4,
+   "gym1-8": 1,
+   "gym1-81": 4,
+   "gym1-51": 2,
+   "gym1-82": 4,
+   "gym1-52": 2,
+   "gym1-83": 2,
+   "gym1-84": 3,
+   "base4-119": 1,
+   "base4-120": 2,
+   "gym1-101": 1,
+   "base4-113": 1,
+   "base4-122": 2,
+   "gym1-118": 2,
+   "gym1-120": 1,
+   "gym1-130": 28
+  }
+ },
+ "erika": {
+  "name": "Erika's Garden",
+  "group": "gym1",
+  "types": [
+   "Grass"
+  ],
+  "list": {
+   "gym1-76": 4,
+   "gym1-42": 1,
+   "gym1-77": 3,
+   "gym1-44": 1,
+   "gym1-46": 1,
+   "gym1-45": 1,
+   "gym1-78": 4,
+   "gym1-79": 4,
+   "gym1-5": 1,
+   "gym1-49": 2,
+   "gym1-107": 1,
+   "gym1-100": 1,
+   "gym1-110": 1,
+   "base4-121": 2,
+   "base4-122": 2,
+   "base4-123": 3,
+   "gym1-129": 22,
+   "gym1-131": 6
+  }
+ },
+ "sabrina": {
+  "name": "Sabrina's Psychic",
+  "group": "gym2",
+  "types": [
+   "Psychic"
+  ],
+  "list": {
+   "gym2-93": 2,
+   "gym2-94": 2,
+   "gym2-16": 1,
+   "gym2-95": 3,
+   "gym2-96": 4,
+   "gym2-55": 2,
+   "gym2-57": 2,
+   "gym2-58": 2,
+   "gym2-98": 3,
+   "base4-118": 2,
+   "base4-122": 2,
+   "gym2-110": 1,
+   "gym1-125": 2,
+   "gym2-121": 1,
+   "gym2-122": 1,
+   "base4-123": 2,
+   "gym2-131": 28
+  }
+ },
+ "koga": {
+  "name": "Koga's Poison",
+  "group": "gym2",
+  "types": [
+   "Grass"
+  ],
+  "list": {
+   "gym2-9": 1,
+   "gym2-77": 3,
+   "gym2-78": 3,
+   "gym2-47": 2,
+   "gym2-79": 3,
+   "gym2-48": 1,
+   "gym2-80": 3,
+   "gym2-82": 4,
+   "gym2-50": 2,
+   "base4-119": 1,
+   "gym2-114": 1,
+   "base4-111": 1,
+   "base4-120": 2,
+   "gym2-106": 1,
+   "base4-113": 1,
+   "base4-122": 3,
+   "gym2-129": 28
+  }
+ },
+ "blaine": {
+  "name": "Blaine's Fire",
+  "group": "gym2",
+  "types": [
+   "Fire"
+  ],
+  "list": {
+   "gym2-1": 1,
+   "gym2-60": 3,
+   "gym2-31": 2,
+   "gym2-32": 1,
+   "gym2-61": 2,
+   "gym1-62": 2,
+   "gym2-62": 2,
+   "gym2-64": 4,
+   "gym2-33": 2,
+   "gym2-66": 2,
+   "base4-118": 2,
+   "gym2-100": 1,
+   "gym1-121": 1,
+   "gym2-113": 1,
+   "gym2-124": 2,
+   "gym2-117": 1,
+   "base4-122": 2,
+   "base4-117": 1,
+   "gym2-128": 28
+  }
+ },
+ "giovanni": {
+  "name": "Giovanni's Earth",
+  "group": "gym2",
+  "types": [
+   "Grass",
+   "Fighting"
+  ],
+  "list": {
+   "gym2-42": 2,
+   "gym2-72": 4,
+   "gym2-74": 3,
+   "gym2-43": 1,
+   "gym2-75": 3,
+   "gym2-76": 4,
+   "gym2-44": 1,
+   "gym2-45": 2,
+   "gym2-8": 1,
+   "base4-118": 2,
+   "base4-119": 2,
+   "base4-111": 1,
+   "gym2-104": 1,
+   "base4-122": 2,
+   "gym2-123": 1,
+   "gym2-126": 2,
+   "gym2-127": 8,
+   "gym2-129": 20
+  }
+ }
+}
