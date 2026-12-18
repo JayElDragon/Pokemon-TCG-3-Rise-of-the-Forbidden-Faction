@@ -154,9 +154,9 @@ def _shine_pixels(img, wanted):
     return out
 
 
-def _dither_veil(level):
-    """A white 160x144 veil with level/16 of the pixels on, in a 4x4 ordered pattern."""
-    s = pygame.Surface((W, H), pygame.SRCALPHA)
+def _dither_veil(level, width=W):
+    """A white veil with level/16 of the pixels on, in a 4x4 ordered pattern."""
+    s = pygame.Surface((width, H), pygame.SRCALPHA)
     if level <= 0:
         return s
     tile = pygame.Surface((4, 4), pygame.SRCALPHA)
@@ -165,7 +165,7 @@ def _dither_veil(level):
             if BAYER[y][x] < level:
                 tile.set_at((x, y), WHITE + (255,))
     for y in range(0, H, 4):
-        for x in range(0, W, 4):
+        for x in range(0, width, 4):
             s.blit(tile, (x, y))
     return s
 
@@ -176,6 +176,13 @@ class Context:
         self.phase_handler = phase_handler
         self.canvas = pygame.Surface((W, H))
         self.scaled = None
+        self.wide = None
+        self.wide_low = None
+        self.wide_wings = {}
+        self.wide_veils = {}
+        self.wide_stamp = None
+        self.frame_width = W
+        self.wide_center_frame = None
         self.logo = _load("logo_pokemon")
         self.tcg = _load("logo_tcg")
         self.three = _load("three")
@@ -289,12 +296,17 @@ class Context:
             return y0 - round(3 * 4 * k * (1 - k))
         return y0
 
-    def draw_rays(self, t):
+    def draw_rays(self, t, frame=None):
         """Sun rays from behind the ball, turning slowly: hard pixel edges, no blending. They
         turn one ray-pair (an eighth of a circle) every RAY_TURN seconds, so the loop is seamless."""
-        c = self.canvas
+        self._rays(self.canvas, t)
+        self.canvas.blit(self.frame if frame is None else frame, (0, 0))
+
+    def _rays(self, c, t):
         c.fill(self.sky)
         cx, cy = RAY_C
+        offset = (c.get_width() - W) // 2
+        cx += offset
         turn = 2 * math.pi * (t / RAY_TURN) / RAYS
         for k in range(RAYS):
             a0 = turn + 2 * math.pi * k / RAYS
@@ -302,8 +314,40 @@ class Context:
             pygame.draw.polygon(c, self.ray, [(cx, cy),
                                               (round(cx + 240 * math.cos(a0)), round(cy + 240 * math.sin(a0))),
                                               (round(cx + 240 * math.cos(a1)), round(cy + 240 * math.sin(a1)))])
-        pygame.draw.circle(c, self.halo, BALL_C, BALL_R + 6)
-        c.blit(self.frame, (0, 0))
+        pygame.draw.circle(c, self.halo, (BALL_C[0] + offset, BALL_C[1]), BALL_R + 6)
+
+    def draw_wide_rays(self, canvas, t):
+        """Paint the wide title background at native pixel size, without UI or fades."""
+        width = canvas.get_width()
+        self._rays(canvas, t)
+        if width not in self.wide_wings:
+            self.wide_wings[width] = _load("bg_wings_%d" % width)
+        canvas.blit(self.wide_wings[width], (0, 0))
+
+    def wide_frame(self, width, t, stamp):
+        """Animate a native wide background, then put the original title pixels in its center."""
+        if self.wide_stamp == (width, stamp):
+            return self.wide
+        if self.wide_low is None or self.wide_low.get_width() != width:
+            self.wide_low = pygame.Surface((width, H)).convert()
+            self.wide = pygame.Surface((width * 4, H * 4)).convert()
+        c = self.wide_low
+        self.draw_wide_rays(c, t)
+        # Extend the same dither into the extra width, with the same timing.
+        level = 16 - int(16 * t / T_ENERGY) if t < T_ENERGY else 0
+        if self.leaving is not None:
+            k = (time.time() - self.leaving - 0.35) / 0.45
+            if k > 0:
+                level = min(16, int(k * 16) + 1)
+        if level:
+            key = (width, level)
+            if key not in self.wide_veils:
+                self.wide_veils[key] = _dither_veil(level, width)
+            c.blit(self.wide_veils[key], (0, 0))
+        c.blit(self.canvas, ((width - W) // 2, 0))
+        pygame.transform.scale(c, self.wide.get_size(), self.wide)
+        self.wide_stamp = (width, stamp)
+        return self.wide
 
     def draw_sparkle(self, colour, x, y, age, length=0.2):
         """A four-point star at (x, y) that grows and shrinks over `length` seconds."""
@@ -324,9 +368,9 @@ class Context:
                 self.canvas.set_at((ox + x, oy + y), WHITE)
 
     # ------------------------------------------------------------------ the picture
-    def draw(self, t):
+    def draw(self, t, frame=None):
         c = self.canvas
-        self.draw_rays(t)
+        self.draw_rays(t, frame)
         if t < T_ENERGY:                            # it dithers in out of white
             c.blit(self.veils[16 - int(16 * t / T_ENERGY)], (0, 0))
 
@@ -468,12 +512,23 @@ class Context:
             self.cue("title_logo", t, T_LOGO_LAND)
             self.cue("title_three", t, T_THREE_LAND)
             self.cue("title_sparkle", t, T_LOGO_LAND + 0.3)
+        import display
+        from opening_canvas import width
+        chosen = width()
         frame = int(t * FPS)
-        if frame != self.frame_no or self.scaled is None or self.leaving is not None:
+        if (frame != self.frame_no or self.scaled is None or self.leaving is not None
+                or self.frame_width != chosen):
             self.frame_no = frame
-            self.draw(frame / FPS)
+            self.frame_width = chosen
+            if chosen != W and self.wide_center_frame is None:
+                self.wide_center_frame = _load("bg_frame_wide_center")
+            layer = self.wide_center_frame if chosen != W else self.frame
+            self.draw(frame / FPS, layer)
             self.scaled = pygame.transform.scale(self.canvas, self.screen.get_size())
         self.screen.blit(self.scaled, (0, 0))
+        if chosen != W:
+            stamp = (frame, bool(self.leaving))
+            display.want_canvas(self.wide_frame(chosen, frame / FPS, stamp))
         if not self.border_on:
             self.border_on = True
             _set_border(self.border)

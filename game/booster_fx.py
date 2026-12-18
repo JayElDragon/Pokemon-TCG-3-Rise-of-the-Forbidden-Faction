@@ -13,6 +13,7 @@ import random
 import pygame
 
 import audio
+from fx_viewport import Viewport, reach
 import board_gbc as B
 import tcg_ui as U
 from tcg.cards import CARDS
@@ -84,6 +85,7 @@ import tcg_decks  # noqa: E402
 class BoosterOpening:
     def __init__(self, screen, packs, new_ids=(), typ=None):
         self.screen = screen
+        self.viewport = Viewport(screen)
         self.packs = [list(p) for p in packs]
         self.new = set(new_ids)
         self.fixed_type = typ
@@ -144,7 +146,7 @@ class BoosterOpening:
         """The strip of screen a finger tears along: the top of the pack."""
         body = set_pack_art(self.art)[0] if self.art else pack_art(self.typ)[0]
         w, h = body.get_size()
-        return pygame.Rect(168 - w // 2 - 40, 250 - h // 2 - 70, w + 80, 150)
+        return pygame.Rect(self.pack_x() - w // 2 - 40, 250 - h // 2 - 70, w + 80, 150)
 
     def tearing(self, event_list, presses):
         """While the pack waits to be torn: follow the finger across its top."""
@@ -181,19 +183,25 @@ class BoosterOpening:
     COLS = 3
 
     def browse_count(self):
-        """The featured rare is revealed once, not repeated in the grid."""
-        return len(self.cards) - int(bool(self.best))
+        """Every card in the pack can be inspected once the reveal is over."""
+        return len(self.cards)
 
     def slot(self, k):
         row, col = divmod(k, self.COLS)
-        return 344 + col * (THUMB[0] + 8), 52 + row * (THUMB[1] + 12)
+        return 344 + self._extra()*3//4 + col * (THUMB[0] + 8), 52 + row * (THUMB[1] + 12)
+
+    def _extra(self):
+        from opening_canvas import width
+        return width()*4-640
+
+    def pack_x(self):
+        return 168 + self._extra()//4
 
     # ---------------------------------------------------------------- loop
     def render(self, event_list):
         if self.done:
             return
-        if self.backdrop is None:
-            self.backdrop = self.screen.copy()
+        self.viewport.freeze(self.backdrop)
         presses, taps = self.input.read(event_list)
         if "start" in presses and len(self.packs) > 1:
             # a whole box: START skips the packs still to open (their cards are already yours)
@@ -227,6 +235,13 @@ class BoosterOpening:
                 return
             t = self.elapsed()
         self.sounds(t)
+        if t >= browse and getattr(self, "achievement_pd", None) is not None:
+            seen = getattr(self, "_ach_seen", set())
+            pack = self.pack_i
+            if pack not in seen:
+                seen.add(pack); self._ach_seen = seen
+                import achievements
+                achievements.packs_opened(self.achievement_pd, [self.cards], tier, getattr(self, "achievement_box", False))
         self.draw(t)
 
     def handle(self, presses, taps):
@@ -283,14 +298,14 @@ class BoosterOpening:
 
     # ---------------------------------------------------------------- drawing
     def draw(self, t):
-        s = self.screen
-        s.blit(self.backdrop, (0, 0))
-        U.dim(s, 200)
+        s, backdrop = self.viewport.layer(self.backdrop)
+        s.blit(backdrop, (0, 0))
+        U.dim(s, U.PACK_SHADE_ALPHA)
         deal, flip, browse = self.times()
         # the set's own pack; a set without one yet gets the drawn type pack
         body, top = set_pack_art(self.art) if self.art else pack_art(self.typ)
 
-        cx, cy = 168, 250
+        cx, cy = self.pack_x(), 250
         if t < deal + len(self.cards) * T_DEAL:
             # the pack: drops in with a bounce, shakes, loses its top
             if t < T_DROP:
@@ -335,14 +350,17 @@ class BoosterOpening:
                 top_y = cy - body.get_height() // 2 + top.get_height() // 2
                 s.blit(strip, strip.get_rect(center=(cx + 120 * f, top_y - 220 * f + 160 * f * f)))
                 if f < 0.25:   # a white flash from the tear
-                    flash = pygame.Surface((640, 576), pygame.SRCALPHA)
+                    flash = pygame.Surface(s.get_size(), pygame.SRCALPHA)
                     flash.fill((255, 255, 255, int(180 * (1 - f / 0.25))))
                     s.blit(flash, (0, 0))
 
         # the cards: out of the pack to their places, face down, then turned over
         rare_showcase = self.best and self.rare_window()[0] <= t < self.rare_window()[1]
         thumb_w, _ = THUMB
-        for k, cid in enumerate(self.cards[:self.browse_count()]):
+        # The featured card lives in the showcase during the reveal. Only
+        # once browsing starts does it occupy its original slot in the grid.
+        count = self.browse_count() - int(bool(self.best) and t < browse)
+        for k, cid in enumerate(self.cards[:count]):
             t_out = deal + k * T_DEAL
             if t < t_out:
                 continue
@@ -364,7 +382,7 @@ class BoosterOpening:
             self.draw_rare(s, t)
         name = tcg_decks.SET_NAMES.get(self.set_id, "Booster pack").upper()
         title = name + (" %d/%d" % (self.pack_i + 1, len(self.packs)) if len(self.packs) > 1 else "")
-        B.text(s, title, (160, 6), B.GOLD, shadow=B.INK, center=True)
+        B.text(s, title, (s.get_width()//4, 6), B.GOLD, shadow=B.INK, center=True)
         if t >= browse:
             self.draw_browse(s, t)
 
@@ -404,11 +422,11 @@ class BoosterOpening:
         cid = self.cards[k]
         col = TIER_COLOURS[self.best] or rainbow(t)
         fade = 1.0 if t < end - 300 else (end - t) / 300
-        shade = pygame.Surface((640, 576), pygame.SRCALPHA)
+        shade = pygame.Surface(s.get_size(), pygame.SRCALPHA)
         shade.fill((8, 8, 24, int(170 * fade * min(1, (t - start) / 250))))
         s.blit(shade, (0, 0))
         # Use the left display panel so nothing in the right grid overlaps the rare card.
-        cx, cy = 168, 220
+        cx, cy = self.pack_x(), 220
         w, h = BIG
         if t < at:
             g = (t - start) / T_RARE
@@ -424,12 +442,13 @@ class BoosterOpening:
             return
         g = (t - at) / 1300
         turn = t / 1500
-        rays = pygame.Surface((640, 576), pygame.SRCALPHA)
+        rays = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+        radius = reach(s,cx,cy,460)
         for i in range(14):
             a = turn + i * math.pi / 7
             c = col if TIER_COLOURS[self.best] else rainbow(t, i)
-            pts = [(cx, cy), (cx + math.cos(a - 0.1) * 460, cy + math.sin(a - 0.1) * 460),
-                   (cx + math.cos(a + 0.1) * 460, cy + math.sin(a + 0.1) * 460)]
+            pts = [(cx, cy), (cx + math.cos(a - 0.1) * radius, cy + math.sin(a - 0.1) * radius),
+                   (cx + math.cos(a + 0.1) * radius, cy + math.sin(a + 0.1) * radius)]
             pygame.draw.polygon(rays, (*c, int(70 * fade)), pts)
         s.blit(rays, (0, 0))
         flip = min(1, (t - at) / T_FLIP)
@@ -454,7 +473,7 @@ class BoosterOpening:
             pygame.draw.rect(s, c, (x - 2, y - size, PX, size * 2))
             pygame.draw.rect(s, c, (x - size, y - 2, size * 2, PX))
         if g < 0.2:
-            flash = pygame.Surface((640, 576), pygame.SRCALPHA)
+            flash = pygame.Surface(s.get_size(), pygame.SRCALPHA)
             flash.fill((255, 255, 255, int(220 * (1 - g / 0.2))))
             s.blit(flash, (0, 0))
         word = B.FONT.render(TIER_NAMES[self.best], False, col)
@@ -509,13 +528,14 @@ class BoosterOpening:
     def draw_browse(self, s, t):
         count = self.browse_count()
         if not count:
-            B.text(s, "A: Continue", (160, 240), B.WHITE, shadow=B.INK, center=True)
+            B.text(s, "A: Continue", (s.get_width()//4, 240), B.WHITE, shadow=B.INK, center=True)
             return
         cid = self.cards[self.sel]
         c = CARDS[cid]
         # the chosen card, big, where the pack was; it rises in when the cards are all out
         f = min(1, (t - self.times()[2]) / 220)
-        bx, by = 168 - BIG[0] // 2, int(56 + 40 * (1 - f) ** 2)
+        offset = self.pack_x()-168
+        bx, by = self.pack_x() - BIG[0] // 2, int(56 + 40 * (1 - f) ** 2)
         U.gbc_card(s, c, (bx, by), BIG)
         if holo(cid):
             p = (t // 10) % 400 - 80
@@ -537,19 +557,29 @@ class BoosterOpening:
         else:
             what = "Energy"
         # Keep the info under the enlarged card, outside the thumbnail grid.
-        B.game_box(s, (2, 228, 156, 58))
+        B.game_box(s, (2+offset//2, 228, 156, 58))
         for label, y, colour in ((c.name, 468, (24, 24, 40)), (what, 504, (64, 64, 112))):
             font = next((f for f in (B.FONT, B.MID_FONT, B.SMALL_FONT) if f.size(label)[0] <= 284), B.SMALL_FONT)
-            s.blit(font.render(label, False, colour), (22, y))
+            s.blit(font.render(label, False, colour), (22+offset, y))
         hint = U.F24.render("%d/%d" % (self.sel + 1, count), False, (72, 72, 120))
-        s.blit(hint, (616 - hint.get_width(), 538))
+        s.blit(hint, (300 + offset - hint.get_width(), 538))  # inside the info panel, not over the last row
+
+
+def reward_opening(ic, packs, *, count_as_pack=True):
+    """Grant now, before the caller saves; the opening only reveals the reward."""
+    pd = ic.player_data
+    packs = [list(p) for p in packs]
+    new = {cid for p in packs for cid in p} - set(pd.card_pool)
+    for p in packs:
+        pd.add_cards(p)
+    def make():
+        opening = BoosterOpening(ic.screen, packs, new)
+        if count_as_pack:
+            opening.achievement_pd = pd
+        return opening
+    return make
 
 
 def open_packs(ic, packs):
-    """Adds the packs to the player's cards; returns the opening to show (new cards marked)."""
-    pd = ic.player_data
-    owned = set(pd.card_pool)
-    new = set(c for p in packs for c in p) - owned
-    for p in packs:
-        pd.add_cards(p)
-    return BoosterOpening(ic.screen, packs, new)
+    """Grant and display a purchase."""
+    return reward_opening(ic, packs)()

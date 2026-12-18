@@ -13,6 +13,7 @@ import pygame
 
 import attack_fx as AFX
 import coin3d
+from fx_viewport import expanded
 import duel_zoom as DZ
 import duel_talk
 import audio
@@ -48,7 +49,8 @@ OPP_ACTIVE = pygame.Rect(250, 16, 76, 106)
 YOU_ACTIVE = pygame.Rect(186, 140, 76, 106)
 OPP_PILES = pygame.Rect(DA.OPP_PILES)
 YOU_PILES = pygame.Rect(DA.YOU_PILES)
-STADIUM = pygame.Rect(448, 82, 34, 46)
+OPP_STADIUM = pygame.Rect(448, 82, 34, 46)
+YOU_STADIUM = pygame.Rect(108, 178, 34, 46)
 END_BTN = pygame.Rect(420, 138, 90, 26)
 MENU_BTN = pygame.Rect(420, 138, 90, 26)
 YOU_PLATE = pygame.Rect(420, 248, 90, 36)
@@ -75,6 +77,10 @@ def bench_slot(side, i):
     return B.bench_slot_rect(YOU_BENCH if side == 0 else OPP_BENCH, i)
 
 
+def stadium_slot(stadium):
+    return YOU_STADIUM if stadium.owner == 0 else OPP_STADIUM
+
+
 def discard_slot(side):
     return B.pile_rects(YOU_PILES if side == 0 else OPP_PILES)[1]
 
@@ -84,13 +90,19 @@ def mid_rect(r):
     return B.R(r).move(-MID_X, 0)
 
 
-def button(s, r, label, on):
+def button(s, r, label, on, *, center_label=False):
     r = pygame.Rect(r)
     edge = B.GOLD if on else B.PANEL_EDGE
     B.fill(s, r.inflate(-2, 0), edge)
     B.fill(s, r.inflate(0, -2), edge)
     B.fill(s, r.inflate(-2, -2), (56, 64, 128) if on else B.PANEL)
-    B.text(s, label, (r.centerx, r.y - 1), B.WHITE, center=True)
+    if center_label:
+        ink = B.FONT.render(label, False, B.WHITE)
+        bounds = ink.get_bounding_rect()
+        cx, cy = B.R(r).center
+        s.blit(ink, (cx - bounds.centerx, cy - bounds.centery))
+    else:
+        B.text(s, label, (r.centerx, r.y - 1), B.WHITE, center=True)
 
 
 def card_help(c):
@@ -226,6 +238,7 @@ class Context:
     # ------------------------------------------------------------ lifecycle
     def reset(self):
         self.game = None
+        self.achievement_battle = None
         self.task = None
         self.future = None
         self.mode = None
@@ -301,9 +314,16 @@ class Context:
         import tcg_decks as TD
         player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], d["opponent_deck"],
                                                                d.get("difficulty", "standard"))
-        difficulty, slip = TD.ai_slip(difficulty, d.get("progress"))      # moved by the game's difficulty
-        ai = AIController(difficulty)
-        ai.slip = slip
+        import difficulty as save_difficulty
+        from tcg.ai_profiles import opponent_variant, personality
+        level = save_difficulty.current()
+        style = personality(self.opp_name, TD.CLUB_OF.get(self.opp_name), opponent_deck)
+        # Preserve scripted mirror/custom battles; only tune known NPC or rival lists.
+        authored = TD.NPC_DECKS.get(self.opp_name)
+        if (authored and d["opponent_deck"] == authored[1]) or (
+                self.opp_name == "Rolando" and any(d["opponent_deck"] == dk for _, dk in TD.RIVAL_DECKS)):
+            opponent_deck = opponent_variant(opponent_deck, level, style)
+        ai = AIController(level, personality=style, veteran=difficulty == "hard")
         ai.on_think = self.ai_think
         hooks = {
             "on_log": self.on_log, "on_coin": self.on_coin, "on_hit": self.on_hit, "on_attack": self.on_attack,
@@ -320,9 +340,12 @@ class Context:
         name = self.opp_name
         neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in getattr(tcg_decks, "FF_BASE", ())
         self.game.prize_count = 6 if name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
-        import difficulty
-        if difficulty.imakooky():                  # Imakooky?: the CPU needs one Prize card less
-            self.game.prize_cut = {1: 1}
+        pd=getattr(self.phase_handler,"achievement_pd",None)
+        if pd is not None:
+            import achievements
+            self.achievement_battle=achievements.Battle(pd,self.game,self.opp_name,player_deck,opponent_deck,
+                getattr(self.phase_handler,"achievement_place",""),d.get("achievement_encounter",""))
+            self.game.hooks["on_achievement"]=self.achievement_battle.event
         audio.sfx("shuffle")
         self.anims = []
         self.task = asyncio.get_event_loop().create_task(self.run_game())
@@ -347,6 +370,8 @@ class Context:
     def finish(self):
         g = self.game
         won = bool(g and g.winner not in (None, "draw") and g.winner.idx == 0)
+        if self.achievement_battle is not None:
+            self.phase_handler.achievement_round=self.achievement_battle.finish()
         self.phase_handler.won_last_duel = won
         self.phase_handler.last_duel_result = "win" if won else ("draw" if g and g.winner == "draw" else "lose")
         if self.task and not self.task.done():
@@ -615,6 +640,10 @@ class Context:
             await wait(1.0)
 
     async def on_attach(self, p, m, card):
+        # Tools have their own trainer/boost animation. Only genuine Energy
+        # should play the Energy effect, sound and wait.
+        if getattr(card, "kind", None) != "energy":
+            return
         audio.sfx("energy")
         r = self.mon_rects.get(m.id)
         if r is not None:
@@ -657,6 +686,8 @@ class Context:
         await wait(0.5)
 
     async def on_game_over(self, game):
+        if self.achievement_battle is not None:
+            self.phase_handler.achievement_round=self.achievement_battle.finish()
         self.result = "draw" if game.winner == "draw" else ("win" if game.winner.idx == 0 else "lose")
         self.mode = "result"
         self.result_t0 = pygame.time.get_ticks()
@@ -690,9 +721,12 @@ class Context:
         for o in prompt.options:
             if o.mon is not None:
                 m = o.mon
-                side = "Your" if self.game.owner_of(m) is self.game.players[0] else "Opp."
-                entries.append(U.Entry(T.clean("%s %s" % (side, mon_name(m))), o.id, card=m.card, mon=m, right="%d HP" % m.hp_left,
-                                       help=mon_help(m)))
+                if prompt.title == "prompt.promote.title":
+                    entries.append(U.Entry(T.clean(mon_name(m)), o.id, card=m.card, mon=m))
+                else:
+                    side = "Your" if self.game.owner_of(m) is self.game.players[0] else "Opp."
+                    entries.append(U.Entry(T.clean("%s %s" % (side, mon_name(m))), o.id, card=m.card, mon=m,
+                                           right="%d HP" % m.hp_left, help=mon_help(m)))
             elif o.card is not None:
                 entries.append(U.Entry(T.clean(T.card_name(o.card)), o.id, card=o.card, help=card_help(o.card)))
             elif o.back:
@@ -1120,7 +1154,7 @@ class Context:
         if op.active:
             t.append((("mon", op.active.id), OPP_ACTIVE))
         if g.stadium:
-            t.append((("stadium",), STADIUM))
+            t.append((("stadium",), stadium_slot(g.stadium)))
         if me.active:
             t.append((("mon", me.active.id), YOU_ACTIVE))
         t.append((("end",), END_BTN))
@@ -1319,7 +1353,7 @@ class Context:
         if op.active:
             out.append((op.active.card, op.active, mon_facts(op.active), OPP_ACTIVE))
         if g.stadium:
-            out.append((g.stadium.card, None, card_help(g.stadium.card), STADIUM))
+            out.append((g.stadium.card, None, card_help(g.stadium.card), stadium_slot(g.stadium)))
         if me.active:
             out.append((me.active.card, me.active, mon_facts(me.active), YOU_ACTIVE))
         for i, m in enumerate(me.bench):
@@ -1440,21 +1474,26 @@ class Context:
             if not self.coin:
                 B.panel(s, (196, 122, 120, 22))
                 B.text(s, "Shuffling decks...", (256, 124), B.WHITE, shadow=B.INK, center=True)
-        popup = (self.stack or self.mode in ("result",) or (self.mode in ("prompt", "bench", "call") and self.menu)
-                 or self.notice or self.zoom)
-        if popup:
+        # Keep the original popup/wing treatment in classic mode.
+        overlay = self.stack[-1][1] if self.stack else self.menu if self.mode in ("prompt", "bench", "call") else None
+        if not expanded():
+            if overlay or self.mode == "result" or self.notice or self.zoom:
+                self.dim_sides(150)
+        elif self.notice or (overlay and self.mode != "call" and not getattr(overlay, "zoomview", False)):
             self.dim_sides(150)
-        if self.stack and getattr(self.stack[-1][1], "zoomview", False):
-            self.stack[-1][1].draw(self.mid, pygame.time.get_ticks())
+        zoom_popup = overlay is not None and getattr(overlay, "zoomview", False)
+        if zoom_popup:
+            # Old hits, floating damage and effects belong behind the picker.
+            self.draw_effects()
+            overlay.draw(self.mid, pygame.time.get_ticks())
         elif self.stack:
             self.draw_overlay(self.stack[-1][1], self.stack[-1][0])
-        elif self.mode in ("prompt", "bench") and getattr(self.menu, "zoomview", False):
-            self.menu.draw(self.mid, pygame.time.get_ticks())
         elif self.mode == "call" and self.menu:
             self.draw_call()
         elif self.mode in ("prompt", "bench", "call") and self.menu:
             self.draw_overlay(self.menu, self.mode)
-        self.draw_effects()
+        if not zoom_popup:
+            self.draw_effects()
         if self.mode == "result":
             self.draw_result()
         if self.intro:
@@ -1507,7 +1546,7 @@ class Context:
         B.bench(s, OPP_BENCH, op.bench, rects)
         B.piles(s, OPP_PILES, len(op.deck), op.discard)
         # middle
-        B.stadium(s, STADIUM, g.stadium.card if g.stadium else None)
+        B.stadium(s, OPP_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 1 else None)
         for side, p in ((1, op), (0, me)):
             m = p.active
             r = rect[side]
@@ -1518,15 +1557,20 @@ class Context:
             if st and side != self.fx["attacker"]:
                 self.fx["fx"].tint(s, r, st)
             rects[m.id] = r
-            if side == 1:
-                hb = B.hp_box(s, m.hp_left, m.max_hp, left=r.right + 4, y=r.bottom - 14)
-                B.status_tags(s, hb.x, hb.y - 14, m.conditions())
-            else:
-                hb = B.hp_box(s, m.hp_left, m.max_hp, right=r.x - 4, y=r.y + 16)
-                B.status_tags(s, hb.x, hb.bottom + 2, m.conditions())
+            card_px = B.R(r)
+            hp = U.F24.render(f"{m.hp_left}/{m.max_hp}", False, (255, 226, 124))
+            badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 22)
+            badge.topright = (card_px.right - 8, card_px.top + 5)
+            pygame.draw.rect(s, (26, 32, 57), badge)
+            pygame.draw.rect(s, (132, 153, 214), badge, 2)
+            s.blit(hp, hp.get_rect(center=badge.center))
+            if m.conditions():
+                B.status_tags(s, r.right + 4 if side == 1 else r.x - 53, r.y + 20, m.conditions())
             # tools on it: PlusPower adds 10 to its attack, Defender takes 20 off what it takes
             tags = []
-            if m.tool_count("plusPower"):
+            if side == 1 and m.tool_count("plusPower"):
+                # The left of our active Pokemon is reserved for Stadium.
+                # The attach/damage animations still announce PlusPower.
                 tags.append(("PLUS +%d" % (10 * m.tool_count("plusPower")), (200, 120, 20)))
             if m.tool_count("defender"):
                 tags.append(("DEF -%d" % (20 * m.tool_count("defender")), (40, 110, 190)))
@@ -1544,10 +1588,12 @@ class Context:
             B.turn_banner(s, TURN_Y, max(1, g.turn), "YOUR TURN" if mine else T.clean(self.opp_name)[:9].upper(), mine)
         if my_turn:
             only_end = all(a.kind == "end" for a in self.req.get("actions", []))
-            button(s, END_BTN, "END TURN", self.cursor == ("end",) or (only_end and (pygame.time.get_ticks() // 450) % 2 == 0))
+            button(s, END_BTN, "END TURN", self.cursor == ("end",) or (only_end and (pygame.time.get_ticks() // 450) % 2 == 0),
+                   center_label=True)
         # you
         B.bench(s, YOU_BENCH, me.bench, rects)
         B.piles(s, YOU_PILES, len(me.deck), me.discard)
+        B.stadium(s, YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None)
         B.prizes(s, YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES))
         n = len(me.hand)
         lifted = None
@@ -1640,7 +1686,7 @@ class Context:
             if m is not None:
                 if m.damage:
                     B.num_pill(s, (122, 22), "-%d" % m.damage)
-                if m.energy_types:
+                if m.energy_types and not (kind == "prompt" and self.req["prompt"].title == "prompt.promote.title"):
                     B.energy_tags(s, 10, 170, m.energy_types, 10)
                 if m.conditions():
                     B.status_tags(s, 10, 146, m.conditions())
@@ -1657,7 +1703,62 @@ class Context:
                 help_text = self.why_not(c) + help_text
         if not help_text:
             help_text = "What will you do?"   # no button letters in the UI (user's rule)
-        U.gbc_help(s, help_text, BOTTOM)
+        if kind == "prompt" and self.req["prompt"].title == "prompt.promote.title" and cur and cur.mon is not None:
+            self.draw_promote_stats(s, cur.mon)
+        else:
+            U.gbc_help(s, help_text, BOTTOM)
+
+    def draw_promote_stats(self, s, mon):
+        """A text-free readout for the Pokemon selected to replace the Active."""
+        r = pygame.Rect(BOTTOM)
+        outer, rim, base, inset = (17, 20, 43), (89, 103, 158), (32, 41, 76), (22, 28, 54)
+        edge = (143, 166, 223)
+        pygame.draw.rect(s, outer, r)
+        panel = r.inflate(-8, -8)
+        pygame.draw.rect(s, rim, panel, 2)
+        s.fill(base, panel.inflate(-4, -4))
+        s.fill(edge, (panel.left + 4, panel.top + 4, panel.width - 8, 2))
+        left = pygame.Rect(r.x + 17, r.y + 23, 268, r.h - 46)
+        right = pygame.Rect(left.right + 10, left.y, r.right - left.right - 27, left.h)
+        for slot in (left, right):
+            s.fill(inset, slot)
+            pygame.draw.rect(s, rim, slot, 2)
+
+        B.hp_box(s, mon.hp_left, mon.max_hp,
+                 center=(left.centerx // B.Z, left.centery // B.Z),
+                 max_w=left.width // B.Z - 12)
+
+        groups = B.energy_counts(mon.energy_types)
+        if not groups:
+            cx, cy = right.center
+            pygame.draw.circle(s, (118, 131, 173), (cx, cy), 13, 2)
+            pygame.draw.line(s, (118, 131, 173), (cx - 8, cy + 8), (cx + 8, cy - 8), 2)
+            return
+
+        # One symbol per type, followed by its count only when it is repeated.
+        font = U.F24 if len(groups) <= 4 else U.F16
+        size = 28 if len(groups) <= 4 else 20
+        items = [(typ, font.render(f"{n}x", False, (255, 237, 179)) if n > 1 else None)
+                 for typ, n in groups]
+        rows = [[]]
+        widths = [0]
+        for typ, label in items:
+            w = size + (label.get_width() + 4 if label is not None else 0)
+            gap = 14 if rows[-1] else 0
+            if widths[-1] + gap + w > right.width - 16:
+                rows.append([])
+                widths.append(0)
+                gap = 0
+            rows[-1].append((typ, label, w))
+            widths[-1] += gap + w
+        for i, row in enumerate(rows):
+            y = right.centery + (2 * i - len(rows) + 1) * (size + 4) // 2
+            x = right.centerx - widths[i] // 2
+            for typ, label, w in row:
+                s.blit(U.energy_icon(typ, size), (x, y - size // 2))
+                if label is not None:
+                    s.blit(label, label.get_rect(midleft=(x + size + 4, y)))
+                x += w + 14
 
     def draw_effects(self):
         s = self.screen
@@ -1671,7 +1772,7 @@ class Context:
             self.draw_speech(now)
         m = self.mid
         if self.zoom:
-            U.dim(m, 120)
+            U.dim(s if expanded() else m, 120)
             U.gbc_card(m, self.zoom["card"], (200, 36))
             if "t0" in self.zoom:
                 DA.shine(m, pygame.Rect(200, 36, 240, 330), (now - self.zoom["t0"]) / (700 * max(SPEED, 0.01)))
@@ -1738,7 +1839,7 @@ class Context:
         if self.coin:
             self.draw_coin(now)
         if self.notice:
-            U.dim(m, 90)
+            U.dim(s, 90)
             U.gbc_help(m, self.notice["text"], (40, 196, 560, 150))
 
     def draw_callout(self, now):
@@ -1772,14 +1873,18 @@ class Context:
         """The coin screen's backdrop: the board darkened, a spotlight on a round table, and a ribbon
         across the top with what the coin decides."""
         s = self.mid
-        U.dim(s, 170)
-        if not hasattr(self, "_spot"):
-            spot = pygame.Surface((640, 576), pygame.SRCALPHA)
-            for r in range(300, 0, -6):
-                a = int(70 * (1 - r / 300.0))
-                pygame.draw.ellipse(spot, (255, 236, 170, a), pygame.Rect(320 - r, 300 - int(r * 0.8), r * 2, int(r * 1.6)))
+        full = self.canvas if expanded() else s
+        U.dim(full, 170)
+        size = full.get_size()
+        if not hasattr(self, "_spot") or self._spot.get_size() != size:
+            spot = pygame.Surface(size, pygame.SRCALPHA)
+            cx = size[0] // 2
+            radius = 300  # local spotlight, unchanged at every aspect
+            for r in range(radius, 0, -6):
+                a = int(70 * (1 - r / float(radius)))
+                pygame.draw.ellipse(spot, (255, 236, 170, a), pygame.Rect(cx - r, 300 - int(r * 0.8), r * 2, int(r * 1.6)))
             self._spot = spot
-        s.blit(self._spot, (0, 0))
+        full.blit(self._spot, (0, 0))
         table = pygame.Rect(0, 0, 360, 84)
         table.center = (320, 372)
         pygame.draw.ellipse(s, (10, 14, 34), table.move(0, 10))
@@ -1864,15 +1969,17 @@ class Context:
         if landed:                                       # rays behind the coin and sparkles
             b = t - COIN_TOSS
             grow = min(1.0, b / 0.3)
-            rays = pygame.Surface((640, 576), pygame.SRCALPHA)
+            full = self.canvas if expanded() else s
+            rays = pygame.Surface(full.get_size(), pygame.SRCALPHA)
+            fx = full.get_width() // 2
             col = (255, 220, 90) if c["heads"] else (170, 190, 255)
             for i in range(14):
                 a = now / 900.0 + i * math.tau / 14
                 L = 240 * grow
-                pts = [(cx, cy), (cx + L * math.cos(a - 0.09), cy + L * math.sin(a - 0.09)),
-                       (cx + L * math.cos(a + 0.09), cy + L * math.sin(a + 0.09))]
+                pts = [(fx, cy), (fx + L * math.cos(a - 0.09), cy + L * math.sin(a - 0.09)),
+                       (fx + L * math.cos(a + 0.09), cy + L * math.sin(a + 0.09))]
                 pygame.draw.polygon(rays, col + (int(70 * grow),), pts)
-            s.blit(rays, (0, 0))
+            full.blit(rays, (0, 0))
             for i in range(10):
                 a = i * 2.4 + b * 2
                 d = 60 + 120 * min(1.0, b / 0.6) + (i % 3) * 12
@@ -1979,8 +2086,9 @@ class Context:
         s = self.mid
         now = pygame.time.get_ticks()
         t = (now - (self.result_t0 or now)) / 1000.0
+        stage = self.canvas if expanded() else s
         if self.result == "error":
-            U.dim(s, 150)
+            U.dim(stage, 150)
             r = pygame.Rect(70, 160, 500, 220)
             B.panel(s, (r.x // 2, r.y // 2, r.w // 2, r.h // 2))
             B.text(s, "The duel stopped", (160, r.y // 2 + 8), B.RED, shadow=B.INK, center=True)
@@ -1988,8 +2096,7 @@ class Context:
                 B.text(s, line, (r.x // 2 + 10, r.y // 2 + 30 + i * 9), small=True)
             return
         win = self.result == "win"
-        U.dim(s, min(190, int(t * 500)))
-        self.dim_sides(min(170, int(t * 450)))
+        U.dim(stage, min(190, int(t * 500)))
         cx, cy = 320, 210
         grow = min(1.0, t / 0.45)
         col = (255, 214, 80) if win else ((120, 140, 220) if self.result == "lose" else (220, 220, 230))

@@ -1,7 +1,7 @@
 """The START menu's main screen ("Duelist card"), drawn at Game Boy Color size (160x144) and shown
 at x4 on the 640x576 surface, so it is as sharp as the title screen on any PC or Android screen.
 
-- the map stays visible behind a dark dither;
+- the map stays visible behind a plain dark tint;
 - left: the player's stats as a trading card (gold border): name, sprite, medal case, cards;
 - top: where you are, and your coins;
 - right: the menu entries with icons, an energy as cursor;
@@ -61,6 +61,7 @@ FONT = {
     "Y": "#...#|#...#|.#.#.|..#..|..#..|..#..|..#..",
     "Z": "#####|....#|...#.|..#..|.#...|#....|#####",
     "a": "....|....|.##.|...#|.###|#..#|.###",
+    "\u00e1": "..#.|.#..|.##.|...#|.###|#..#|.###",
     "b": "#...|#...|###.|#..#|#..#|#..#|###.",
     "c": "....|....|.##.|#..#|#...|#..#|.##.",
     "d": "...#|...#|.###|#..#|#..#|#..#|.###",
@@ -239,17 +240,17 @@ ICONS = {
         ...gg.....
         ..........
         ..........""", {"g": NAVY}),
-    "close": ("""
-        ..........
-        .rr....rr.
-        .rrr..rrr.
-        ..rrrrrr..
-        ...rrrr...
-        ...rrrr...
-        ..rrrrrr..
-        .rrr..rrr.
-        .rr....rr.
-        ..........""", {"r": RED_D}),
+    "achievements": ("""
+        .kkkkkkkk.
+        kgkgggkgk.
+        kgkgggkgk.
+        .kkggkkk..
+        ...kgk....
+        ...kgk....
+        ...kgk....
+        ..kgggk...
+        .kkkkkkk..
+        ..........""", {"k": INK, "g": GOLD}),
 }
 
 # the cursor: a fire energy, two frames so it seems to spin
@@ -279,7 +280,7 @@ HELP = {
     "options": "Music, sound, text and duel speed.",
     "save": "Write your progress to the save file.",
     "quit": "Back to the title screen. Save first: unsaved progress is lost.",
-    "close": "Back to the map.",
+    "achievements": "Review your earned trophies and find new challenges.",
 }
 
 PLACES = {
@@ -327,22 +328,26 @@ def menu_rect():
     return pygame.Rect(0, 0, 160 * SCALE, 144 * SCALE)   # a tap anywhere outside the rows does nothing
 
 
-_cache = {}
+TROPHY_PIXELS = ("..kkkkkkkk..","..khhgggsk..","kkkhgggsskkk","k.khgggssk.k","kgkggggssksk",".kkkggsskkk.","...kkgskk...","....kgsk....","....kgsk....","...khggsk...","..kggggssk..","..kkkkkkkk..",)
+TROPHY_COLORS = {"k": INK, "h": (255, 245, 184), "g": GOLD, "s": (189, 100, 23)}
 
 
-def _veil():
-    v = _cache.get("veil")
-    if v is None:
-        bayer = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
-        v = pygame.Surface((160, 144))
-        v.fill((255, 0, 255))
-        v.set_colorkey((255, 0, 255))
-        for y in range(144):
-            for x in range(160):
-                if bayer[y % 4][x % 4] < 10:
-                    v.set_at((x, y), VEIL)
-        _cache["veil"] = v
-    return v
+def trophy_icon():
+    """Hand-pixeled at the actual 12x12 HUD size; transparent outside the cup."""
+    icon = getattr(trophy_icon, "_surface", None)
+    if icon is None:
+        icon = pygame.Surface((12, 12), pygame.SRCALPHA)
+        for y, row in enumerate(TROPHY_PIXELS):
+            for x, pixel in enumerate(row):
+                if pixel in TROPHY_COLORS:
+                    icon.set_at((x, y), TROPHY_COLORS[pixel])
+        trophy_icon._surface = icon
+    return icon
+
+
+def dim_background(s, brightness=180):
+    """Uniform dimming: no texture, blur or resampling."""
+    s.fill((brightness,) * 3, special_flags=pygame.BLEND_RGB_MULT)
 
 
 def _card(s, x, y, pd):
@@ -391,12 +396,18 @@ def _card(s, x, y, pd):
     text(s, t, x + w - 5 - text_w(t), by, NAVY)
 
 
-def draw(screen, pd, place, entries, selected, message="", t=0.0):
+def shade_map(screen):
+    """Use the booster shade on the entire map, including the widescreen edges."""
+    import map_fx
+    from tcg_ui import PACK_SHADE_ALPHA
+    map_fx.veil(screen, (0, 0, 0), PACK_SHADE_ALPHA)
+
+
+def draw(screen, pd, place, entries, selected, message="", t=0.0, *, modal=False):
     """entries: (key, label) pairs; message replaces the help text when set. Returns False when the
     message is too long for the box (the caller then shows it in the big help box)."""
-    s = pygame.Surface((160, 144))
-    s.blit(pygame.transform.scale(screen, (160, 144)), (0, 0))      # the map, behind
-    s.blit(_veil(), (0, 0))
+    shade_map(screen)
+    s = pygame.Surface((160, 144), pygame.SRCALPHA)
 
     # where you are, and your coins
     place = fit(place, 58)
@@ -431,7 +442,9 @@ def draw(screen, pd, place, entries, selected, message="", t=0.0):
         if i == selected:
             pygame.draw.rect(s, NAVY, (mx + 3, ry - 1, mw - 6, 13))
             pygame.draw.rect(s, BLUE, (mx + 3, ry - 1, mw - 6, 1))
-        if key in ICONS:
+        if key == "achievements":
+            s.blit(trophy_icon(), (mx + 12, ry))
+        elif key in ICONS:
             rows, pal = ICONS[key]
             grid(s, rows, mx + 13, ry + 1, pal)
         text(s, label, mx + 27, ry + 2, CREAM if i == selected else INK)
@@ -449,5 +462,7 @@ def draw(screen, pd, place, entries, selected, message="", t=0.0):
             kkkkk
             .kkk.
             ..k..""", 149, 135, {"k": RED})
-    pygame.transform.scale(s, (160 * SCALE, 144 * SCALE), screen)
+    if modal:
+        dim_background(s, 135)  # dim the underlying menu, not the map a second time
+    screen.blit(pygame.transform.scale(s, screen.get_size()), (0, 0))
     return fits

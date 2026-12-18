@@ -54,7 +54,10 @@ def reload_map(inner_context,replacement_map, *, transition=True):
     leaving = type(inner_context.map_holder.current_map).__name__
     cinematic = replacement_map.__name__.startswith("Cutscene") or leaving.startswith("Cutscene")
     if not cinematic:
-        audio.sfx("door")       # no door sound when entering or leaving a cutscene map
+        # The Gen I cue is for exiting a location onto an island map.
+        islands = ("TcgIsland", "NeoContinent")
+        exits_to_map = transition and leaving not in islands and replacement_map.__name__ in islands
+        audio.sfx("area_door" if exits_to_map else "door")
     if transition and not cinematic:
         room_fade.start(inner_context.screen, display.wide_frame())
     else:
@@ -68,6 +71,8 @@ def reload_map(inner_context,replacement_map, *, transition=True):
     inner_context.collision_manager.__init__(inner_context.map_holder.current_map.bg_image, inner_context.player_character, inner_context.screen, inner_context.current_dialogue, inner_context.event_manager, inner_context.map_input_lock, obstacles=inner_context.map_holder.current_map.obstacles, npcs=inner_context.current_npcs)
     import neo_flight
     neo_flight.on_map_change(inner_context)     # counts the jittering stranger's three screens
+    import achievements
+    achievements.enter_map(inner_context.player_data, replacement_map.__name__)
 
 
 def award_rewards(inner_context,reward):
@@ -168,6 +173,8 @@ def autosave(inner_context):
     pd.current_map_class = type(inner_context.map_holder.current_map)
     pd.x, pd.y, pd.facing = pc.rect.x, pc.rect.y, pc.facing_direction
     try:
+        import achievements
+        achievements.sync(pd)
         player.write_save(pd)
     except Exception as e:  # saving must never stop the game
         print("save failed:", e)
@@ -285,7 +292,8 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
                 return
             inner_context.phase_handler.set_duel_data(
                 player_deck=dict(pd.deck), opponent_deck=opp_deck, opponent_name=name_text,
-                portrait=profile_image, difficulty=difficulty, progress=tcg_decks.progress(pd.beaten))
+                portrait=profile_image, difficulty=difficulty, progress=tcg_decks.progress(pd.beaten),
+                achievement_encounter="optional" if not club else "club")
             inner_context.phase_handler.set_game_phase("duel")
 
         em.add_event(start_duel)
@@ -303,7 +311,7 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
                 opened = tcg_decks.newly_opened(before, pd.beaten)      # a medal can open new sets
                 result_box["pack"] = None          # no free booster after a duel any more (economy v2, 2026-12-16)
                 result_box["text"] = player_won_text or "Wow, you're really good!"
-                coins = tcg_decks.win_coins(difficulty, rematch=not first)
+                coins = tcg_decks.win_coins(name_text, rematch=not first, pd=pd)
                 pd.coins += coins
                 result_box["coins"] = coins
                 result_box["reward"] = ("You received %d coins!" % coins) if coins else "No coins for a rematch!"
@@ -323,9 +331,10 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
                         "set" if len(names) == 1 else "sets", ", ".join(names))
             else:
                 result_box["text"] = player_lost_text or "Hah! Better luck next time!"
-                pd.coins += tcg_decks.loss_coins()
-                result_box["reward"] = "You received %d coins for taking part." % tcg_decks.loss_coins()
-                result_box["coins"] = tcg_decks.loss_coins()
+                coins = tcg_decks.loss_coins(pd)
+                pd.coins += coins
+                result_box["reward"] = "You received %d coins for taking part." % coins if coins else ""
+                result_box["coins"] = coins
             autosave(inner_context)
 
         em.add_event(after_duel)

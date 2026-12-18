@@ -120,7 +120,7 @@ class Graph:
         return self.roads.get((name, direction))
 
 
-ROAD_SPEED = 16      # pixels a frame along a road (walking is 4); a factor of 64
+ROAD_SPEED = characters.WALK_SPEED  # one native GBC pixel each movement tick
 
 
 def graph(room):
@@ -137,12 +137,15 @@ def _cell(pc):
     return (round(pc.rect.x / 64), round(pc.rect.y / 64))
 
 
-def draw_player(surface, ox, oy, inner_context):
+def draw_player(surface, ox, oy, inner_context, player_offset=(0, 0)):
     pc = inner_context.player_character
     room = inner_context.map_holder.current_map
+    vx, vy = player_offset
+    ox += vx
+    oy += vy
     for (x, y), (dx, dy) in getattr(room, "road_draw_offsets", {}).items():
         # Ease the visual shift over the last tile, and reverse it on departure.
-        distance = abs(pc.rect.x - x * 64) + abs(pc.rect.y - y * 64)
+        distance = abs(pc.rect.x + vx - x * 64) + abs(pc.rect.y + vy - y * 64)
         if distance < 64:
             ox += round(dx * (64 - distance) / 64)
             oy += round(dy * (64 - distance) / 64)
@@ -173,7 +176,7 @@ def update(inner_context, keys):
             inner_context.road = None
             return
         _command(pc, direction)
-        pc.move = ROAD_SPEED                       # 4x the walk: the trip is quick (user, 2026-12-16)
+        pc.move = ROAD_SPEED
         pc.fast_walking = False
         pc.move_character(True)
         return

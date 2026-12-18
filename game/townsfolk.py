@@ -96,6 +96,7 @@ def librarian(npc, ic):
         def gift(g2):
             audio.jingle("booster")
             g2.insert(tournaments.booster_steps(g2, ic, new))
+            __import__("map_helpers").autosave(ic)
 
         say("%s Here, %s for your trouble." % (
             "A new medal! Wonderful." if new == 1 else "%d new medals! Wonderful." % new,
@@ -232,7 +233,8 @@ def _spare_named(pd, name):
     for cid, n in pd.card_pool.items():
         c = CARDS.get(cid)
         if c is not None and TX.clean(c.name) == name:
-            left = n - pd.deck.get(cid, 0)
+            from economy import reserved
+            left = n - reserved(pd, cid)
             if left > 0:
                 out[cid] = left
     return out

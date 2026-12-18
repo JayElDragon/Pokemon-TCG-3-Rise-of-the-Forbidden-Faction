@@ -507,8 +507,8 @@ async def play(g, p, o, c, act, L):
             k = 0
         card = o.prizes[k]
         kinds = ("pokemon", "trainer", "energy")
-        common = max(kinds, key=lambda x: sum(1 for y in o.deck + o.prizes if y.kind == x))
-        opts = [Obj(id=x, label=("opt.tx." + x, {}), ai=2 if x == common else random.random()) for x in kinds]
+        remembered = card.kind if card.faceUp else None
+        opts = [Obj(id=x, label=("opt.tx." + x, {}), ai=2 if x == remembered else None) for x in kinds]
         guess = await g.pick(p, "quiz", "prompt.gen.title", "prompt.q.tx.quiz2", opts, {"c": C(c)}, "")
         card.faceUp = True
         g.log("log.tx.n.prizeUp", {"c": C(card)})

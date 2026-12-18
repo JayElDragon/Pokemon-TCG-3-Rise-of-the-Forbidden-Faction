@@ -482,7 +482,11 @@ def malinda_duel(inner_context, npc):
         if result != "win":
             pd.coins += tcg_decks.loss_coins()
             return
-        pd.coins += tcg_decks.win_coins(difficulty)
+        first = not pd.event_flags.get("malinda_beaten")
+        pd.coins += tcg_decks.win_coins("Malinda", rematch=not first, pd=pd)
+        if not first:
+            gt.insert([gt.say("You won the rematch!", "Malinda", face)])
+            return
         pd.event_flags["malinda_beaten"] = True
         before = int(pd.event_flags.get("ex_cards", 0) or 0)
         pd.event_flags["ex_cards"] = before + 4
@@ -509,7 +513,7 @@ def malinda_duel(inner_context, npc):
         if yes:
             duel_face = characters.load_portrait_file("neo/malinda_throne.png")   # her duel portrait
             gt.insert([("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
-                                     after=after))])
+                                     after=after, achievement_encounter="malinda_final"))])
 
     g.steps.append(("choice", "Duel Malinda?", [("Duel!", True), ("Not now", False)], answer))
     g.start(npc)

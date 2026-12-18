@@ -15,6 +15,12 @@ HAND_SIZE = 7
 MAX_BENCH = 5
 DECK_SIZE = 60
 
+# These specific printings are Jay's gifts, not normal booster or trade stock.
+JAY_GIFTS = {
+    "base1-74": "jay_four_medal_gift",    # Base Set Item Finder
+    "basep-41": "jay_eight_medal_gift",  # promo Lucky Stadium
+}
+
 
 class Obj(dict):
     """A dict whose keys can also be read as attributes (missing ones read as None),

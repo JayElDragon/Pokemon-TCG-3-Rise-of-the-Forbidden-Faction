@@ -82,6 +82,15 @@ def load_sprites_from_author_sheet(filename, row):
     y = top + row * 32
     f = [pygame.transform.scale(sheet.subsurface(pygame.Rect(i * 16, y, 16, 16)), (64, 64)) for i in range(12)]
     flip = lambda img: pygame.transform.flip(img, True, False)
+    if filename == "cassandra seymour jack maddie.png" and row == 3:
+        # Baddie's last three cells are a different, unfinished palette.
+        # Mirror her complete orange walk poses for the other foot.
+        frames = [f[4], f[1], flip(f[4]), f[3], f[0], flip(f[3]), f[2], f[5], flip(f[2]), flip(f[5])]
+        for frame in frames:
+            # Lower orange pixels are part of the outfit, not her hair.
+            with pygame.PixelArray(frame.subsurface((0, 0, 64, 44))) as hair:
+                hair.replace((255, 162, 37), (204, 103, 25))
+        return frames
     return [f[4], f[1], f[10], f[3], f[0], f[9], f[2], f[5], flip(f[2]), flip(f[5])]
 
 
@@ -302,12 +311,6 @@ class Character(pygame.sprite.Sprite):
         elif self.pixels_remaining>0:
             # Switching between walking and running mid-tile must not overshoot a door or wall.
             self.continue_walking(min(move_speed, self.pixels_remaining))
-            # running ~10% faster (user, 2026-12-17): an extra step in the middle of a tile every 10th frame,
-            # steps stay a factor of the tile so the walk still lands on it
-            if self.fast_walking:
-                self.run_tick = getattr(self, "run_tick", 0) + 1
-                if self.run_tick % 10 == 0 and self.pixels_remaining > move_speed:
-                    self.continue_walking(move_speed)
 
     def move_npc(self,move_speed):
         if self.pixels_remaining<0:

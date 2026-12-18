@@ -16,7 +16,7 @@ OPTIONS_KEY = "gb3_options"
 _ANDROID = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ
 # touch: the on-screen buttons, controls.TOUCH_MODES; always on by default on Android
 DEFAULTS = {"music": 7, "sfx": 8, "text": 1, "duel": 1, "screen": 0, "wide16": 1, "touch": 0 if _ANDROID else 1,
-            "unlimited": 0, "level": 0, "orient": 0, "hdcards": 1}
+            "unlimited": 0, "level": 0, "orient": 0, "hdcards": 1, "trophy_alerts": 1}
 TOUCH = ["On", "Auto", "Off"]                    # controls.TOUCH_MODES
 SCREENS = ["Full", "4:3", "10:9"]          # display.SCREEN_MODES (held upright: Game Boy layout by itself)          # display.SCREEN_MODES
 # the view: Auto turns with the phone, Horizontal / Vertical lock it; read at start-up (display.init), so a change
@@ -59,7 +59,11 @@ def top(key):
     """The highest value of an option."""
     return {"music": VOLUME_STEPS, "sfx": VOLUME_STEPS, "text": len(TEXT_SPEEDS) - 1, "duel": len(DUEL_SPEEDS) - 1,
             "screen": len(SCREENS) - 1, "wide16": 1, "touch": len(TOUCH) - 1, "unlimited": len(UNLIMITED) - 1, "level": len(LEVELS) - 1,
-            "orient": len(VIEWS) - 1, "hdcards": 1}[key]
+            "orient": len(VIEWS) - 1, "hdcards": 1, "trophy_alerts": 1}[key]
+
+
+def trophy_alerts_enabled():
+    return bool(VALUES["trophy_alerts"])
 
 
 def _storage():
@@ -121,6 +125,10 @@ def apply():
     audio.set_volumes(VALUES["music"] / VOLUME_STEPS, VALUES["sfx"] / VOLUME_STEPS)
     ui.TEXT_CPS = TEXT_SPEEDS[VALUES["text"]][1]
     duel.SPEED = DUEL_SPEEDS[VALUES["duel"]][1]
+    if not trophy_alerts_enabled():
+        import achievements
+        achievements.clear_notifications()
+        audio.stop_sfx("trophy_shine")
 
 
 def change(key, d):
@@ -158,4 +166,6 @@ def label(key):
         return VIEWS[v]
     if key == "hdcards":
         return CARDS[v]
+    if key == "trophy_alerts":
+        return "On" if v else "Off"
     return str(v)

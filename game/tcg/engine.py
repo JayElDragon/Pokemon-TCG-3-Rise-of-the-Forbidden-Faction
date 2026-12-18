@@ -216,6 +216,11 @@ class Game:
 
     # ---------------- helpers ----------------
     async def _hook(self, name, *args):
+        if "on_achievement" in self.hooks:
+            if name == "on_evolve":
+                self._hook_sync("on_achievement", "evolve", args[0], args[-1])
+            elif name == "on_attach" and getattr(args[-1], "kind", None) == "energy":
+                self._hook_sync("on_achievement", "energy", args[0], args[-1])
         f = self.hooks.get(name)
         if f:
             r = f(*args)
@@ -304,6 +309,7 @@ class Game:
         pass
 
     def update(self):
+        self._hook_sync("on_achievement","update")
         self._hook_sync("on_update", self)
 
     async def pause(self, ms):
@@ -398,6 +404,7 @@ class Game:
     def set_winner(self, p, reason_key, params=None):
         if self.winner:
             return
+        self._hook_sync("on_achievement","winning_phase",self.phase)
         self.winner = p
         self.win_reason = (reason_key, params or {})
         self.phase = "over"
@@ -887,7 +894,7 @@ class Game:
     def extra_water(self, m, atk):
         return self.count_type(m, "Water") - sum(1 for c in atk.cost if c == "Water")
 
-    def final_damage(self, a, d, base, noWR=False, noWROnly=False, noRes=False, noWeakness=False):
+    def final_damage(self, a, d, base, noWR=False, noWROnly=False, noRes=False, noWeakness=False, plus_power=True):
         owner = self.owner_of(a)
 
         def misty(x):
@@ -895,14 +902,15 @@ class Game:
 
         base = XN.before_wr(self, a, d, base)
         noRes = noRes or XTN.no_res(a)
+        plus = a.tool_count("plusPower") if plus_power else 0
         if noWR:
-            return misty(base + (10 * a.tool_count("plusPower") if base > 0 else 0)), ["noWR"]
+            return misty(base + (10 * plus if base > 0 else 0)), ["noWR"]
         if noWROnly:
             dmg, notes = base, ["noWR"]
         else:
             dmg, notes = self.damage_calc(a, d, base, no_res=noRes, no_weakness=noWeakness)
         if dmg > 0:
-            dmg += 10 * a.tool_count("plusPower")
+            dmg += 10 * plus
         dmg = misty(dmg)
         if dmg > 0 and d.tool_count("defender"):
             dmg = max(0, dmg - 20 * d.tool_count("defender"))
@@ -995,6 +1003,7 @@ class Game:
                 m.status = Obj()
                 self.log("log.cured", {"m": m.name}, "heal")
         elif k == "trainer":
+            self._hook_sync("on_achievement","played_trainer",p)
             await self._hook("on_trainer", p, act.card)
             p.discard.append(self.take_from_hand(p, act.card))
             if await XPN.trainer_played(self, p, act.card):
@@ -1372,6 +1381,7 @@ class Game:
                 self.swap_active(p, t)
                 self.plog(p, "log.t.switched", {"m": p.active.name})
         elif tk == "stadium":
+            self._hook_sync("on_achievement","trainer",p,c,self.stadium)
             if self.stadium:
                 self.players[self.stadium.owner].discard.append(self.stadium.card)
                 self.log("log.stadiumOff", {"c": C(self.stadium.card)})
@@ -1419,6 +1429,7 @@ class Game:
 
     async def use_stadium(self, p, act):
         m, s = act.target, self.stadium.card
+        self._hook_sync("on_achievement","stadium",p,self.stadium.owner)
         p.flags.stadiumUsed = True
         if act.stadium in XTN.USABLE:
             return await XTN.use_stadium(self, p, act)
@@ -1448,6 +1459,7 @@ class Game:
         old.effects = kept_effects(old.effects)
         p.bench[p.bench.index(benched)] = old
         p.active = benched
+        self._hook_sync("on_achievement","swap",p,benched)
 
     def apply_status(self, m, s):
         if not m or XT.immune(m) or XN.status_guard(m) or XP.status_blocked(self, m, s):
@@ -1462,6 +1474,7 @@ class Game:
         else:
             m.effects.lastHit = Obj(expires=self.turn + 1, dmg=0, statuses=[s])
         self.log("log.status", {"m": m.name, "s": ST(s)}, "status")
+        self._hook_sync("on_achievement","status",m,s)
         XP.after_status(self, m)
 
     async def choose_energy(self, p, m, pool, text, en):
@@ -1496,6 +1509,7 @@ class Game:
         return h
 
     async def hit(self, frm, to, n, notes=()):
+        self._hook_sync("on_achievement","hit",frm,to,n,notes)
         await self._hook("on_hit", frm, to, n, list(notes))
 
     # ---------------- attacks ----------------
@@ -1505,6 +1519,8 @@ class Game:
         self.plog(p, "log.attack", {"m": a.name, "atk": atk.name})
         if await XN.baby_blocks(self, p, a, d):
             return
+        self._ach_attack = a
+        self._hook_sync("on_achievement","attack",p,a,d,atk)
         await self._hook("on_attack", p, a, d, atk)
         self.attacking = a
         try:
@@ -1514,6 +1530,7 @@ class Game:
         a.effects.lastAtk = Obj(name=atk.name, turn=self.turn, expires=self.turn + 2)
         self.update()
         await self.handle_kos(p)
+        self._ach_attack = None
         await self.refill_active()
 
     async def spread(self, src, lst, counters=False):
@@ -1708,6 +1725,11 @@ class Game:
                     dmg, notes = self.final_damage(a, d, base, **self.fd_opts(fx))
                 if surge > 0 and dmg > 0:
                     dmg += 10
+                if ("on_achievement" in self.hooks and dmg >= d.hp_left and p.idx == 0
+                        and a.tool_count("plusPower") and not fx.mirrorMove):
+                    without = self.final_damage(a,d,base,plus_power=False,**self.fd_opts(fx))[0]
+                    if surge > 0 and without > 0: without += 10
+                    self._hook_sync("on_achievement","raw",a,d,without)
                 await self.hit(a, d, dmg, notes)
                 d.damage += dmg
                 dealt = dmg
@@ -2089,6 +2111,7 @@ class Game:
         reborn = [(p, m) for p, m in kos if XP.rebirth_ready(self, m)]
         for p, m in kos:
             self.log("log.ko", {"m": m.name, "P": PL(p)}, "ko", p.idx)
+            self._hook_sync("on_achievement","ko",p,m)
             await self._hook("on_ko", p, m)
             p.discard += m.all_cards()
             if p.active is m:
@@ -2132,6 +2155,7 @@ class Game:
         card = p.prizes.pop(k)
         p.hand.append(card)
         self.plog(p, "log.prizeCard" if p.idx == 0 else "log.prize", {"c": C(card), "n": len(p.prizes)})
+        self._hook_sync("on_achievement","prize",p)
         await self._hook("on_prize", p, card)
         self.update()
 
@@ -2145,6 +2169,7 @@ class Game:
         self.update()
 
     async def checkup(self, p):
+        self._hook_sync("on_achievement","checkup")
         self.phase = "checkup"
         XT.end_turn(self, p)
         await XN.end_turn(self, p)

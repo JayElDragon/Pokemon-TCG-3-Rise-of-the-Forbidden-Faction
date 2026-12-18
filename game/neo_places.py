@@ -105,7 +105,7 @@ def grandmaster_duel(inner_context, npc):
     pd = inner_context.player_data
     name, face = npc.name, npc.portrait
     _cell, _facing, opener, won, idle = GM_LINES[name]
-    first = name not in pd.beaten
+    first = not pd.beaten.get(name, 0)
     g = Gauntlet(inner_context)
     for line in (opener if first else [idle]):
         g.steps.append(g.say(line, name, face))
@@ -120,7 +120,7 @@ def grandmaster_duel(inner_context, npc):
             pd.coins += tcg_decks.loss_coins()
             gt.insert([gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
-        coins = tcg_decks.win_coins(difficulty)
+        coins = tcg_decks.win_coins(name, rematch=not first, pd=pd)
         pd.coins += coins
         steps = [gt.say(won, name, face)]
         if first:
@@ -128,15 +128,12 @@ def grandmaster_duel(inner_context, npc):
             legend = " and ".join(tcg_decks.NEO_LEGENDS[name])
             audio.jingle("medal")
             steps += [gt.say("You received %d coins and a legendary pack: every %s card!" % (coins, legend)),
-                      ("overlay", lambda: booster_fx.open_packs(inner_context, [pack]))]
+                      ("overlay", booster_fx.reward_opening(inner_context, [pack]))]
             left = [n for n in tcg_decks.NEO_GRANDMASTERS if n not in pd.beaten]
             steps.append(gt.say("Grandmasters beaten: %d of %d." % (len(tcg_decks.NEO_GRANDMASTERS) - len(left),
                                                                     len(tcg_decks.NEO_GRANDMASTERS))))
         else:
-            pack = tcg_decks.random_set_booster(beaten=pd.beaten)
-            audio.jingle("booster")
-            steps += [gt.say("You received %d coins and %s!" % (coins, tcg_decks.pack_label([tcg_decks.pack_set(pack)]))),
-                      ("overlay", lambda: booster_fx.open_packs(inner_context, [pack]))]
+            steps.append(gt.say("You received %d coins!" % coins))
         gt.insert(steps)
 
     def answer(gt, yes):
@@ -172,11 +169,11 @@ def enter_stadium(inner_context):
 
 # ---------------------------------------------------------------- the small places' duellists
 def place_duel(inner_context, npc, lines, won):
-    """An optional duellist: a few lines, then a duel; a win gives coins and a booster."""
+    """An optional duellist: a few lines, then a duel for coins."""
     import audio
-    import booster_fx
     pd = inner_context.player_data
     name, face = npc.name, npc.portrait
+    first = not pd.beaten.get(name, 0)
     g = Gauntlet(inner_context)
     for line in lines:
         g.steps.append(g.say(line, name, face))
@@ -191,14 +188,15 @@ def place_duel(inner_context, npc, lines, won):
             pd.coins += tcg_decks.loss_coins()
             gt.insert([gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
-        coins = tcg_decks.win_coins(difficulty)
+        coins = tcg_decks.win_coins(name, rematch=not first, pd=pd)
         pd.coins += coins
         audio.jingle("booster")
         gt.insert([gt.say(won, name, face), gt.say("You received %d coins!" % coins)])
 
     def answer(gt, yes):
         if yes:
-            gt.insert([("duel", dict(name=name, deck=deck, difficulty=difficulty, portrait=face, after=after))])
+            gt.insert([("duel", dict(name=name, deck=deck, difficulty=difficulty, portrait=face, after=after,
+                                     achievement_encounter="optional"))])
 
     g.steps.append(("choice", "Duel %s?" % name, [("Duel!", True), ("Not now", False)], answer))
     g.start(npc)
@@ -228,6 +226,10 @@ class FisherNed(map_npcs.ClubDuellist):
     facing = "up"                # his line is in the water
 
     def interact_object(self, inner_context):
+        if inner_context.player_data.beaten.get(self.name):
+            import achievements
+            achievements.earn(44)
+            achievements.flush()
         place_duel(inner_context, self,
                    ["I've been fishing here for three days. Caught nothing but booster wrappers.",
                     "Maybe a duel will change my luck. What do you say?"],
@@ -321,6 +323,7 @@ def imakooky_talk(inner_context, npc=None):
         g.start(npc)
         return
     difficulty, deck = tcg_decks.NPC_DECKS[IMAKOOKY]
+    previous_wins = pd.beaten.get(IMAKOOKY, 0)
 
     def after(gt, result):
         if result != "win":
@@ -328,24 +331,30 @@ def imakooky_talk(inner_context, npc=None):
             gt.insert([gt.say("Oh! I won? That can't be right.", IMAKOOKY, face),
                        gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
-        packs = [tcg_decks.random_set_booster(beaten=pd.beaten) for _ in range(4)]
-        audio.jingle("booster")
+        import economy
+        import tournaments
+        first = previous_wins == 0
+        coins = tcg_decks.win_coins(IMAKOOKY, rematch=not first, pd=pd)
+        pd.coins += coins
         steps = [gt.say("I have lost, making me the winner!", IMAKOOKY, face),
                  gt.say("Gobi, did you see that? ...Gobi?", IMAKOOKY, face),
-                 gt.say("Now, how many booster packs was I supposed to give out?", IMAKOOKY, face),
-                 gt.say("You received %s!" % tcg_decks.pack_label([tcg_decks.pack_set(p) for p in packs])),
-                 ("overlay", lambda: booster_fx.open_packs(inner_context, packs))]
-        if pd.beaten.get(IMAKOOKY, 0) % 2 == 0:          # every second win
+                 gt.say("You received %d coins!" % coins)]
+        if first:
+            audio.jingle("booster")
+            steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS["imakooky"])
+        # Older saves that won once did not receive their first promo yet.
+        if previous_wins < 2 and not pd.event_flags.get("imakooky_promo_reward"):
             card = promo_prize(pd)
+            pd.event_flags["imakooky_promo_reward"] = True
             steps += [gt.say("Here's your prize!", IMAKOOKY, face),
                       gt.say("%s got %s!" % (pd.player_name, TX.clean(tcg_decks.CARDS[card].name))),
-                      ("overlay", lambda: booster_fx.open_packs(inner_context, [[card]])),
+                      ("overlay", booster_fx.reward_opening(inner_context, [[card]], count_as_pack=False)),
                       gt.say("No need to thank me!", IMAKOOKY, face)]
         gt.insert(steps)
 
     def answer(gt, yes):
         if yes:
-            gt.insert([("duel", dict(name=IMAKOOKY, deck=deck, difficulty=difficulty, portrait=face, after=after))])
+            gt.insert([("duel", dict(name=IMAKOOKY, deck=deck, difficulty=difficulty, portrait=face, after=after, achievement_encounter="optional"))])
 
     g.steps.append(("choice", "Duel Imakooky??", [("Duel!", True), ("Not now", False)], answer))
     g.start(npc)
@@ -430,6 +439,7 @@ class DesertCamel(map_npcs.ClubDuellist):
     def interact_object(self, inner_context):
         g = Gauntlet(inner_context)
         g.steps.append(g.say(GOBI_LINE, self.name, self.portrait))
+        g.steps.append(("call", lambda gt: __import__("achievements").by_gobi(inner_context.player_data)))
         g.steps.append(("call", lambda gt: self.sprite.manual_direction_change(self.facing)))
         g.start(self)
 
@@ -498,6 +508,10 @@ class TempleCarving:
         self.rect = pygame.Rect(2 * T, 1 * T, 9 * T, T)
 
     def interact_object(self, inner_context):
+        import achievements
+        achievements.flag(inner_context.player_data,"temple_carving")
+        achievements.check_story(inner_context.player_data)
+        achievements.flush()
         _read(inner_context, ["Words are carved under the statues.", CARVING])
 
 
@@ -506,6 +520,10 @@ class SealedStone:
         self.rect = pygame.Rect(5 * T, 3 * T, 3 * T, 2 * T)
 
     def interact_object(self, inner_context):
+        import achievements
+        achievements.flag(inner_context.player_data,"temple_stone")
+        achievements.check_story(inner_context.player_data)
+        achievements.flush()
         if inner_context.player_data.event_flags.get("m_beaten"):     # Part C: he is gone
             _read(inner_context, ["The stone is quiet. The cracked letter is gone."])
             return

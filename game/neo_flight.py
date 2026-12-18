@@ -67,9 +67,8 @@ class Fade:
     def render(self, event_list):
         k = self.n / self.frames
         a = int(255 * (k if self.to_black else 1 - k))
-        veil = pygame.Surface(self.screen.get_size())
-        veil.set_alpha(a)
-        self.screen.blit(veil, (0, 0))
+        import map_fx
+        map_fx.veil(self.screen, (0, 0, 0), a)
         self.n += 1
 
 
@@ -82,7 +81,8 @@ class Wait:
 
     def render(self, event_list):
         if self.black:
-            self.screen.fill((0, 0, 0))
+            import map_fx
+            map_fx.veil(self.screen, (0, 0, 0), 255)
         self.frames -= 1
 
 
@@ -329,23 +329,22 @@ def glitch(screen):
 
 
 def _night_frame(ctx):
+    import map_fx
     ic = ctx.inner_context
     if not STATE:
         STATE.update(seen=set(), dread=None, steps=0, last=None, glitch=0)
     if STATE["glitch"]:
         STATE["glitch"] += 1
         if STATE["glitch"] <= 8:
-            glitch(ctx.screen)
+            map_fx.apply(ctx.screen, glitch)
         else:
-            ctx.screen.fill((0, 0, 0))
+            map_fx.veil(ctx.screen, (0, 0, 0), 255)
         if STATE["glitch"] == 9:
             wake_up(ic)
         return
     level = _dread_level(ic)
     if level:
-        veil = pygame.Surface(ctx.screen.get_size())
-        veil.set_alpha(int(235 * level))
-        ctx.screen.blit(veil, (0, 0))
+        map_fx.veil(ctx.screen, (0, 0, 0), int(235 * level))
         noise(0.15 + 0.85 * level)
         if level >= 1.0:
             ic.map_input_lock.lock()
@@ -394,11 +393,13 @@ def greeter(npc, ic):
     else:
         pd.event_flags["greeter_gift"] = True
         metal, dark = tcg_decks.BY_NAME["Metal Energy"], tcg_decks.BY_NAME["Darkness Energy"]
-        pd.add_cards([metal] * 20 + [dark] * 20)
+        import economy
+        n = economy.NEO_ENERGY_GIFT
+        pd.add_cards([metal] * n + [dark] * n)
         g.steps += [g.say("Welcome to Neo Continent! Is this your first time here? Then have these "
                           "complimentary energy cards!", npc.name, npc.portrait),
-                    g.say("Obtained 20 Metal Energy cards!"),
-                    g.say("Obtained 20 Darkness Energy cards!")]
+                    g.say("Obtained %d Metal Energy cards!" % n),
+                    g.say("Obtained %d Darkness Energy cards!" % n)]
     g.start(npc)
 
 
@@ -512,4 +513,7 @@ def draw_world(ctx):
     if stranger_visible(pd):
         x = STRANGER_SPOT[0] + 4 * random.randint(-1, 1)
         y = STRANGER_SPOT[1] + 4 * random.randint(-1, 1)
-        ctx.screen.blit(_stranger_image(), (x, y))
+        import map_fx
+        sprite = _stranger_image()
+        map_fx.apply(ctx.screen, lambda target: target.blit(
+            sprite, (x + (target.get_width() - ctx.screen.get_width()) // 2, y)))

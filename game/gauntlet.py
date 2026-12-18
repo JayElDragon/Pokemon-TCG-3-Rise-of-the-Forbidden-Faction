@@ -120,6 +120,8 @@ class Gauntlet:
                                            opponent_name=info["name"], portrait=info.get("portrait"),
                                            difficulty=info.get("difficulty", "hard"),
                                            progress=__import__("tcg_decks").progress(pd.beaten), **info.get("extra", {}))
+            ic.phase_handler.duel["achievement_encounter"] = info.get("achievement_encounter",self.data.get("achievement_tournament",""))
+            ic.phase_handler.achievement_round = None
             ic.phase_handler.last_duel_result = None
             ic.phase_handler.set_game_phase("duel")
             return False
@@ -144,9 +146,19 @@ class Gauntlet:
         if kind == "duel":
             info = step[1]
             result = ic.phase_handler.last_duel_result
-            if result == "win":
+            if result == "win" and info.get("record_win", True):
                 pd = ic.player_data
                 pd.beaten[info["name"]] = pd.beaten.get(info["name"], 0) + 1
+            tag=self.data.get("achievement_tournament")
+            evidence=getattr(ic.phase_handler,"achievement_round",None)
+            if tag and evidence:
+                import achievements
+                if result == "win":
+                    self.data.setdefault("achievement_rounds",[]).append(evidence)
+                    if tag == "cup":
+                        achievements.earn(31)
+                else:
+                    achievements.tournament(ic.player_data,tag,[],False)
             info["after"](self, result)
             map_helpers.autosave(ic)
             return False

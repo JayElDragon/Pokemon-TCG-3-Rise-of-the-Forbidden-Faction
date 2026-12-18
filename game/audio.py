@@ -5,8 +5,8 @@ assets/music/*.ogg. A loop is cut from one continuous take, so it wraps without 
 with an opening (title, duel, master) have <name>_intro.ogg: it plays once, then the loop follows
 and never goes back to the opening.
 
-Map music remembers where it was: after a duel or a jingle it carries on from that point instead
-of starting over.
+Map music resumes after duels or jingles in the same area. Crossing into an
+area with its own theme starts it from the beginning; rooms sharing a theme stay seamless.
 
 main.py calls update() once a frame; the rest of the game only calls jingle() for one-off moments
 (a medal, a booster pack).
@@ -66,7 +66,7 @@ except Exception:
     LENGTHS = {}
 
 _state = {"track": None, "jingle": None, "after": None, "duel_seen": None, "result_played": False,
-          "ok": None, "muted": False, "t0": 0, "offset": 0.0, "pos": {}}
+          "ok": None, "muted": False, "t0": 0, "offset": 0.0, "pos": {}, "map_theme": None}
 
 
 def _ready():
@@ -107,12 +107,12 @@ def _remember():
             _state["pos"].pop(name, None)
 
 
-def play(name, fade_ms=350):
-    """Loop a track; asking for the one already playing does nothing."""
+def play(name, fade_ms=350, *, restart=False):
+    """Loop a track, optionally discarding any saved point in its loop."""
     if not _ready() or _state["muted"]:
         _state["track"] = name
         return
-    if name == _state["track"] and _state["jingle"] is None and (pygame.mixer.music.get_busy() or
+    if not restart and name == _state["track"] and _state["jingle"] is None and (pygame.mixer.music.get_busy() or
                                                                    (name or "").endswith("!once")):
         return
     _remember()
@@ -123,6 +123,8 @@ def play(name, fade_ms=350):
         return
     info = LENGTHS.get(name, {})
     pos = _state["pos"].pop(name, None) if name in RESUME else None
+    if restart:
+        pos = None
     try:
         if name.endswith("!once") or name.endswith("!loop"):
             # "x!once": the file once, then silence (a stinger); "x!loop": straight into the loop, no intro
@@ -196,7 +198,7 @@ _sounds = {}
 
 
 def sfx(name, volume=1.0):
-    """Play a sound effect (assets/sfx/<name>.wav). A cursor blip cuts the previous one off so
+    """Play a sound effect from assets/sfx. A cursor blip cuts the previous one off so
     holding a direction never piles them up."""
     if not _ready() or _state["muted"]:
         return
@@ -205,7 +207,8 @@ def sfx(name, volume=1.0):
         try:
             if pygame.mixer.get_num_channels() < 16:
                 pygame.mixer.set_num_channels(16)
-            s = pygame.mixer.Sound(os.path.join(SFX_DIR, name + ".wav"))
+            ext = ".ogg" if name in ("trophy_shine", "area_door") else ".wav"
+            s = pygame.mixer.Sound(os.path.join(SFX_DIR, name + ext))
         except Exception as e:
             print("sfx:", e)
             s = False
@@ -216,6 +219,13 @@ def sfx(name, volume=1.0):
         s.stop()
     s.set_volume(SFX_VOLUME * SFX_GAIN.get(name, 1.0) * volume)
     s.play()
+
+
+def stop_sfx(name):
+    """Stop this sound effect alone, if it has already been loaded."""
+    sound = _sounds.get(name)
+    if sound and pygame.mixer.get_init():
+        sound.stop()
 
 
 def set_volumes(music, sound):
@@ -321,6 +331,21 @@ def wanted_track(phase_handler, overworld_context, duel_context=None):
 def update(phase_handler, overworld_context=None, duel_context=None):
     if not _ready() or _state["muted"]:
         return
+    phase = phase_handler.game_phase
+    want = wanted_track(phase_handler, overworld_context)
+    current_map_theme = None
+    restart_map = False
+    if phase == "overworld" and overworld_context is not None:
+        room = type(overworld_context.map_holder.current_map).__name__
+        normal = MAP_TRACKS.get(room, "island")
+        current_map_theme = (room, normal)
+        previous = _state["map_theme"]
+        if previous is not None and previous[0] != room and want == normal and want:
+            # Keep e.g. the lab's side rooms seamless, but play the house
+            # and the outdoors from the top each time the door is crossed.
+            restart_map = previous[1] != normal or "House" in room or "House" in previous[0]
+    elif phase in ("title", "start_menu", "new_game", "load_slot"):
+        _state["map_theme"] = None
     # a jingle that has finished hands back to the music
     if _state["jingle"] is not None:
         if _state["jingle"] in DUEL_END_JINGLES and phase_handler.game_phase != "duel":
@@ -333,8 +358,10 @@ def update(phase_handler, overworld_context=None, duel_context=None):
         _state["jingle"] = None
         nxt, _state["after"] = _state["after"], None
         _state["track"] = None
-        if nxt:
+        if nxt and not restart_map:
             play(nxt, fade_ms=200)
+    if current_map_theme is not None:
+        _state["map_theme"] = current_map_theme
     # the duel: a call to arms first, a fanfare (or not) at the end
     if phase_handler.game_phase == "duel" and duel_context is not None:
         d = duel_context
@@ -342,13 +369,14 @@ def update(phase_handler, overworld_context=None, duel_context=None):
         if game is not None and _state["duel_seen"] is not game:
             _state["duel_seen"] = game
             _state["result_played"] = False
-            jingle("duel_start", then=wanted_track(phase_handler, overworld_context))
+            jingle("duel_start", then=want)
             return
         if d.mode == "result":
             if not _state["result_played"]:
                 _state["result_played"] = True
                 jingle("victory" if d.result == "win" else "defeat", then="")
             return
-    want = wanted_track(phase_handler, overworld_context)
-    if want != _state["track"] or (want and not pygame.mixer.music.get_busy()):
+    if restart_map:
+        play(want, restart=True)
+    elif want != _state["track"] or (want and not pygame.mixer.music.get_busy()):
         play(want)

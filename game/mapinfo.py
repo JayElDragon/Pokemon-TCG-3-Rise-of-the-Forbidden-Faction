@@ -46,8 +46,13 @@ class TestMap:
 
 class TcgIsland:
     def __init__(self):
-        self.bg_image=pygame.image.load(os.path.join("assets", "maps", "tcg island.png"))
-        self.bg_image=pygame.transform.scale(self.bg_image, (self.bg_image.get_width() * 4, self.bg_image.get_height() * 4))
+        art = pygame.image.load(os.path.join("assets", "maps", "tcg island.png"))
+        # A handful of translucent pixels made SDL alpha-blend the whole map
+        # and every animated sea tile every frame. Composite once on sea blue.
+        opaque = pygame.Surface(art.get_size()).convert()
+        opaque.fill(art.get_at((0, 0))[:3])
+        opaque.blit(art, (0, 0))
+        self.bg_image = pygame.transform.scale(opaque, (opaque.get_width() * 4, opaque.get_height() * 4))
         self.obstacles=[
             pygame.Rect(0, 0, 640, 64),
             pygame.Rect(0, 64, 64, 512),
@@ -962,6 +967,7 @@ class IshiharasHouse:
         self.npcs=[
             map_npcs.Tamsin,
             map_npcs.Kit,
+            map_npcs.JayIshiharaGuest,
             ]
 
 class IshiharasHouseExit(BaseExitClass):

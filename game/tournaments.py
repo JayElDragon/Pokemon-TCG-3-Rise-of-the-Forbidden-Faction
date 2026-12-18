@@ -6,6 +6,8 @@ map_npcs (StoryNPC) call the functions here by name.
 import random
 
 import audio
+import economy
+import map_helpers
 import map_npcs
 import tcg_decks
 from gauntlet import Gauntlet
@@ -25,9 +27,11 @@ def portrait_of(name):
 def booster_steps(g, ic, n, rng=random):
     """The steps that hand over n booster packs, each of one island set: a line, then the opening."""
     import booster_fx
+    if not n:
+        return []
     packs = [tcg_decks.random_set_booster(rng, ic.player_data.beaten) for _ in range(n)]
     head = "You received %s!" % tcg_decks.pack_label([tcg_decks.pack_set(p) for p in packs])
-    return [g.say(head), ("overlay", lambda: booster_fx.open_packs(ic, packs))]
+    return [g.say(head), ("overlay", booster_fx.reward_opening(ic, packs))]
 
 
 def medal_count(ic):
@@ -85,6 +89,7 @@ def cup_host(npc, ic):
         if not yes:
             g2.insert([g2.say("No pressure! The Cup will be right here.", host, hp)])
             return
+        g2.data["achievement_tournament"]="cup"
         rivals = tcg_decks.cup_opponents()
         steps = []
         for i, name in enumerate(rivals):
@@ -104,6 +109,8 @@ def cup_host(npc, ic):
         g2.insert(steps)
 
     def cup_won(g2):
+        import achievements
+        achievements.tournament(pd,"cup",g2.data.get("achievement_rounds",[]),True)
         first = not pd.event_flags.get("cup_wins")
         pd.event_flags["cup_wins"] = pd.event_flags.get("cup_wins", 0) + 1
         audio.jingle("medal")
@@ -112,9 +119,11 @@ def cup_host(npc, ic):
             import reward_fx
             steps.append(("overlay", lambda: reward_fx.MedalFX(ic.screen, "Cup", "CHALLENGE CUP!")))
             steps.append(g2.say("You received the Challenge Cup trophy!"))
-        pd.coins += tcg_decks.cup_coins()
-        steps.append(g2.say("You received %d coins!" % tcg_decks.cup_coins()))
-        g2.insert(steps + booster_steps(g2, ic, 3))
+        coins, packs = economy.tournament("cup", first, pd)
+        pd.coins += coins
+        steps.append(g2.say("You received %d coins!" % coins))
+        g2.insert(steps + booster_steps(g2, ic, packs))
+        map_helpers.autosave(ic)
 
     g.steps.append(("choice", "Enter the Challenge Cup?", [("Enter!", True), ("Not now", False)], answer))
     g.start(npc)
@@ -230,6 +239,7 @@ def dome_herald(npc, ic):
             g2.insert([g2.say("The Dome will wait for you.", host, hp)])
             return
         steps = []
+        g2.data["achievement_tournament"]="dome"
         for i, name in enumerate(tcg_decks.GRAND_MASTERS):
             title, opener, won, _idle = GM_INFO[name]
             steps += round_steps(g2, "Grand Master %d of %d: %s!" % (i + 1, len(tcg_decks.GRAND_MASTERS), title),
@@ -246,6 +256,8 @@ def dome_herald(npc, ic):
         g2.insert(steps)
 
     def crowned(g2):
+        import achievements
+        achievements.tournament(pd,"dome",g2.data.get("achievement_rounds",[]),True)
         first = not pd.event_flags.get("champion")
         pd.event_flags["champion"] = True
         pd.event_flags["champion_wins"] = pd.event_flags.get("champion_wins", 0) + 1
@@ -254,9 +266,11 @@ def dome_herald(npc, ic):
         if first:
             import reward_fx
             steps.append(("overlay", lambda: reward_fx.MedalFX(ic.screen, "Crown", "CHAMPION!")))
-        pd.coins += tcg_decks.champion_coins()
-        steps.append(g2.say("You received %d coins!" % tcg_decks.champion_coins()))
-        steps += booster_steps(g2, ic, 5)
+        coins, packs = economy.tournament("dome", first, pd)
+        pd.coins += coins
+        steps.append(g2.say("You received %d coins!" % coins))
+        steps += booster_steps(g2, ic, packs)
+        map_helpers.autosave(ic)
         if first:
             # the midpoint of the story: Malinda storms the Dome (the credits now come at the very end)
             import dome_midpoint

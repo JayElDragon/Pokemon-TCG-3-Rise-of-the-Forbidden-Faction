@@ -76,6 +76,7 @@ def copy_slot(src, dst):
 
 class PlayerData:
     def __init__(self, card_pool=None, event_flags=None, player_name="Mark", removed_npcs=None, currently_greyscale=False, current_map_class=mapinfo.MasonCenter):
+        self.achievement_run = None
         self.card_pool = {}      # card id -> copies owned
         self.event_flags = {
             "opening_cutscene": False,   # the Malinda intro plays once, at the start of a new game
@@ -96,7 +97,8 @@ class PlayerData:
         self.deck_names = ["", "", "", ""]    # names the player gave the decks ("" = named after the type)
         self.deck_marks = [None, None, None, None]   # where each box's Energy emblem sits, (u, v) 0..1
         self.beaten = {}         # duellist name -> wins
-        self.coins = 1000        # spent at the airport card shop; a new game starts with 1000 (user, 2026-12-16)
+        import economy
+        self.coins = economy.starting_coins(self)  # loading a save restores its own balance
         self.x, self.y, self.facing = None, None, "up"
         self.hero = "boy"       # the protagonist: "boy" or "girl" (hero.py)
 
@@ -111,8 +113,22 @@ class PlayerData:
     def add_cards(self, cards):
         if not isinstance(cards, list):
             raise TypeError("expected a list")
+        from tcg.cards import JAY_GIFTS
         for card in cards:
-            self.card_pool[card] = self.card_pool.get(card, 0) + 1
+            if card not in JAY_GIFTS:
+                self.card_pool[card] = self.card_pool.get(card, 0) + 1
+
+    def claim_jay_gift(self, card):
+        """Grant exactly one of Jay's reward printings once per campaign."""
+        from tcg.cards import JAY_GIFTS
+        flag = JAY_GIFTS[card]
+        if self.event_flags.get(flag):
+            return False
+        self.card_pool[card] = self.card_pool.get(card, 0) + 1
+        self.event_flags[flag] = True
+        import achievements
+        achievements.sync(self)
+        return True
 
     def set_name(self, name):
         self.player_name = name
@@ -129,7 +145,7 @@ class PlayerData:
     # ------------------------------------------------------------ save / load
     def to_json(self):
         return json.dumps({
-            "v": 1, "name": self.player_name, "flags": self.event_flags, "pool": self.card_pool,
+            "v": 1, "achievement_run": self.achievement_run, "name": self.player_name, "flags": self.event_flags, "pool": self.card_pool,
             "deck": self.deck, "deck_name": self.deck_name, "decks": self._slots(), "deck_slot": self.deck_slot, "covers": self.deck_covers, "names": self.deck_names, "marks": self.deck_marks, "beaten": self.beaten, "coins": self.coins,
             "map": self.current_map_class.__name__, "x": self.x, "y": self.y, "facing": self.facing,
             "hero": self.hero,
@@ -137,6 +153,8 @@ class PlayerData:
 
     def load_json(self, s):
         d = json.loads(s)
+        key = d.get("achievement_run")
+        self.achievement_run = key if isinstance(key, str) and len(key) == 32 else None
         self.player_name = d.get("name", self.player_name)
         self.event_flags.update(d.get("flags", {}))
         self.card_pool = d.get("pool", {})

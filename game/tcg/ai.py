@@ -1,18 +1,35 @@
-"""CPU opponent: scores every legal move with Pokemon TCG know-how.
-
-Port of the rule-based engine in Pokemon TCG Academy's ai.js (MIT, Fatih Kadir Akin),
-classic-era trainers only, plus a difficulty setting: "easy" plays a random
-reasonable move now and then; "hard" (club masters) never does, and also reads the matchup:
-how hard each of its Pokemon hits the opposing Active and how hard it gets hit back. With that
-it picks who to promote, when to retreat, who gets the Energy and what to Gust.
-"""
-import math
+"""CPU duellists: legal actions, public tactics and bounded exchange forecasts."""
+import asyncio
+from collections import Counter
+from contextvars import ContextVar
+from functools import wraps
+from time import perf_counter
 import os
 import random
 
 from .engine import can_pay
+from .ai_profiles import PROFILES
+from .ai_planner import Planner, missing
 
 
+_decision_cache = ContextVar("ai_decision_cache", default=None)
+
+
+def memo_move(fn):
+    """Reuse pure evaluations for this one decision, not across game actions."""
+    @wraps(fn)
+    def cached(*args):
+        cache = _decision_cache.get()
+        if cache is None:
+            return fn(*args)
+        key = (fn, *args)
+        if key not in cache:
+            cache[key] = fn(*args)
+        return cache[key]
+    return cached
+
+
+@memo_move
 def attack_outcome(game, p, idx, attacker=None, defender=None):
     attacker = attacker or p.active
     defender = defender or game.opp(p).active
@@ -27,6 +44,7 @@ def attack_outcome(game, p, idx, attacker=None, defender=None):
     return {"atk": atk, "min": fd(lo), "avg": fd(avg), "max": fd(hi)}
 
 
+@memo_move
 def best_attack(game, p, defender=None):
     a = p.active
     if not a:
@@ -165,6 +183,7 @@ def _payable_with(m, extra):
     return [i for i, atk in enumerate(m.card.attacks) if can_pay(m.pay_types + extra, atk.cost)]
 
 
+@memo_move
 def offense(game, p, m, them, extra=()):
     """Best average damage `m` could do to `them` with its Energy (plus `extra`)."""
     if not m or not them:
@@ -186,6 +205,7 @@ def offense(game, p, m, them, extra=()):
     return best
 
 
+@memo_move
 def threat(game, p, m):
     """How much the opposing Active can hit `m` for next turn (it may attach one more Energy)."""
     o = game.opp(p)
@@ -196,6 +216,7 @@ def threat(game, p, m):
     return max([offense(game, o, them, m)] + [offense(game, o, them, m, (t,)) for t in types])
 
 
+@memo_move
 def position_value(game, p, m):
     """How good `m` would be as the Active right now."""
     o = game.opp(p)
@@ -246,6 +267,7 @@ RETREAT_COST = float(os.environ.get("AI_RC", 8))    # value of each Energy throw
 RETREAT_GAIN = float(os.environ.get("AI_RG", 22))   # how much better the new Active must be
 
 
+@memo_move
 def plan_active(game, p):
     """The Pokemon the hard CPU wants fighting: the Active unless a benched one is clearly better
     and the Active can still get out (retreat is allowed and payable)."""
@@ -321,59 +343,263 @@ def hard_score(game, p, a, sc):
 
 
 class AIController:
-    def __init__(self, difficulty="standard", think_ms=450):
-        self.difficulty = difficulty
-        self.slip = 0.3 if difficulty == "easy" else 0.0   # chance of a decent move that isn't the best
+    def __init__(self, difficulty="standard", think_ms=450, *, personality="balanced", veteran=False, rng=None):
+        self.difficulty = "normal" if difficulty == "standard" else difficulty
+        self.profile = PROFILES.get(self.difficulty, PROFILES["normal"])
+        self.personality = personality
+        self.veteran = veteran
+        self.slip = self.profile.slip
         self.think_ms = think_ms
-        self.on_think = None  # async callback, lets the screen show "thinking"
+        self.on_think = None
+        self.rng = rng if rng is not None else random.Random()
+        self._turn = None
+        self._slip_pending = False
 
     async def _think(self):
         if self.on_think:
             await self.on_think(self.think_ms)
 
+    def identity(self, game, p, a):
+        """Small biases; never override a certain win or legal engine choices."""
+        me, them = p.active, game.opp(p).active
+        k = a.kind
+        tk = a.tkind or ""
+        role = self.personality
+        if role == "aggressive":
+            return 7 if k == "attack" or tk in ("plusPower", "gust") else 4 if k == "energy" and a.target is me else 0
+        if role == "defensive":
+            return 7 if tk in ("potion", "superPotion", "defender", "fullHeal") else 4 if k == "retreat" else 0
+        if role == "control":
+            return 9 if tk in ("energyRemoval", "superEnergyRemoval", "gust", "lass", "thoughtWave") else 3 if k == "stadium" else 0
+        if role in ("combo", "strategist"):
+            if tk in ("computerSearch", "pokemonTrader", "bill", "pokeBall") or k == "evolve":
+                return 7
+            if k == "energy" and a.target is not me:
+                return 5
+        if role == "risk" and k == "attack" and me is not None and them is not None:
+            r = attack_outcome(game, p, a.index)
+            return 8 if r["min"] < them.hp_left <= r["max"] else 0
+        return 0
+
+    def smart_score(self, game, p, a, s):
+        n = self.profile.horizon
+        me, them = p.active, game.opp(p).active
+        k, tk = a.kind, a.tkind
+        if k == "bench" and len(p.bench) >= 2 and n >= 2:
+            # Leave room for a useful Basic or a Trainer that benches one.
+            connected = any(x.evolvesFrom == a.card.name for x in p.hand)
+            cheap = any(len(atk.cost) <= 1 and atk.base >= 10 for atk in a.card.attacks)
+            return s - (5 if connected or cheap else 24)
+        if k == "trainer" and n:
+            if tk == "bill":
+                return max(s, 106) if len(p.deck) > (7 if n >= 3 else 5) else min(s, 2)
+            if tk == "professorOak":
+                rest = [c for c in p.hand if c is not a.card]
+                good = sum(c.evolvesFrom in {m.name for m in game.all_mons(p)} for c in rest
+                           if c.kind == "pokemon" and c.stage)
+                if len(p.deck) <= (9 if n >= 3 else 7):
+                    return min(s, 0)
+                if len(rest) <= 2 and not good:
+                    return max(s, 91)
+                if any(c.kind == "energy" for c in rest) and not p.flags.energy:
+                    return min(s, 3)
+                return s - good * 14
+            if tk in ("plusPower", "defender", "potion", "superPotion") and s <= 5:
+                return s - 7  # keep the card; don't burn it just to beat End Turn
+            if tk == "computerSearch" and n >= 2:
+                need_energy = not p.flags.energy and not any(c.kind == "energy" for c in p.hand)
+                if need_energy and me and them and not best_attack(game, p):
+                    return max(s, 66)
+                if len(p.hand) >= 6 and len(p.deck) > 12:
+                    return max(s, 40)
+            if tk == "energyRetrieval" and n >= 2 and any(c.kind == "energy" for c in p.hand):
+                return min(s, 2)
+            if tk == "stadium" and n >= 2:
+                ours = Counter(m.card.type for m in game.all_mons(p))
+                foes = Counter(m.card.type for m in game.all_mons(game.opp(p)))
+                common = {"cinnabar": "Fire", "pewter": "Fighting", "cerulean": "Water",
+                          "saffron": "Psychic", "energy": "Lightning"}.get(a.card.stadium)
+                if common:
+                    s += (ours[common] - foes[common]) * 9
+                if game.stadium is not None and game.stadium.owner == p.idx:
+                    s -= 19  # do not trade in your own Stadium without a reason
+            if n >= 3 and tk in ("imposterOak", "sabrinasGaze", "impostorOakRevenge") and len(game.opp(p).deck) <= 2:
+                return min(s, 2)  # don't refill a deck that is about to run out
+            if n >= 3 and len(p.deck) <= 4 and tk in (
+                    "erika", "gambler", "billsTeleporter", "mistysWrath", "mailFromBill", "computerError"):
+                return -10
+        return s
+
+    @staticmethod
+    def certain_win(game, p, a):
+        if a.kind != "attack" or not p.active or not game.opp(p).active or p.active.status.confused:
+            return False
+        me, them = p.active, game.opp(p).active
+        if (them.card.baby or them.card.powerKind in ("transparency", "timeTravel") or
+                any(t.card.tkind == "focusBand" for t in them.tools) or me.effects.sandAttack or
+                me.card.powerKind == "rebellion" or (them.effects.shield and them.effects.shield.kind == "all") or
+                (len(p.prizes) > them.prize_value and game.opp(p).bench)):
+            return False
+        r = attack_outcome(game, p, a.index)
+        fx = r["atk"].fx
+        if (fx.x or fx.req or fx.afterAtk or fx.noWR or fx.noWROnly or fx.selfDamage or fx.needsDefAsleep
+                or fx.metronome or fx.lure or fx.flipShield or fx.riskyTails or fx.flipFail or fx.flipAll or fx.flipUntilTails):
+            return False
+        return r["min"] >= them.hp_left
+
     async def choose_action(self, game, p, actions):
         await self._think()
+        token = _decision_cache.set({})
+        try:
+            return await self._select(game, p, actions)
+        finally:
+            _decision_cache.reset(token)
+
+    async def _select(self, game, p, actions):
+        deadline = perf_counter() + self.profile.budget_ms / 1000
+        current = (id(game), game.turn)
+        if self._turn != current:
+            self._turn = current
+            self._slip_pending = bool(self.slip and self.rng.random() < self.slip)
         if len(actions) == 1:
             return actions[0]
-        scores = [cpu_score(game, p, a) for a in actions]
-        if self.difficulty == "hard":
-            scores = [hard_score(game, p, a, sc) for a, sc in zip(actions, scores)]
-        if self.slip and random.random() < self.slip:
-            # a softer opponent: pick among the decent moves, weighted
-            mx = max(scores)
-            w = [math.exp((s - mx) / 18) for s in scores]
-            return random.choices(actions, weights=w)[0]
-        return actions[scores.index(max(scores))]
+        for a in actions:
+            if self.certain_win(game, p, a):
+                return a
+        scores = []
+        for i, a in enumerate(actions):
+            if i and i % 8 == 0:
+                await asyncio.sleep(0)
+            scores.append(cpu_score(game, p, a))
+        if self.profile.horizon >= 1:
+            for i, a in enumerate(actions):
+                if i and i % 5 == 0:
+                    await asyncio.sleep(0)
+                if i and perf_counter() >= deadline and a.kind not in ("attack", "end"):
+                    continue
+                if self.profile.horizon >= 2 or (a.kind in ("energy", "attack", "retreat")
+                                                 or (a.kind == "trainer" and a.tkind in ("switch", "gust"))):
+                    evaluated = hard_score(game, p, a, scores[i])
+                    scores[i] = (scores[i] + evaluated) / 2 if self.profile.horizon == 1 else evaluated
+                scores[i] = self.smart_score(game, p, a, scores[i])
+        for i, a in enumerate(actions):
+            if scores[i] > 5 and a.kind not in ("end",):
+                scores[i] += self.identity(game, p, a)
+            if self.veteran and scores[i] >= 8 and a.kind in ("evolve", "attack"):
+                scores[i] += 3
+        if self.profile.horizon and p.active and game.opp(p).active:
+            planner = Planner(game, p, self.profile, self.personality, deadline=deadline)
+            supported = {"gust", "switch", "energyRemoval", "superEnergyRemoval", "potion", "superPotion"}
+            interesting = [i for i, a in enumerate(actions) if a.kind in ("attack", "energy", "retreat")
+                           or (a.kind == "trainer" and a.tkind in supported)]
+            # Consider attacks and alternative lanes before filtering out
+            # actions that only look weak in the one-step baseline.
+            picks = sorted(interesting, key=lambda i: (actions[i].kind == "attack", scores[i]), reverse=True)
+            for j, i in enumerate(picks[:self.profile.candidates]):
+                if j and j % 3 == 0:
+                    await asyncio.sleep(0)
+                if planner.expired():
+                    break
+                adjusted = planner.score(actions[i], scores[i])
+                if not planner.expired():
+                    scores[i] = adjusted
+        winner = max(range(len(actions)), key=scores.__getitem__)
+        if self._slip_pending:
+            # Exactly one opportunity per turn (does not stockpile if no
+            # close alternative). Never choose End Turn to miss a free attack.
+            alternatives = [i for i, a in enumerate(actions)
+                            if i != winner and a.kind != "end" and scores[i] >= max(12, scores[winner] - 18)
+                            and (scores[winner] < 85 or a.kind == actions[winner].kind)]
+            if alternatives:
+                self._slip_pending = False
+                return actions[self.rng.choice(alternatives)]
+        return actions[winner]
+
+    def search_quality(self, game, p, card):
+        me = p.active
+        mons = game.all_mons(p)
+        if card.kind == "energy":
+            if self.profile.horizon and not p.flags.energy and not any(x.kind == "energy" for x in p.hand):
+                return 16 + (10 if me and energy_progress(me, me.pay_types + [card.energyType]) >
+                             energy_progress(me) else 0)
+            return 2
+        if card.kind == "pokemon":
+            if card.stage and any(m.name == card.evolvesFrom for m in mons):
+                return 25 if self.profile.horizon else 10
+            if card.stage:
+                return 0
+            return (16 if len(p.bench) == 0 else 6) + (card.hp or 0) / 30
+        if self.profile.horizon >= 2:
+            return 12 if card.tkind in ("bill", "professorOak", "gust", "switch") else 3
+        return 1
 
     async def choose(self, game, p, prompt):
         opts = prompt.options
-        if prompt.kind == "prize":
-            return random.choice(opts).id
         if len(opts) == 1:
             return opts[0].id
+        k = prompt.kind
+        if k == "prize":
+            return self.rng.choice(opts).id
+        if k in ("quiz", "rps"):
+            known = [o for o in opts if k == "quiz" and o.ai == 2]
+            if known:
+                return known[0].id
+            if k == "quiz" and self.profile.horizon >= 3 and all(o.id in ("pokemon", "trainer", "energy") for o in opts):
+                q = game.opp(p)
+                # Learn broad tendencies from cards visibly played/discarded,
+                # not from the hidden pile that the guess is about.
+                seen = Counter(c.kind for m in game.all_mons(q) for c in m.all_cards())
+                seen.update(c.kind for c in q.discard)
+                weights = [max(1, 3 + seen[o.id]) for o in opts]
+                return self.rng.choices(opts, weights=weights, k=1)[0].id
+            return self.rng.choice(opts).id
 
         def by(f):
-            return sorted(opts, key=f, reverse=True)[0].id
+            return max(opts, key=f).id
 
-        if any(o.ai is not None for o in opts):
-            return by(lambda o: o.ai or 0)
-        k = prompt.kind
         if k == "setup-active":
-            return by(lambda o: o.card.hp + (0 if o.card.retreat else 10))
-        if k == "promote" and self.difficulty == "hard":
+            if not self.profile.horizon:
+                return by(lambda o: o.card.hp + (0 if o.card.retreat else 10))
+            types = [c.energyType for c in p.hand if c.kind == "energy"]
+            return by(lambda o: o.card.hp * .25 - o.card.retreat * 2 +
+                      max((a.base * .25 - missing(types, a.cost) * 11 - len(a.cost) * 4
+                           for a in o.card.attacks), default=0) +
+                      (7 if any(c.evolvesFrom == o.card.name for c in p.hand) else 0))
+        if k == "promote" and self.profile.horizon:
             return by(lambda o: position_value(game, p, o.mon))
         if k in ("promote", "whirlwind"):
             return by(lambda o: o.mon.hp_left / 10 + energy_progress(o.mon) * 10)
+        if k == "search" and self.profile.horizon >= 2 and all(o.card is not None for o in opts):
+            return by(lambda o: self.search_quality(game, p, o.card) + (o.ai or 0) * .18)
+        if k == "discard" and self.profile.horizon >= 2 and all(o.card is not None for o in opts):
+            own = set(c.uid for c in p.hand)
+            if all(o.card.uid in own for o in opts):
+                # A card-specific score may encode the effect itself; use it
+                # first and keep important resources on ties.
+                return by(lambda o: ((o.ai or 0), -self.search_quality(game, p, o.card)))
+        if any(o.ai is not None for o in opts):
+            return by(lambda o: o.ai or 0)
         if k == "lure":
             return by(lambda o: -o.mon.hp_left)
         if k == "ser":
             return by(lambda o: -energy_progress(o.mon))
-        if k == "discard":
+        if k == "discard" and all(o.card is not None for o in opts):
             return by(lambda o: -(1 if o.card.kind == "energy" else 2 if o.card.kind == "trainer" else 0))
-        if k == "search":
-            return by(lambda o: (10 if o.card.stage and any(m.name == o.card.evolvesFrom for m in game.all_mons(p)) else 0)
-                      + (2 if o.card.kind == "energy" else 0))
+        if k == "search" and all(o.card is not None for o in opts):
+            return by(lambda o: self.search_quality(game, p, o.card))
         return opts[0].id
 
     async def setup_bench(self, game, p, basics):
-        return [c.uid for c in basics]
+        if self.profile.horizon < 2:
+            return [c.uid for c in basics]
+        types = [c.energyType for c in p.hand if c.kind == "energy"]
+
+        def score(c):
+            return (c.hp or 0) / 8 + max((x.base / 4 - missing(types, x.cost) * 8 for x in c.attacks), default=0) + (
+                14 if any(x.evolvesFrom == c.name for x in p.hand) else 0)
+        unique = {}
+        for c in sorted(basics, key=score, reverse=True):
+            if not p.active or c.name != p.active.name or not unique:
+                unique.setdefault(c.name, c)
+        chosen = list(unique.values())[:3] or basics[:1]
+        return [c.uid for c in chosen]

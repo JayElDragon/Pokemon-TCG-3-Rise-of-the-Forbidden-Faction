@@ -14,6 +14,7 @@ import random
 import pygame
 
 import audio
+from fx_viewport import Viewport, reach
 import board_gbc as B
 import tcg_ui as U
 
@@ -64,6 +65,7 @@ def label(s, text, center, col=B.GOLD):
 class _Skippable:
     def __init__(self, screen):
         self.screen = screen
+        self.viewport = Viewport(screen)
         self.input = U.Input()
         self.backdrop = None
         self.t0 = None
@@ -76,8 +78,8 @@ class _Skippable:
         return pygame.time.get_ticks() - self.t0
 
     def begin(self):
-        if self.backdrop is None:
-            self.backdrop = self.screen.copy()
+        if self.t0 is None:
+            self.viewport.freeze(self.backdrop)
             self.t0 = pygame.time.get_ticks()
 
 
@@ -109,8 +111,12 @@ class BoxOpening(_Skippable):
         return self.T_DROP + self.T_SHAKE + self.T_LID + self.T_BURST + self.T_HOLD
 
     def hand_over(self):
+        if getattr(self.opening,"achievement_pd",None) is not None:
+            import achievements
+            achievements.earn(22)
+            achievements.flush()
         self.intro = False
-        self.opening.backdrop = self.backdrop
+        self.opening.viewport.freeze(self.viewport.source)
         self.opening.start_pack(0)
 
     def active(self):
@@ -133,6 +139,7 @@ class BoxOpening(_Skippable):
             return
         if set(presses) & {"affirm", "cancel"} or taps or t >= self.total():
             self.hand_over()
+            self.opening.render([])
             return
         self.sounds(t)
         self.draw(t)
@@ -151,9 +158,9 @@ class BoxOpening(_Skippable):
             self.once("burst", "title_sparkle")
 
     def draw(self, t):
-        s = self.screen
-        dim(s, self.backdrop, min(200, t / 2))
-        cx, cy = 320, 330
+        s, backdrop = self.viewport.layer(self.backdrop)
+        dim(s, backdrop, min(200, t / 2))
+        cx, cy = s.get_width()//2, 330
         bw, bh = self.box.get_size()
         d1 = self.T_DROP
         d2 = d1 + self.T_SHAKE
@@ -163,14 +170,20 @@ class BoxOpening(_Skippable):
         if t >= d2:
             f = min(1, (t - d2) / 300)
             turn = t / 1400
+            radius=reach(s,cx,cy-bh//3,420)
+            classic = s.get_width() <= 640
+            rays = pygame.Surface(s.get_size(), pygame.SRCALPHA)
             for k in range(12):
                 a = turn + k * math.pi / 6
                 pts = [(cx, cy - bh // 3),
-                       (cx + math.cos(a - 0.12) * 420, cy - bh // 3 + math.sin(a - 0.12) * 420),
-                       (cx + math.cos(a + 0.12) * 420, cy - bh // 3 + math.sin(a + 0.12) * 420)]
-                ray = pygame.Surface(s.get_size(), pygame.SRCALPHA)
-                pygame.draw.polygon(ray, (248, 232, 120, int(40 * f)), pts)
-                s.blit(ray, (0, 0))
+                       (cx + math.cos(a - 0.12) * radius, cy - bh // 3 + math.sin(a - 0.12) * radius),
+                       (cx + math.cos(a + 0.12) * radius, cy - bh // 3 + math.sin(a + 0.12) * radius)]
+                pygame.draw.polygon(rays, (248, 232, 120, int(40 * f)), pts)
+                if classic:  # the original additive-looking overlap, particularly at the ray origin
+                    s.blit(rays, (0, 0))
+                    rays.fill((0, 0, 0, 0))
+            if not classic:
+                s.blit(rays, (0, 0))
         # the box: it drops in and settles, then its lid swings open on the back edge
         y = snap(cy - bh // 2)
         x = snap(cx - bw // 2)
@@ -219,7 +232,7 @@ class BoxOpening(_Skippable):
                 star(s, cx + math.cos(a) * r, y + lid_h + math.sin(a) * r * 0.7, 8 + 4 * (k % 2),
                      (255, 255, 255) if k % 2 else B.GOLD)
         if t >= d4 - 200:
-            label(s, "%d PACKS!" % len(self.opening.packs), (320, 520))
+            label(s, "%d PACKS!" % len(self.opening.packs), (cx, 520))
 
 
 # ---------------------------------------------------------------- medals, cup and crown
@@ -260,9 +273,9 @@ class MedalFX(_Skippable):
         self.draw(t)
 
     def draw(self, t):
-        s = self.screen
-        dim(s, self.backdrop, min(210, t * 210 / self.T_DIM))
-        cx, cy = 320, 236
+        s, backdrop = self.viewport.layer(self.backdrop)
+        dim(s, backdrop, min(210, t * 210 / self.T_DIM))
+        cx, cy = s.get_width()//2, 236
         land = self.T_DIM + self.T_RISE
         w, h = self.img.get_size()
         if t < self.T_DIM:
@@ -279,10 +292,11 @@ class MedalFX(_Skippable):
         # rays and a ring of stars behind the landed medal
         turn = t / 1600
         rays = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+        radius = reach(s,cx,cy,380)
         for k in range(10):
             a = turn + k * math.pi / 5
-            pts = [(cx, cy), (cx + math.cos(a - 0.14) * 380, cy + math.sin(a - 0.14) * 380),
-                   (cx + math.cos(a + 0.14) * 380, cy + math.sin(a + 0.14) * 380)]
+            pts = [(cx, cy), (cx + math.cos(a - 0.14) * radius, cy + math.sin(a - 0.14) * radius),
+                   (cx + math.cos(a + 0.14) * radius, cy + math.sin(a + 0.14) * radius)]
             pygame.draw.polygon(rays, (248, 216, 96, 46), pts)
         s.blit(rays, (0, 0))
         r = 90 + 50 * ease_out(min(1, f))
@@ -308,7 +322,7 @@ class MedalFX(_Skippable):
             flash.fill((255, 255, 255))
             flash.set_alpha(int(200 * (1 - f)))
             s.blit(flash, (0, 0))
-        label(s, self.title, (320, 420))
+        label(s, self.title, (cx, 420))
 
 
 # ---------------------------------------------------------------- coins and a booster pack (user, 2026-12-16)
@@ -361,19 +375,20 @@ class RewardFX(_Skippable):
     def draw(self, t):
         import math
         import coin3d
-        s = self.screen
-        dim(s, self.backdrop, min(200, t * 200 / self.T_IN))
-        cx = 320
+        s, backdrop = self.viewport.layer(self.backdrop)
+        dim(s, backdrop, min(200, t * 200 / self.T_IN))
+        cx = s.get_width()//2
         has_pack = bool(self.pack)
         cy = 110 if has_pack else 230
         now = pygame.time.get_ticks()
         k = min(1.0, t / self.T_IN)
         # rays
         rays = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+        radius = reach(s,cx,cy,420)
         for i in range(14):
             a = now / 1500.0 + i * math.tau / 14
-            pts = [(cx, cy), (cx + 420 * math.cos(a - 0.08), cy + 420 * math.sin(a - 0.08)),
-                   (cx + 420 * math.cos(a + 0.08), cy + 420 * math.sin(a + 0.08))]
+            pts = [(cx, cy), (cx + radius * math.cos(a - 0.08), cy + radius * math.sin(a - 0.08)),
+                   (cx + radius * math.cos(a + 0.08), cy + radius * math.sin(a + 0.08))]
             pygame.draw.polygon(rays, (255, 210, 80, int(45 * k)), pts)
         s.blit(rays, (0, 0))
         # coins raining in

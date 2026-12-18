@@ -3,11 +3,13 @@ deck with its box, its main Energy types, how many cards, and Edit / Copy / Dele
 
 Draws on its own 1024x576 canvas like the editor and the album (display.want_canvas)."""
 import math
+from functools import lru_cache
 
 import pygame
 
 import audio
 import tcg_ui as U
+import pause_art as P
 from tcg.cards import CARDS, DECK_SIZE
 
 W, H = 1024, 576
@@ -29,6 +31,33 @@ TYPE_WORD = {"Fire": "Blaze", "Water": "Tide", "Grass": "Leaf", "Lightning": "Vo
 CARD_RECTS = [pygame.Rect(24 + (i % 2) * 500, 104 + (i // 2) * 196, 476, 180) for i in range(SLOTS)]
 BACK = pygame.Rect(24, 506, 190, 52)
 BUTTONS = ("edit", "copy", "delete")
+
+
+
+# The dark Decks layout uses the same native pixel glyphs as Trophies.
+def slots_scale(font):
+    return 4 if font is U.F32 else 3 if font is U.F24 else 2
+
+
+def slots_width(value,font):
+    return P.text_w(value)*slots_scale(font)
+
+
+def slots_fit(value,font,max_width):
+    return P.fit(value,max_width//slots_scale(font))
+
+
+@lru_cache(maxsize=256)
+def slots_label(value,scale,color):
+    glyph=pygame.Surface((max(1,P.text_w(value)),9),pygame.SRCALPHA)
+    P.text(glyph,value,0,0,color)
+    return pygame.transform.scale(glyph,(glyph.get_width()*scale,9*scale))
+
+
+def slots_text(surface,value,pos,font,color,center=False):
+    img=slots_label(value,slots_scale(font),color)
+    x,y=pos
+    surface.blit(img,(x-img.get_width()//2 if center else x,y))
 
 
 def deck_types(deck):
@@ -702,13 +731,13 @@ class DeckSlots:
             r = pygame.Rect(30 + k * 20, 16 + k * 2, 40, 56)
             img = U.card_image(None, r.size)
             s.blit(pygame.transform.rotate(img, 8 - k * 14), r.move(-4, -4).topleft)
-        U.text(s, "Decks", (100, 10), U.F32, GOLD)
-        U.text(s, "Choose the deck you duel with. Build, copy or delete.", (100, 50), U.F16, DIM)
+        slots_text(s, "Decks", (100, 10), U.F32, GOLD)
+        slots_text(s, "Choose a deck", (100, 50), U.F16, DIM)
         used = sum(1 for d in self.pd.decks if d)
         tag = pygame.Rect(W - 230, 20, 206, 48)
         pygame.draw.rect(s, PANEL_L, tag, border_radius=12)
         pygame.draw.rect(s, EDGE, tag, 2, border_radius=12)
-        U.text(s, "%d/%d SLOTS" % (used, SLOTS), (tag.centerx, tag.y + 10), U.F24, WHITE, center=True)
+        slots_text(s, "%d/%d Slots" % (used, SLOTS), (tag.centerx, tag.y + 10), U.F24, WHITE, center=True)
         # the four decks
         for i, card in enumerate(CARD_RECTS):
             deck = self.pd.decks[i]
@@ -739,10 +768,16 @@ class DeckSlots:
                 pygame.draw.rect(s, GOLD, nr.inflate(10, 6), 2, border_radius=8)
                 name = self.pd.deck_names[i]
                 if (now // 400) % 2 == 0:
-                    x = r.x + 160 + U.F32.size(name)[0] + 2
+                    x = r.x + 160 + min(r.w-282 if i==self.pd.deck_slot else r.w-182, slots_width(name,U.F32))
                     pygame.draw.line(s, GOLD, (x, r.y + 16), (x, r.y + 46), 3)
-            U.text(s, U.fit(name, U.F32, r.w - 180), (r.x + 160, r.y + 14), U.F32, WHITE if deck else DIM)
-            pygame.draw.line(s, col, (r.x + 160, r.y + 52), (r.x + 160 + min(250, U.F32.size(name)[0]), r.y + 52), 3)
+            active = bool(deck) and i == self.pd.deck_slot
+            name_room = r.w - (280 if active else 180)
+            name_font = U.F32 if slots_width(name,U.F32) <= name_room else U.F24
+            fitted_name = slots_fit(name, name_font, name_room)
+            slots_text(s, fitted_name, (r.x + 160, r.y + (14 if name_font is U.F32 else 18)),
+                       name_font, WHITE if deck else DIM)
+            pygame.draw.line(s, col, (r.x + 160, r.y + 52),
+                             (r.x + 160 + min(250, slots_width(fitted_name,name_font)), r.y + 52), 3)
             for k, t in enumerate(ts[:2]):
                 c = (r.x + 178 + k * 46, r.y + 84)
                 pygame.draw.circle(s, INK, c, 21)
@@ -761,18 +796,18 @@ class DeckSlots:
                     pill = pygame.Rect(x, r.y + 70, 52, 28)
                     pygame.draw.rect(s, INK, pill.move(0, 2), border_radius=8)
                     pygame.draw.rect(s, kc, pill, border_radius=8)
-                    U.text(s, "%s%d" % (letter, kinds[kind]), (pill.centerx, pill.y + 5), U.F16, INK, center=True)
+                    slots_text(s, "%s%d" % (letter, kinds[kind]), (pill.centerx, pill.y + 5), U.F16, INK, center=True)
                     x += 58
             if deck:
-                U.text(s, "%d cards" % n, (r.x + 160, r.bottom - 50), U.F24, WHITE if n == DECK_SIZE else (240, 110, 90))
+                slots_text(s, "%d/60" % n, (r.x + 160, r.bottom - 50), U.F24, WHITE if n == DECK_SIZE else (240, 110, 90))
             else:
-                U.text(s, "Empty", (r.x + 160, r.bottom - 50), U.F24, DIM)
-                U.text(s, "Tap the pencil (or press A) to build a deck.", (r.x + 160, r.y + 74), U.F16, DIM)
+                slots_text(s, "Empty", (r.x + 160, r.bottom - 50), U.F24, DIM)
+                slots_text(s, "Press A to build", (r.x + 160, r.y + 74), U.F16, DIM)
             if i == self.pd.deck_slot and deck:              # the deck you duel with
                 badge = pygame.Rect(r.right - 112, r.y + 14, 98, 28)
                 pygame.draw.rect(s, (52, 150, 76), badge, border_radius=8)
                 pygame.draw.rect(s, (150, 230, 160), badge, 2, border_radius=8)
-                U.text(s, "IN USE", (badge.centerx, badge.y + 5), U.F16, WHITE, center=True)
+                slots_text(s, "In Use", (badge.centerx, badge.y + 5), U.F16, WHITE, center=True)
             for kind, br in button_rects(r).items():
                 icon_button(s, br, kind, sel and self.part == kind, enabled=bool(deck) or kind == "edit")
         # back, and the line of the moment
@@ -780,11 +815,11 @@ class DeckSlots:
         pygame.draw.rect(s, EDGE, BACK, 2, border_radius=12)
         pygame.draw.polygon(s, GOLD, [(BACK.x + 22, BACK.centery), (BACK.x + 38, BACK.centery - 12),
                                       (BACK.x + 38, BACK.centery + 12)])
-        U.text(s, "Back", (BACK.x + 56, BACK.y + 12), U.F24, WHITE)
+        slots_text(s, "Back", (BACK.x + 56, BACK.y + 12), U.F24, WHITE)
         if self.note and now - self.note_t < 3500:
-            U.text(s, U.fit(self.note, U.F16, W - 280), (BACK.right + 24, BACK.y + 16), U.F16, GOLD)
+            slots_text(s, slots_fit(self.note, U.F16, W - 280), (BACK.right + 24, BACK.y + 16), U.F16, GOLD)
         else:
-            U.text(s, "Cross: choose a deck   A: its options   B: back   Tap its name to rename it", (BACK.right + 24, BACK.y + 16),
+            slots_text(s, "D-Pad: Choose   A: Options   B: Back", (BACK.right + 24, BACK.y + 16),
                    U.F16, DIM)
         if self.pick:
             dim = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -793,7 +828,7 @@ class DeckSlots:
             box = self.pick_box()
             pygame.draw.rect(s, PANEL, box, border_radius=14)
             pygame.draw.rect(s, EDGE, box, 3, border_radius=14)
-            U.text(s, "Deck %d: its type and its box" % (self.pick["slot"] + 1), (box.centerx, box.y + 14), U.F32, WHITE,
+            slots_text(s, "Deck %d: its type and its box" % (self.pick["slot"] + 1), (box.centerx, box.y + 14), U.F32, WHITE,
                    center=True)
             chosen = self.pick["chosen"]
             for k, (t, r) in enumerate(zip(THEMES, self.theme_rects())):
@@ -810,7 +845,7 @@ class DeckSlots:
                     b = pygame.Rect(rr.right - 24, rr.y - 8, 28, 28)
                     pygame.draw.circle(s, INK, b.center, 14)
                     pygame.draw.circle(s, GOLD, b.center, 12)
-                    U.text(s, str(chosen.index(t) + 1), (b.centerx, b.y + 4), U.F16, INK, center=True)
+                    slots_text(s, str(chosen.index(t) + 1), (b.centerx, b.y + 4), U.F16, INK, center=True)
             # the box, big: tap it (or move with the pad) to put the Energy where you like
             i = self.pick["slot"]
             t = chosen[0]
@@ -824,18 +859,18 @@ class DeckSlots:
                 k = 46 + int(4 * math.sin(now / 160.0))
                 pygame.draw.circle(s, GOLD, c, k, 3)
             tx = pr.right + 40
-            U.text(s, TYPE_WORD[t] + " Deck", (tx, 210), U.F32, GOLD)
+            slots_text(s, TYPE_WORD[t] + " Deck", (tx, 210), U.F32, GOLD)
             for n, line in enumerate(("Pick up to 3 Energies for the box.",
                                       "The first one gives it its colour",
                                       "and the deck its name.",
                                       "Tap the box to move the Energies.",
                                       "Pad: A picks, SELECT moves them.")):
-                U.text(s, line, (tx, 262 + n * 28), U.F16, WHITE if n < 4 else DIM)
+                slots_text(s, line, (tx, 262 + n * 28), U.F16, WHITE if n < 4 else DIM)
             d = self.done_rect()
             pygame.draw.rect(s, INK, d.move(0, 4), border_radius=12)
             pygame.draw.rect(s, (60, 110, 200), d, border_radius=12)
             pygame.draw.rect(s, GOLD, d, 2, border_radius=12)
-            U.text(s, "Done", (d.centerx, d.y + 12), U.F24, WHITE, center=True)
+            slots_text(s, "Done", (d.centerx, d.y + 12), U.F24, WHITE, center=True)
         if self.menu:
             dim = pygame.Surface((W, H), pygame.SRCALPHA)
             dim.fill((4, 6, 16, 170))
@@ -846,7 +881,7 @@ class DeckSlots:
             pygame.draw.rect(s, PANEL, box, border_radius=16)
             pygame.draw.rect(s, EDGE, box, 3, border_radius=16)
             col = TYPE_COL.get(theme_of(self.pd, i), DIM)
-            U.text(s, U.fit(self.name_of(i), U.F32, box.w - 40), (box.centerx, box.y + 14), U.F32, WHITE, center=True)
+            slots_text(s, slots_fit(self.name_of(i), U.F32, box.w - 40), (box.centerx, box.y + 14), U.F32, WHITE, center=True)
             pygame.draw.line(s, col, (box.x + 30, box.y + 56), (box.right - 30, box.y + 56), 3)
             for n, (kind, r) in enumerate(zip(self.menu_items(i), rows)):
                 on = n == self.menu["k"]
@@ -857,7 +892,7 @@ class DeckSlots:
                 pygame.draw.rect(s, GOLD if on else EDGE, r, 3 if on else 1, border_radius=10)
                 if on:
                     pygame.draw.polygon(s, GOLD, [(r.x + 14, r.centery - 9), (r.x + 26, r.centery), (r.x + 14, r.centery + 9)])
-                U.text(s, self.MENU_LABELS[kind], (r.x + 40, r.y + 10), U.F24, WHITE if on else (210, 214, 236))
+                slots_text(s, self.MENU_LABELS[kind], (r.x + 40, r.y + 10), U.F24, WHITE if on else (210, 214, 236))
         if self.ask:
             dim = pygame.Surface((W, H), pygame.SRCALPHA)
             dim.fill((4, 6, 16, 170))
@@ -865,11 +900,11 @@ class DeckSlots:
             box = pygame.Rect(W // 2 - 220, 200, 440, 200)
             pygame.draw.rect(s, PANEL, box, border_radius=14)
             pygame.draw.rect(s, EDGE, box, 3, border_radius=14)
-            U.text(s, "Delete Deck %d?" % (self.ask["slot"] + 1), (box.centerx, box.y + 26), U.F32, WHITE, center=True)
-            U.text(s, "Its cards go back to your collection.", (box.centerx, box.y + 76), U.F16, DIM, center=True)
+            slots_text(s, "Delete Deck %d?" % (self.ask["slot"] + 1), (box.centerx, box.y + 26), U.F32, WHITE, center=True)
+            slots_text(s, "Your cards stay in the album.", (box.centerx, box.y + 76), U.F16, DIM, center=True)
             for b, label, on in zip(self.ask_buttons(), ("Delete", "Keep"), (self.ask["yes"], not self.ask["yes"])):
                 pygame.draw.rect(s, (200, 70, 60) if on and label == "Delete" else (PANEL_L if not on else (60, 110, 200)),
                                  b, border_radius=12)
                 pygame.draw.rect(s, GOLD if on else EDGE, b, 3 if on else 2, border_radius=12)
-                U.text(s, label, (b.centerx, b.y + 12), U.F24, WHITE, center=True)
+                slots_text(s, label, (b.centerx, b.y + 12), U.F24, WHITE, center=True)
         return s

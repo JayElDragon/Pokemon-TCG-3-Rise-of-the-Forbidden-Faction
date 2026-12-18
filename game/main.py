@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+import time
 
 # the game loads everything from paths like "assets/..." next to this file: start there, also in
 # the PC build (PyInstaller unpacks into sys._MEIPASS) and on Android
@@ -25,6 +26,8 @@ screen = display.init()     # 640x576; display.py fits it to any window or phone
 clock = pygame.time.Clock()
 
 import audio
+import achievements
+import achievement_ui
 import credits
 import duel
 import options
@@ -126,10 +129,17 @@ def quit_to_title():
 async def main():
 
     running = True
-    elapsed_ms = None
     previous_phase = None
+    previous_frame = None
+    deadline = time.perf_counter()
+    frame_period = 1.0 / 60
     while running:
+        now = time.perf_counter()
+        elapsed_ms = None if previous_frame is None else (now - previous_frame) * 1000
+        previous_frame = now
         phase_at_start = phase_handler.game_phase
+        phase_handler.achievement_pd = overworld_context.player_data
+        phase_handler.achievement_place = type(overworld_context.map_holder.current_map).__name__
         event_list=display.handle(controls.handle(display.unrotate(pygame.event.get())))
         for event in event_list:
             if event.type == pygame.QUIT:
@@ -157,14 +167,35 @@ async def main():
             paddlewar_context.update(event_list)
         elif phase_handler.game_phase == "credits":
             credits_context.update(event_list)
+            if phase_handler.game_phase == "credits":
+                credits_context.present_wide()
         audio.update(phase_handler, overworld_context, duel_context)
+        if phase_handler.game_phase == "overworld":
+            achievement_map = type(overworld_context.map_holder.current_map).__name__
+            data = overworld_context.player_data
+            if getattr(phase_handler,"_achievement_owner",None) is not data:
+                phase_handler._achievement_owner = data
+                achievements.sync(data,notify=False)
+                achievements.enter_map(data,achievement_map)
+            if achievement_map == "WanderingImakooky":
+                import neo_places
+                r = overworld_context.player_character.rect
+                achievements.oasis(data,r.centerx//64,r.centery//64,neo_places.DESERT_WATER)
         want = display.take_canvas_request()
-        if want is None and phase_handler.game_phase in ("boot", "title", "start_menu", "new_game", "credits") and display.eff_mode() == 0:
-            want = display.wide_fill(screen)      # 16:9 there too (user, 2026-12-16)
         display.set_canvas(duel_context.canvas if phase_handler.game_phase == "duel" else want)
 
-        display.present()
-        elapsed_ms = clock.tick(60)
+        display.present(achievement_ui.toast if phase_handler.game_phase in ("overworld", "duel") else None)
+        if display.ANDROID:
+            # SDL's millisecond limiter rounds 60 Hz down to 16 ms. Pace
+            # against fractional deadlines instead of drifting between vsyncs.
+            deadline += frame_period
+            after = time.perf_counter()
+            if after - deadline > frame_period:
+                deadline = after
+            elif after < deadline:
+                await asyncio.sleep(deadline - after)
+        else:
+            clock.tick(60)
         previous_phase = phase_at_start
         await asyncio.sleep(0)
 

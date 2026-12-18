@@ -115,9 +115,10 @@ class Camera:
         self.collision_manager=collision_manager
         self.player_character=player_character
 
-    def update(self):
-        self.x_offset = -max(0, min(self.collision_manager.background_image.get_width() - 640, (self.player_character.rect.centerx - 320)))
-        self.y_offset = -max(0, min(self.collision_manager.background_image.get_height() - 576, (self.player_character.rect.centery - 288)))
+    def update(self, player_offset=(0, 0)):
+        dx, dy = player_offset
+        self.x_offset = -max(0, min(self.collision_manager.background_image.get_width() - 640, self.player_character.rect.centerx + dx - 320))
+        self.y_offset = -max(0, min(self.collision_manager.background_image.get_height() - 576, self.player_character.rect.centery + dy - 288))
         self.x_offset+=self.x_offset_offset
         self.y_offset+=self.y_offset_offset
 
@@ -147,6 +148,10 @@ class Context:
             self.player_data.player_name = hero_name or hero.HEROES[hero_kind]["name"]
         if fresh:                               # the difficulty picked on the start menu
             self.player_data.event_flags["difficulty"] = difficulty or "normal"
+            import economy
+            self.player_data.coins = economy.starting_coins(self.player_data)
+            import achievements
+            achievements.start_campaign(self.player_data)
         if fresh and carry is not None:         # New Game+: every card collected, Unlimited mode still there
             self.player_data.card_pool = dict(carry.card_pool)
             for f in ("unlimited", "forbidden_gift"):
@@ -204,26 +209,43 @@ class Context:
 
     def update(self, event_list, *, elapsed_ms=None):
         if elapsed_ms is None:
+            self._render_fraction = 1.0
             self._movement_fraction = 0.0
+            self._motion_segment = None
             ticks = 1
         else:
             # Keep the original 60 Hz walking pace even when Android can only
             # draw 30 or 20 frames per second. Don't catch up after a long stall.
-            budget = getattr(self, "_movement_fraction", 0.0) + min(100.0, max(0.0, elapsed_ms)) * 0.06
+            # This frame draws before its gameplay ticks. Use the last
+            # completed segment and the fraction that belongs to it.
+            self._render_fraction = getattr(self, "_movement_fraction", 0.0)
+            budget = self._render_fraction + min(100.0, max(0.0, elapsed_ms)) * 0.06
             ticks = int(budget + 1e-9)
             self._movement_fraction = max(0.0, budget - ticks)
         self._update(event_list, ticks)
         import neo_clubs
         import ending
         if neo_clubs.greyscale_room(self.map_holder.current_map) or ending.GREY:
-            neo_clubs.grey_screen(self.screen)   # the Colorless Club, and the ending's flashback: all grey
+            import map_fx
+            map_fx.apply(self.screen, neo_clubs.grey_screen)   # the Colorless Club, and the ending's flashback: all grey
 
-    def _draw_wide(self):
+    def _player_render_offset(self):
+        segment = getattr(self, "_motion_segment", None)
+        if segment is None or self.map_input_lock:
+            return (0, 0)
+        room, start, end = segment
+        if self.map_holder.current_map is not room or self.player_character.rect.topleft != end:
+            return (0, 0)  # never tween a teleport, doorway or scripted move
+        alpha = getattr(self, "_render_fraction", 1.0)
+        return (round((start[0] - end[0]) * (1.0 - alpha)),
+                round((start[1] - end[1]) * (1.0 - alpha)))
+
+    def _draw_wide(self, player_offset=(0, 0)):
         """On a screen wider than the picture: the same map and characters, wider, for the sides."""
         import display
         import neo_flight
         wide = display.wide_surface()
-        if wide is None or isinstance(self.map_holder.current_map, neo_flight.PlaneCabinNight):
+        if wide is None:
             return
         extra = (wide.get_width() - display.W) // 2
         ox = self.camera.x_offset + self.camera.x_offset_offset + extra
@@ -241,7 +263,8 @@ class Context:
                 for x in range((ox % 64) - 64, wide.get_width(), 64):
                     wide.blit(tile, (x, y))
         else:
-            wide.fill(display.BORDER)
+            wide.fill((0, 0, 0) if isinstance(self.map_holder.current_map, neo_flight.PlaneCabinNight)
+                      else display.BORDER)
         wide.blit(bg, (ox, oy))
         if not self.player_data.currently_greyscale:
             import map_anim
@@ -249,7 +272,8 @@ class Context:
             map_anim.draw(wide, self.map_holder.current_map, ox, oy)
         for npc in self.current_npcs.current_npcs:
             npc.sprite.draw(wide, ox, oy, self.inner_context)
-        overworld_paths.draw_player(wide, ox, oy, self.inner_context)
+        overworld_paths.draw_player(wide, ox, oy, self.inner_context, player_offset)
+        self.animation_manager.draw(wide, extra)
         wide.blit(self.screen, (extra, 0), pygame.Rect(0, 0, display.W, display.H))   # what is on the picture already
         display.show_wide()
 
@@ -261,7 +285,8 @@ class Context:
         
         self.animation_manager.update()
         
-        self.camera.update()
+        player_offset = self._player_render_offset()
+        self.camera.update(player_offset)
         self.screen.blit(self.collision_manager.background_image, (self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset))
         if not self.player_data.currently_greyscale:
             import map_anim
@@ -283,10 +308,10 @@ class Context:
         
         import overworld_paths
         overworld_paths.draw_player(self.screen, self.camera.x_offset+self.camera.x_offset_offset,
-                                    self.camera.y_offset+self.camera.y_offset_offset, self.inner_context)
+                                    self.camera.y_offset+self.camera.y_offset_offset, self.inner_context, player_offset)
 
         self.animation_manager.draw()
-        self._draw_wide()
+        self._draw_wide(player_offset)
 
         import neo_flight
         neo_flight.draw_world(self)      # the nightmare's dark and the jittering stranger
@@ -319,14 +344,18 @@ class Context:
         for i in range(movement_ticks):
             if self.map_input_lock:
                 break
+            start = pc.rect.topleft
             if island:
                 overworld_paths.update(self.inner_context, keys)
             else:
                 pc.move = characters.WALK_SPEED     # never inherit the faster island road pace
                 pc.process_input(keys)
                 pc.move_character(pc.pixels_remaining > 0 or self.collision_manager.can_move())
+            end = pc.rect.topleft
             if self.map_holder.current_map is not origin:
                 break
+            moved = abs(end[0] - start[0]) + abs(end[1] - start[1])
+            self._motion_segment = (origin, start, end) if 0 < moved <= 2 * characters.WALK_SPEED else None
             if i < movement_ticks - 1 and not pc.pixels_remaining:
                 # A doorway reached between two rendered frames still gets its step trigger.
                 map_managers.check_step_on_object(self.inner_context)
@@ -337,5 +366,6 @@ class Context:
             map_managers.check_all_interactions(self.inner_context)
         if self.map_holder.current_map is not origin:
             self._movement_fraction = 0.0
+            self._motion_segment = None
 
         self.overworld_event_manager.run_next_event()

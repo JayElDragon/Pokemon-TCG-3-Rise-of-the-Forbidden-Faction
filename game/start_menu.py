@@ -54,6 +54,22 @@ SLOT_WIN = (4, 4, 152, 112)            # the save-file list
 SLOT_Y0, SLOT_DY = 18, 23
 SLOT_MENU = ["Play", "Copy", "Delete", "Back"]
 SLOT_MENU_WIN = (96, 52, 52, 52)
+
+
+def menu_layout(width):
+    """Expand the panels, not the pixel art; 10:9 keeps the original coordinates."""
+    if width == W:
+        return MENU, INFO, CARD, BOX
+    margin = 8 + (width - W) // 8
+    card_x = width - margin - 68
+    panel_w = card_x - margin - 9
+    footer_x = margin - 2
+    return ((margin, MENU[1], panel_w, MENU[3]),
+            (margin, INFO[1], panel_w, INFO[3]),
+            (card_x, CARD[1]),
+            (footer_x, BOX[1], width - footer_x * 2, BOX[3]))
+
+
 DIFF_WIN = (16, 8, 128, 108)
 DIFF_Y0, DIFF_DY = 26, 16
 STAR = """
@@ -134,6 +150,8 @@ class Context:
         self.go_to = None
         self.opts = None
         self.canvas = pygame.Surface((W, H))
+        self._menu_native = self._menu_surface = None
+        self._menu_width = W
         self.ball = None
         import player
         self.infos = [player.slot_info(i) for i in range(player.SLOTS)]
@@ -150,7 +168,7 @@ class Context:
 
     # ------------------------------------------------------------------ input
     def row_rect(self, i):
-        x, y, w, h = MENU
+        (x, y, w, h), _, _, _ = menu_layout(self._menu_width)
         return pygame.Rect((x + 3) * 4, (ROW0 - 1 + i * self.row_h) * 4, (w - 6) * 4, (self.row_h - 1) * 4)
 
     @property
@@ -382,6 +400,7 @@ class Context:
         if self.mode == "options":
             self.draw()
             self.opts.update(event_list)
+            self.present_submenu(max(0.0, time.time() - self.t0))
             if self.opts.mode != "options":
                 self.mode = "menu"
                 self.message = "Options saved."
@@ -553,18 +572,63 @@ class Context:
             self.take_difficulty(k)
 
     # ------------------------------------------------------------------ drawing
+    def _wide_background(self, w, t):
+        if self._menu_native is None or self._menu_native.get_width() != w:
+            self._menu_native = pygame.Surface((w, H)).convert()
+            self._menu_surface = pygame.Surface((w * 4, H * 4)).convert()
+        c, title = self._menu_native, self.title
+        title.draw_wide_rays(c, t)
+        if title.wide_center_frame is None:
+            from title_screen import _load
+            title.wide_center_frame = _load("bg_frame_wide_center")
+        c.blit(title.wide_center_frame, ((w - W) // 2, 0))
+        return c
+
+    def _wide_fade(self, page, level):
+        if level:
+            from title_screen import _dither_veil
+            key = (page.get_width(), level)
+            cache = self.title.wide_veils
+            if key not in cache:
+                cache[key] = _dither_veil(level, page.get_width())
+            page.blit(cache[key], (0, 0))
+
+    def present_submenu(self, t, level=0):
+        """Original centered layout on a sharp background, including Options."""
+        import display
+        from opening_canvas import width
+        w = width()
+        if w <= W:
+            return
+        c = self._wide_background(w, t)
+        self._wide_fade(c, level)
+        page = self._menu_surface
+        pygame.transform.scale(c, page.get_size(), page)
+        page.blit(self.screen, ((page.get_width() - self.screen.get_width()) // 2, 0))
+        display.want_canvas(page, center_input=True)
+
     def draw(self):
         t = time.time() - self.t0
         title = self.title
-        title.draw_rays(t)
-        c = self.canvas
-        c.blit(title.canvas, (0, 0))
-        c.blit(title.tcg, (13, 3))
-        c.blit(title.three, (132, 4))
+        import display
+        from opening_canvas import width
+        w_native = width() if self.mode == "menu" else W
+        self._menu_width = w_native
+        wide = w_native != W
+        if wide:
+            c = self._wide_background(w_native, t)
+        else:
+            title.draw_rays(t)
+            c = self.canvas
+            c.blit(title.canvas, (0, 0))
+        logo_x = (w_native - W) // 2
+        c.blit(title.tcg, (13 + logo_x, 3))
+        c.blit(title.three, (132 + logo_x, 4))
 
         # the menu
-        mx, my, mw, mh = MENU
-        A.window(c, MENU)
+        menu, info, card, footer = menu_layout(w_native)
+        mx, my, mw, mh = menu
+        A.window(c, menu)
         for i, (key, label) in enumerate(self.entries):
             ry = ROW0 + i * self.row_h
             sel = i == self.index
@@ -579,8 +643,8 @@ class Context:
         A.grid(c, A.CURSOR[int(t * 4) % 2], mx + 3, ROW0 + self.index * self.row_h + 2, A.CURSOR_PAL)
 
         # where the save was made
-        x, y, w, h = INFO
-        A.window(c, INFO)
+        x, y, w, h = info
+        A.window(c, info)
         if self.has_save:
             pin = """
                 .rrr.
@@ -609,14 +673,14 @@ class Context:
 
         # the saved player as a card, or an empty card
         if self.has_save:
-            A._card(c, CARD[0], CARD[1], self.pd)
+            A._card(c, card[0], card[1], self.pd)
         else:
-            self.empty_card(c, *CARD)
+            self.empty_card(c, *card)
 
         # the text box
         picking = self.mode in ("hero", "name") or (self.mode == "leaving" and self.hero_kind)
         if not picking:                               # the picker and the name entry need no help text
-            A.window(c, BOX)
+            A.window(c, footer)
             if self.mode == "confirm":
                 text = HELP["delete"] if self.confirm_kind == "delete" else HELP["confirm"]
             elif self.mode in ("slots", "slotmenu"):
@@ -628,8 +692,8 @@ class Context:
                 text = difficulty.HELP["locked" if locked else key]
             else:
                 text = self.message or HELP[self.entries[self.index][0]]
-            for k, line in enumerate(A.wrap(text, 142)[:2]):
-                A.text(c, line, 7, 123 + k * 9, A.INK)
+            for k, line in enumerate(A.wrap(text, footer[2] - 14)[:2]):
+                A.text(c, line, footer[0] + 5, 123 + k * 9, A.INK)
 
         if self.mode in ("slots", "slotmenu") or (self.mode == "confirm" and self.purpose):
             self.draw_slots(c, t)
@@ -653,12 +717,23 @@ class Context:
         elif self.mode == "name" or (self.mode == "leaving" and self.hero_kind):
             self.draw_name(c, t)
 
-        if t < 0.4:                                   # dither in from the title's white
-            c.blit(title.veils[max(0, 16 - int(t / 0.4 * 16))], (0, 0))
-        if self.mode == "leaving":                    # and out to white again
-            k = (time.time() - self.left_at) / 0.5
-            c.blit(title.veils[min(16, int(k * 16) + 1)], (0, 0))
+        level = max(0, 16-int(t/0.4*16)) if t < 0.4 else 0
+        if self.mode == "leaving":
+            k = (time.time()-self.left_at)/0.5
+            level = max(level,min(16,max(0,int(k*16)+1)))
+        if wide:
+            self._wide_fade(c, level)
+            pygame.transform.scale(c, self._menu_surface.get_size(), self._menu_surface)
+            display.want_canvas(self._menu_surface)  # click coordinates match the expanded rows
+            return
+        if level:
+            c.blit(title.veils[level],(0,0))
         pygame.transform.scale(c, self.screen.get_size(), self.screen)
+        if self.mode == "menu":
+            # Full in a narrow window still uses the classic frame, not a fake 16:9 background.
+            display.want_canvas(self.screen)
+        elif self.mode != "options":
+            self.present_submenu(t, level)
 
     def draw_slots(self, c, t):
         """The four save files: name, difficulty (a gold star once it was finished on Very Hard or harder),

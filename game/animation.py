@@ -20,9 +20,9 @@ class AnimationManager:
             if animation.is_complete:
                 self.active_animations.remove(animation)
     
-    def draw(self):
+    def draw(self, target=None, x_extra=0):
         for animation in self.active_animations:
-            animation.draw()
+            animation.draw(target, x_extra)
 
     def cancel_all_animations(self):
         self.active_animations=[]
@@ -51,8 +51,9 @@ class RudimentarySprite:
     def check_is_done(self):
         return self.is_complete
         
-    def draw(self):
-        self.inner_context.screen.blit(self.image, (self.x+self.inner_context.camera.x_offset+self.inner_context.camera.x_offset_offset,
+    def draw(self, target=None, x_extra=0):
+        target = self.inner_context.screen if target is None else target
+        target.blit(self.image, (self.x+self.inner_context.camera.x_offset+self.inner_context.camera.x_offset_offset+x_extra,
                                        self.y+self.inner_context.camera.y_offset+self.inner_context.camera.y_offset_offset))
 
 class RainbowCards:
@@ -86,8 +87,9 @@ class RainbowCards:
         self.wobble_counter=self.wobble_counter%self.wobble_loop_length
             
 
-    def draw(self):
-        self.inner_context.screen.blit(self.modified_image, (self.x+self.inner_context.camera.x_offset+self.inner_context.camera.x_offset_offset,
+    def draw(self, target=None, x_extra=0):
+        target = self.inner_context.screen if target is None else target
+        target.blit(self.modified_image, (self.x+self.inner_context.camera.x_offset+self.inner_context.camera.x_offset_offset+x_extra,
                                        self.y+self.inner_context.camera.y_offset+self.inner_context.camera.y_offset_offset))
 
 
@@ -107,7 +109,7 @@ class MoveCameraUp:
     def check_is_done(self):
         return self.is_complete
         
-    def draw(self):
+    def draw(self, target=None, x_extra=0):
         pass    
 
 '''

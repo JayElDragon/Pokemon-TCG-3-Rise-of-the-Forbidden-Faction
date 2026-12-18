@@ -7,9 +7,11 @@
   its type's colour, with a holo shine and the attack's name, then goes back.
 
 Both views work the same with a pad (up/down, A, B, left/right) and with a finger (tap a row, tap outside to close).
-All coordinates are on the 640x576 screen surface.
+Interactive foregrounds use the centered popup coordinates; fullscreen effects use the duel canvas.
 """
 import math
+from functools import lru_cache
+from fx_viewport import expanded
 
 import pygame
 
@@ -238,19 +240,26 @@ class AttackPicker:
 
     def draw(self, s, now):
         t = (now - self.t0) / 300.0
-        blur_backdrop(s, min(1.0, t * 2))
+        dim_picker_backdrop(s, min(1.0, t * 2))
         light, mid, dark = pal(self.typ)
         cr = lerp_rect(self.start, self.card_rect, ease_back(t))
         tilt = -7 * ease_out(t)
-        # a soft glow of the type's colour behind the card, breathing
+        # Glow follows the same position and angle as the card. Pulse opacity
+        # rather than regenerating a large blurred sprite with every animation tick.
         k = (math.sin(now / 300.0) + 1) / 2
-        glow(s, cr, mid, 26 + int(k * 10), min(1.0, t))
+        glow(s, cr, mid, 33, ease_out(t) * (0.70 + 0.20 * k), angle=tilt,
+             shape=self.card_rect.size if t >= 1 else None)
         card = card_surface(self.mon.card)
-        if cr.size != card.get_size():
-            card = pygame.transform.scale(card, cr.size)
-        rot = pygame.transform.rotate(card, tilt)
+        if t >= 1:
+            if not hasattr(self, "_resting_card"):
+                self._resting_card = pygame.transform.rotate(card, -7)
+            rot = self._resting_card
+        else:
+            if cr.size != card.get_size():
+                card = pygame.transform.scale(card, cr.size)
+            rot = pygame.transform.rotate(card, tilt)
         s.blit(rot, rot.get_rect(center=cr.center))
-        if t >= 2.2 and not self.mon.damage:          # settled: the picture in HD, turned the same way
+        if t >= 2.2:          # still use the HD scan once the animation has settled
             hd_inner(s, self.mon.card, cr, angle=tilt)
         if 0.6 < t < 2.2:
             shine(s, rot.get_rect(center=cr.center), (t - 0.6) / 1.6)
@@ -312,90 +321,69 @@ class AttackPicker:
         info_panel(s, cur.help or "What will you do?", self.mon)
 
 
-def blur_backdrop(s, alpha=1.0):
-    """The board behind, blurred and darkened, like Legacy's backdrop."""
-    small = pygame.transform.smoothscale(s, (s.get_width() // 10, s.get_height() // 10))
-    small = pygame.transform.smoothscale(small, (s.get_width() // 4, s.get_height() // 4))
-    s.blit(pygame.transform.smoothscale(small, s.get_size()), (0, 0))
-    backdrop(s, 0.55 + 0.25 * alpha)
+def effect_canvas(s):
+    """Return the canvas and origin of a centered popup's local coordinates."""
+    if expanded() and s.get_parent() is not None:
+        return s.get_abs_parent(), s.get_abs_offset()
+    return s, (0, 0)
 
 
-_GLOW = {}
+def dim_picker_backdrop(s, alpha=1.0):
+    """One uniform pass on the whole visible board; don't distort or blur its pixels."""
+    target, _ = effect_canvas(s)
+    shade = 153 - int(38 * alpha)
+    target.fill((shade,) * 3, special_flags=pygame.BLEND_RGB_MULT)
 
 
-def _blur_alpha(g, col, radius=3):
-    """A box blur, three passes (close to a Gaussian), done by hand on the alpha only: the
-    halo is one colour. For pygame builds without transform.gaussian_blur (the Android one:
-    the album's big card crashed on it, 2026-12-17). The surface is small and the result cached."""
-    w, h = g.get_size()
-    a = [[g.get_at((x, y))[3] for x in range(w)] for y in range(h)]
-    n = radius * 2 + 1
-    for _ in range(3):
-        a = [[sum(row[min(w - 1, max(0, x + k))] for k in range(-radius, radius + 1)) // n
-              for x in range(w)] for row in a]
-        a = [[sum(a[min(h - 1, max(0, y + k))][x] for k in range(-radius, radius + 1)) // n
-              for x in range(w)] for y in range(h)]
-    out = pygame.Surface((w, h), pygame.SRCALPHA)
-    for y in range(h):
-        for x in range(w):
-            if a[y][x]:
-                out.set_at((x, y), col + (a[y][x],))
-    return out
+@lru_cache(maxsize=36)
+def _halo(size, col, spread, angle):
+    """A narrow rounded halo mask, generated once at low resolution."""
+    step = 4
+    w, h = (max(2, (n + step - 1) // step) for n in size)
+    pad = max(4, (spread * 2 + step - 1) // step)
+    rect = pygame.Rect(pad, pad, w, h)
+    small = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
+    for r in range(pad, -1, -1):
+        strength = int(182 * (1 - r / pad) ** 1.9)
+        if strength:
+            pygame.draw.rect(small, col + (strength,), rect.inflate(r * 2, r * 2), border_radius=2 + r)
+    full = pygame.transform.smoothscale(small, (small.get_width() * step, small.get_height() * step))
+    return pygame.transform.rotate(full, angle) if angle else full
 
 
-def glow(s, rect, col, spread, alpha=1.0):
-    """A soft halo of `col` round rect: a small shape, blurred, scaled up.
-    A Gaussian blur, and the halo placed by its centre, so it can't drift sideways
-    (user, 2026-12-16: the halo sat off to the right)."""
+def glow(s, rect, col, spread, alpha=1.0, angle=0, shape=None):
+    """Center the halo on the card; only the actual viewport can clip it."""
+    if alpha <= 0:
+        return
     rect = pygame.Rect(rect)
-    col = tuple(col)[:3]
-    q = 8
-    spread = int(spread) // 2 * 2              # a handful of sizes, so the cache holds them all
-    slow = not hasattr(pygame.transform, "gaussian_blur")
-    key = (rect.size, col, spread)
-    g = _GLOW.get(key)
-    if g is None and slow:                     # blur once per card; the pulse only rescales that halo
-        base = next((v for k, v in _GLOW.items() if k[:2] == key[:2]), None)
-        if base is not None:
-            bs = next(k[2] for k, v in _GLOW.items() if v is base)
-            d = (spread - bs) * 4
-            g = pygame.transform.smoothscale(base, (max(8, base.get_width() + d), max(8, base.get_height() + d)))
-            if len(_GLOW) > 60:
-                _GLOW.clear()
-            _GLOW[key] = base if bs == spread else g
-    if g is None:
-        def even8(n):
-            return max(8, (int(n) + 7) // 8 * 8)
-        gw, gh = even8((rect.w + spread * 4) / q), even8((rect.h + spread * 4) / q)
-        g = pygame.Surface((gw, gh), pygame.SRCALPHA)
-        iw, ih = (rect.w + spread * 2) // q // 2 * 2, (rect.h + spread * 2) // q // 2 * 2
-        inner = pygame.Rect((gw - iw) // 2, (gh - ih) // 2, max(2, iw), max(2, ih))
-        pygame.draw.rect(g, col + (235,), inner)
-        if hasattr(pygame.transform, "gaussian_blur"):
-            g = pygame.transform.gaussian_blur(g, 3)    # (shrinking and growing again drifted it 4px a pass)
-        else:
-            g = _blur_alpha(g, col, 2)
-        g = pygame.transform.smoothscale(g, (gw * q, gh * q))
-        if len(_GLOW) > 60:
-            _GLOW.clear()
-        _GLOW[key] = g
-    if alpha < 1.0:
-        g = g.copy()
-        g.set_alpha(int(255 * max(0.0, alpha)))
-    s.blit(g, g.get_rect(center=rect.center))
+    colour = tuple(col)[:3]
+    # During entry, quantize dimensions to the pixel grid; once settled
+    # exactly match the framed card's dimensions.
+    size = tuple(shape) if shape else tuple(max(8, (n + 4) // 8 * 8) for n in rect.size)
+    # Keep angle steps small and avoid work when the card is at rest.
+    halo = _halo(size, colour, int(spread), round(angle))
+    halo.set_alpha(round(255 * min(alpha, 1)))
+    target, (dx, dy) = effect_canvas(s)
+    target.blit(halo, halo.get_rect(center=(rect.centerx + dx, rect.centery + dy)))
+
+
+@lru_cache(maxsize=80)
+def _pill_surface(size, fill, edge, width, alpha):
+    w, h = size
+    rad = min(h // 2, 22)
+    surf = pygame.Surface(size, pygame.SRCALPHA)
+    pygame.draw.rect(surf, fill + (alpha,), surf.get_rect(), border_radius=rad)
+    pygame.draw.rect(surf, edge + (255,), surf.get_rect(), width, border_radius=rad)
+    return surf
 
 
 def pill(s, rect, fill, edge, width=2, alpha=255):
     rect = pygame.Rect(rect)
-    rad = min(rect.h // 2, 22)
-    surf = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(surf, fill + (alpha,), surf.get_rect(), border_radius=rad)
-    pygame.draw.rect(surf, edge + (255,), surf.get_rect(), width, border_radius=rad)
-    s.blit(surf, rect.topleft)
+    s.blit(_pill_surface(rect.size, tuple(fill), tuple(edge), width, alpha), rect.topleft)
 
 
-def italic(s, txt, pos, font, col):
-    """Bold slanted text, like Legacy's titles: the letters sheared to the right, with a dark drop shadow."""
+@lru_cache(maxsize=270)
+def _italic_surface(txt, font, col):
     img = font.render(txt, False, col)
     sh = font.render(txt, False, (0, 0, 0))
     w, h = img.get_size()
@@ -406,8 +394,13 @@ def italic(s, txt, pos, font, col):
     for y in range(h):
         off = (h - y) // 3
         out.blit(img, (off, y), (0, y, w, 1))
-        out.blit(img, (off + 1, y), (0, y, w, 1))      # a second pass one pixel over: bold
-    s.blit(out, pos)
+        out.blit(img, (off + 1, y), (0, y, w, 1))
+    return out
+
+
+def italic(s, txt, pos, font, col):
+    """Draw the cached slanted label and shadow."""
+    s.blit(_italic_surface(txt, font, tuple(col)), pos)
 
 
 class CardView:
@@ -453,11 +446,12 @@ class CardView:
 
     def draw(self, s, now):
         t = (now - self.t0) / 300.0
-        blur_backdrop(s, min(1.0, t * 2))
+        dim_picker_backdrop(s, min(1.0, t * 2))
         card, mon, help_text, _r = self.cards[self.index]
         cr = lerp_rect(self.start, self.card_rect, ease_back(t)) if self.start else self.card_rect
         k = (math.sin(now / 300.0) + 1) / 2
-        glow(s, cr, pal(getattr(card, "type", None))[1], 20 + int(k * 8), min(1.0, t))
+        glow(s, cr, pal(getattr(card, "type", None))[1], 25,
+             ease_out(t) * (0.72 + 0.20 * k), shape=self.card_rect.size if t >= 1 else None)
         draw_card(s, card, cr, hd=t >= 2)
         if 0.5 < t < 2:
             shine(s, cr, (t - 0.5) / 1.5)
@@ -517,19 +511,23 @@ class Hero:
             k = ease_out((dt - self.IN - self.hold) / self.OUT)
             r = lerp_rect(self.spot, self.start, k)
             a = 1 - k
-        backdrop(s, 0.75 * a)
-        energy_circle(s, self.spot.center, 190, self.typ, now, int(255 * a))
-        # rays out of the circle
+        full, (ox, oy) = effect_canvas(s)
+        backdrop(full, 0.75 * a)
+        center = (self.spot.centerx + ox, self.spot.centery + oy)
+        energy_circle(full, center, 190, self.typ, now, int(255 * a))
+        # Extend the rays past the viewport instead of cutting them at the popup's edges.
         light, mid, dark = pal(self.typ)
         if a > 0.1:
-            rays = pygame.Surface(s.get_size(), pygame.SRCALPHA)
-            cx, cy = self.spot.center
+            rays = pygame.Surface(full.get_size(), pygame.SRCALPHA)
+            cx, cy = center
+            radius = (math.hypot(max(cx, full.get_width() - cx), max(cy, full.get_height() - cy))
+                      if expanded() else 520)
             for i in range(16):
                 ang = now / 3000.0 + i * math.tau / 16
-                pts = [(cx, cy), (cx + math.cos(ang - 0.06) * 520, cy + math.sin(ang - 0.06) * 520),
-                       (cx + math.cos(ang + 0.06) * 520, cy + math.sin(ang + 0.06) * 520)]
+                pts = [(cx, cy), (cx + math.cos(ang - 0.06) * radius, cy + math.sin(ang - 0.06) * radius),
+                       (cx + math.cos(ang + 0.06) * radius, cy + math.sin(ang + 0.06) * radius)]
                 pygame.draw.polygon(rays, light + (int(28 * a),), pts)
-            s.blit(rays, (0, 0))
+            full.blit(rays, (0, 0))
         # the swing: the card is squeezed sideways and comes back, a cheap 3D turn
         if self.IN <= dt < self.IN + 520:
             k = (dt - self.IN) / 520.0
@@ -600,7 +598,7 @@ class PrizePicker:
 
     def draw(self, s, now):
         t = (now - self.t0) / 400.0
-        blur_backdrop(s, min(1.0, t * 2))
+        dim_picker_backdrop(s, min(1.0, t * 2))
         title = "Pick a Prize card!"
         tr = pygame.Rect(0, 0, U.F32.size(title)[0] + 60, 48)
         tr.midtop = (320, 90)
@@ -764,7 +762,7 @@ class SetupPicker:
     def draw(self, s, now):
         import tcg.text as T
         t = (now - self.t0) / 400.0
-        blur_backdrop(s, min(1.0, t * 2))
+        dim_picker_backdrop(s, min(1.0, t * 2))
         title = "Your Bench Pokemon" if self.bench else "Choose your Active Pokemon"
         tr = pygame.Rect(0, 0, U.F32.size(title)[0] + 60, 48)
         tr.midtop = (320, 70)

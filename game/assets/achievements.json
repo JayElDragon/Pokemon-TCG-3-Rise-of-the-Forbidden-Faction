@@ -1,0 +1,810 @@
+[
+  {
+    "id": 1,
+    "name": "First Duel",
+    "rarity": "COMMON",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Win your first duel."
+  },
+  {
+    "id": 2,
+    "name": "First Badge",
+    "rarity": "COMMON",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Earn your first Club Medal."
+  },
+  {
+    "id": 3,
+    "name": "Island Circuit",
+    "rarity": "UNCOMMON",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Earn all eight TCG Island Club Medals."
+  },
+  {
+    "id": 4,
+    "name": "A New Shore",
+    "rarity": "UNCOMMON",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Reach Neo Continent."
+  },
+  {
+    "id": 5,
+    "name": "Neo Circuit",
+    "rarity": "RARE",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Earn all eight Neo Continent Club Medals."
+  },
+  {
+    "id": 6,
+    "name": "The Final Four",
+    "rarity": "RARE",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Defeat all four Grand Masters at Neo Stadium."
+  },
+  {
+    "id": 7,
+    "name": "Forbidden No More",
+    "rarity": "EPIC",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Defeat Malinda in the main story."
+  },
+  {
+    "id": 8,
+    "name": "The Student Becomes the Master",
+    "rarity": "EPIC",
+    "category": "Story",
+    "secret": false,
+    "requirement": "Defeat Malinda in her teacher rematch."
+  },
+  {
+    "id": 9,
+    "name": "Evolution Works",
+    "rarity": "COMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Evolve a Pokémon to Stage 2 and take a Knock Out with it."
+  },
+  {
+    "id": 10,
+    "name": "Weak Point",
+    "rarity": "COMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Take a Knock Out by exploiting the defending Pokémon's Weakness."
+  },
+  {
+    "id": 11,
+    "name": "Perfect Timing",
+    "rarity": "UNCOMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Use PlusPower to turn a nonlethal hit into a Knock Out."
+  },
+  {
+    "id": 12,
+    "name": "From the Bench",
+    "rarity": "UNCOMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Switch your Active Pokémon and take a Knock Out with its replacement that turn."
+  },
+  {
+    "id": 13,
+    "name": "Bench Sniper",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Knock Out a Benched Pokémon directly with an attack."
+  },
+  {
+    "id": 14,
+    "name": "Clean Sweep",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win a six-Prize duel without giving up any Prizes."
+  },
+  {
+    "id": 15,
+    "name": "No Way Back",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win after your opponent has one Prize left while you have three or more."
+  },
+  {
+    "id": 16,
+    "name": "House Rules",
+    "rarity": "UNCOMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Replace the opponent's Stadium, use your Stadium's effect, then win."
+  },
+  {
+    "id": 17,
+    "name": "Out of Cards",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win because your opponent cannot draw a card."
+  },
+  {
+    "id": 18,
+    "name": "First Pack",
+    "rarity": "COMMON",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Open your first Booster Pack."
+  },
+  {
+    "id": 19,
+    "name": "Card Hunter",
+    "rarity": "UNCOMMON",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Collect 100 different cards."
+  },
+  {
+    "id": 20,
+    "name": "Set Complete",
+    "rarity": "EPIC",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Collect every obtainable card in any expansion."
+  },
+  {
+    "id": 21,
+    "name": "Prized Pull",
+    "rarity": "RARE",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Pull an ultra-rare card from a Booster Pack."
+  },
+  {
+    "id": 22,
+    "name": "Box Day",
+    "rarity": "UNCOMMON",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Open your first Booster Box."
+  },
+  {
+    "id": 23,
+    "name": "Fair Trade",
+    "rarity": "COMMON",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Complete your first trade at the Trading Post."
+  },
+  {
+    "id": 24,
+    "name": "Promo Hunter",
+    "rarity": "RARE",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Collect 10 different promo cards."
+  },
+  {
+    "id": 25,
+    "name": "Club Hopper",
+    "rarity": "COMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Visit all eight clubs on TCG Island."
+  },
+  {
+    "id": 26,
+    "name": "Across Neo",
+    "rarity": "UNCOMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Visit all eight clubs on Neo Continent."
+  },
+  {
+    "id": 27,
+    "name": "Old Stones",
+    "rarity": "UNCOMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Enter Old Temple."
+  },
+  {
+    "id": 28,
+    "name": "Salt Air",
+    "rarity": "COMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Reach Gull Pier."
+  },
+  {
+    "id": 29,
+    "name": "Oasis Found",
+    "rarity": "UNCOMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Find the oasis in Desert."
+  },
+  {
+    "id": 30,
+    "name": "Local Challenger",
+    "rarity": "UNCOMMON",
+    "category": "Exploration",
+    "secret": false,
+    "requirement": "Beat optional duelists at three different locations outside the clubs."
+  },
+  {
+    "id": 31,
+    "name": "Cup Contender",
+    "rarity": "COMMON",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win a round of the Challenge Cup."
+  },
+  {
+    "id": 32,
+    "name": "Cup Champion",
+    "rarity": "RARE",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Challenge Cup."
+  },
+  {
+    "id": 33,
+    "name": "Dome Champion",
+    "rarity": "RARE",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Pokémon Dome."
+  },
+  {
+    "id": 34,
+    "name": "Double Crown",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Challenge Cup and Pokémon Dome on the same save."
+  },
+  {
+    "id": 35,
+    "name": "One Deck Run",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Pokémon Dome without changing a single card between rounds."
+  },
+  {
+    "id": 36,
+    "name": "No Free Prizes",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Dome final on Hard or higher while giving up at most one Prize."
+  },
+  {
+    "id": 37,
+    "name": "Hard-Fought",
+    "rarity": "UNCOMMON",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat a Club Master on Hard or higher."
+  },
+  {
+    "id": 38,
+    "name": "Built, Not Borrowed",
+    "rarity": "UNCOMMON",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat a Club Master with a legal deck you edited yourself, not a starter."
+  },
+  {
+    "id": 39,
+    "name": "Two-Type Tactician",
+    "rarity": "UNCOMMON",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat a Club Master after attacking with Pokémon of two different types."
+  },
+  {
+    "id": 40,
+    "name": "Expert Clear",
+    "rarity": "LEGENDARY",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Clear the main story on Very Hard or higher without falling below Very Hard."
+  },
+  {
+    "id": 41,
+    "name": "Impossible Clear",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Clear the main story on Imakooky? without lowering difficulty."
+  },
+  {
+    "id": 42,
+    "name": "Ber-ba-laa",
+    "rarity": "RARE",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Defeat the strange duelist in Desert, then talk to his camel."
+  },
+  {
+    "id": 43,
+    "name": "Bigger Than He Looks",
+    "rarity": "RARE",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Beat the Trading Post's jumbo-card duelist and claim his promo reward."
+  },
+  {
+    "id": 44,
+    "name": "Fisherman's Tale",
+    "rarity": "UNCOMMON",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Return to talk to the fisherman at Gull Pier after beating him."
+  },
+  {
+    "id": 45,
+    "name": "Mirror Breaker",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Defeat your reflection with the same deck it copied from you."
+  },
+  {
+    "id": 46,
+    "name": "One HP? Close Enough",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Take your final Prize and win with exactly 10 HP on your Active Pokémon."
+  },
+  {
+    "id": 47,
+    "name": "Two Birds, One Turn",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Take your last two Prizes by knocking out two different Pokémon in one turn."
+  },
+  {
+    "id": 48,
+    "name": "Impossible Crown",
+    "rarity": "MYTHICAL",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Win the Pokémon Dome on Imakooky? with one unchanged deck and no banned cards."
+  },
+  {
+    "id": 49,
+    "name": "Last Stand",
+    "rarity": "LEGENDARY",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win with one Pokémon in play and exactly one card left in your deck."
+  },
+  {
+    "id": 50,
+    "name": "David vs. Goliath",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Knock out a Stage 2 with a Basic Pokémon that can evolve."
+  },
+  {
+    "id": 51,
+    "name": "Overkill",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Knock out a Pokémon with an attack that exceeds its remaining HP by at least 100."
+  },
+  {
+    "id": 52,
+    "name": "Chain Reaction",
+    "rarity": "LEGENDARY",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Knock out three opposing Pokémon in one turn."
+  },
+  {
+    "id": 53,
+    "name": "Poisonous Victory",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win with a Knock Out caused by Poison between turns."
+  },
+  {
+    "id": 54,
+    "name": "Against All Odds",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Beat a Club Master whose specialty is the Weakness of your main attacker."
+  },
+  {
+    "id": 55,
+    "name": "Underdog",
+    "rarity": "EPIC",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Defeat a Grand Master with only Basic Pokémon in your deck."
+  },
+  {
+    "id": 56,
+    "name": "The Untouchable",
+    "rarity": "LEGENDARY",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win a six-Prize duel without any of your Pokémon taking damage."
+  },
+  {
+    "id": 57,
+    "name": "Energy Crisis",
+    "rarity": "EPIC",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win a six-Prize duel after using at most three Energy cards."
+  },
+  {
+    "id": 58,
+    "name": "One Man Army",
+    "rarity": "EPIC",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Take six Knock Outs with the same Pokémon in one duel."
+  },
+  {
+    "id": 59,
+    "name": "Calculated Risk",
+    "rarity": "EPIC",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win with an attack that also knocks out your own Pokémon."
+  },
+  {
+    "id": 60,
+    "name": "Master of Disaster",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win after your Pokémon suffer three different Special Conditions in a duel."
+  },
+  {
+    "id": 61,
+    "name": "Back to Basics",
+    "rarity": "RARE",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Defeat a Club Master without evolving or playing a Trainer."
+  },
+  {
+    "id": 62,
+    "name": "Rainbow Master",
+    "rarity": "EPIC",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Win after attacking with Pokémon of five different types."
+  },
+  {
+    "id": 63,
+    "name": "Budget Champion",
+    "rarity": "EPIC",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Win the Challenge Cup using only common, uncommon, and basic Energy cards."
+  },
+  {
+    "id": 64,
+    "name": "No Trainers Needed",
+    "rarity": "EPIC",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat a Grand Master with no Trainer cards in your deck."
+  },
+  {
+    "id": 65,
+    "name": "Evolution Master",
+    "rarity": "RARE",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Have three Stage 2 Pokémon in play at the same time."
+  },
+  {
+    "id": 66,
+    "name": "Loyalty",
+    "rarity": "LEGENDARY",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat all eight Island Club Masters with your original unmodified starter deck."
+  },
+  {
+    "id": 67,
+    "name": "Collector's Nightmare",
+    "rarity": "LEGENDARY",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Win the Pokémon Dome with no duplicate card names except basic Energy."
+  },
+  {
+    "id": 68,
+    "name": "Old School",
+    "rarity": "EPIC",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat a Neo Stadium Grand Master with a deck made entirely of Base Set cards."
+  },
+  {
+    "id": 69,
+    "name": "Small but Mighty",
+    "rarity": "EPIC",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Beat a Club Master with a deck whose Pokémon all have 60 printed HP or less."
+  },
+  {
+    "id": 70,
+    "name": "Jack of All Trades",
+    "rarity": "LEGENDARY",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Beat a Club Master with each Pokémon type as your main attacker at least once."
+  },
+  {
+    "id": 71,
+    "name": "Flawless Tournament",
+    "rarity": "LEGENDARY",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win a full tournament without giving up a Prize in any round."
+  },
+  {
+    "id": 72,
+    "name": "Triple Crown",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win three consecutive editions of the Challenge Cup."
+  },
+  {
+    "id": 73,
+    "name": "Unstoppable",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win 15 consecutive duels on Hard or higher, all against different opponents."
+  },
+  {
+    "id": 74,
+    "name": "The King's Return",
+    "rarity": "EPIC",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Pokémon Dome again with no Pokémon in common with your first winning deck."
+  },
+  {
+    "id": 75,
+    "name": "Type Specialist",
+    "rarity": "RARE",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win the Pokémon Dome with Pokémon of only one type in your deck."
+  },
+  {
+    "id": 76,
+    "name": "Tournament Legend",
+    "rarity": "LEGENDARY",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win every tournament on the same save."
+  },
+  {
+    "id": 77,
+    "name": "No Second Chances",
+    "rarity": "LEGENDARY",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Beat each Neo Stadium Grand Master on your first attempt."
+  },
+  {
+    "id": 78,
+    "name": "The Comeback King",
+    "rarity": "LEGENDARY",
+    "category": "Tournaments",
+    "secret": false,
+    "requirement": "Win three duels in one tournament after trailing by two or more Prizes in each."
+  },
+  {
+    "id": 79,
+    "name": "Living Encyclopedia",
+    "rarity": "MYTHICAL",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Collect every obtainable card in the album."
+  },
+  {
+    "id": 80,
+    "name": "Four of a Kind",
+    "rarity": "LEGENDARY",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Own four copies of every rare card in one expansion."
+  },
+  {
+    "id": 81,
+    "name": "Golden Collection",
+    "rarity": "LEGENDARY",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Collect every obtainable promo card."
+  },
+  {
+    "id": 82,
+    "name": "The Negotiator",
+    "rarity": "EPIC",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Trade with Charity at the Trading Post for a card from each of the 13 sets."
+  },
+  {
+    "id": 83,
+    "name": "Self-Made Champion",
+    "rarity": "LEGENDARY",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Clear the main story without buying boosters or boxes."
+  },
+  {
+    "id": 84,
+    "name": "Window Shopping",
+    "rarity": "EPIC",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Earn all eight Island Club Medals without spending coins in shops."
+  },
+  {
+    "id": 85,
+    "name": "The Missing Piece",
+    "rarity": "RARE",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Finish an expansion by getting the last missing card in a trade."
+  },
+  {
+    "id": 86,
+    "name": "Treasure of Neo",
+    "rarity": "LEGENDARY",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Complete every Neo Continent expansion."
+  },
+  {
+    "id": 87,
+    "name": "The Student's Revenge",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Beat Malinda in her classroom with the story's Pokemon-ex Tool in your deck."
+  },
+  {
+    "id": 88,
+    "name": "Mirror, Mirror",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Defeat your reflection without evolving."
+  },
+  {
+    "id": 89,
+    "name": "The Forbidden Queen",
+    "rarity": "LEGENDARY",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Defeat Malinda in her final battle without giving up a Prize."
+  },
+  {
+    "id": 90,
+    "name": "Who Is the Real Imakooky?",
+    "rarity": "LEGENDARY",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Beat the Desert duelist on his namesake difficulty."
+  },
+  {
+    "id": 91,
+    "name": "The Creator",
+    "rarity": "LEGENDARY",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Beat Máson in the Forbidden Faction throne room without letting him take a Prize. Already beat him? Ask Malinda to replay that duel."
+  },
+  {
+    "id": 92,
+    "name": "Ancient Knowledge",
+    "rarity": "EPIC",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Uncover all of Old Temple's secrets and beat its optional challenges."
+  },
+  {
+    "id": 93,
+    "name": "Royal Humiliation",
+    "rarity": "MYTHICAL",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Beat Champion Celeste with your original unmodified starter deck."
+  },
+  {
+    "id": 94,
+    "name": "The Last Laugh",
+    "rarity": "LEGENDARY",
+    "category": "Secrets",
+    "secret": true,
+    "requirement": "Win after your opponent takes five Prizes before you take any."
+  },
+  {
+    "id": 95,
+    "name": "Immortal",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Clear the main story on Hard or higher without losing any duel."
+  },
+  {
+    "id": 96,
+    "name": "True Grand Master",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat every Grand Master on Imakooky? without giving up a Prize."
+  },
+  {
+    "id": 97,
+    "name": "The Impossible Journey",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Clear the main story on Imakooky? without buying packs, boxes, or individual cards."
+  },
+  {
+    "id": 98,
+    "name": "One Deck to Rule Them All",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Clear the story on Very Hard or higher using only your unchanged original starter."
+  },
+  {
+    "id": 99,
+    "name": "Better Than God",
+    "rarity": "MYTHICAL",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Defeat Pink Trooper (formerly God Imakooky) on Imakooky? with only common, uncommon, and basic Energy cards."
+  },
+  {
+    "id": 100,
+    "name": "Beyond the Impossible",
+    "rarity": "ULTIMATE",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Unlock the original 99 trophies."
+  },
+  {
+    "id": 101,
+    "name": "Creator's Cut",
+    "rarity": "EPIC",
+    "category": "Collection",
+    "secret": false,
+    "requirement": "Get both gift cards from Jay at Ishihara's house. Claim the second with eight medals before flying to Neo Continent."
+  }
+]

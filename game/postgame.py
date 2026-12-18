@@ -106,24 +106,37 @@ def teacher_duel(inner_context, npc):
             gt.insert([gt.say("And that, class, is why we read our cards before we play them.", "Malinda", face),
                        gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
-        pd.coins += tcg_decks.win_coins(difficulty)
+        import economy
+        first = not pd.event_flags.get("malinda_rematch")
+        coins = tcg_decks.win_coins(TEACHER, rematch=not first, pd=pd, role="secret")
+        pd.coins += coins
         steps = [gt.say("Hmph. Fine. Extra homework for everyone. Including you, Vanillicci.", "Malinda", face),
-                 gt.say("You received %d coins!" % tcg_decks.win_coins(difficulty))]
-        steps += tournaments.booster_steps(gt, inner_context, 3)
-        if not pd.event_flags.get("malinda_rematch"):
+                 gt.say("You received %d coins!" % coins)]
+        if first:
             pd.event_flags["malinda_rematch"] = True
+            steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS["teacher"])
             steps += [gt.say("Ooh! Ooh! Teacher! The new kid beat you! Does that mean we get a day off?",
                              "King Vanillicci", None),
                       gt.say("No.", "Malinda", face)]
         gt.insert(steps)
 
-    def answer(gt, yes):
-        if yes:
+    def answer(gt, choice):
+        if choice == "memory":
+            import ending
+            gt.insert([say("Close your eyes. Remember what stood where this classroom is now."),
+                       ending.trophy_rematch(inner_context)])
+        elif choice:
             gt.insert([gt.say("Today's lesson: how to lose gracefully. You'll be the example.", "Malinda", face),
                        ("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=face, after=after,
-                                     extra=dict(title="TEACHER")))])
+                                     achievement_encounter="malinda_teacher", extra=dict(title="TEACHER")))])
 
-    g.steps.append(("choice", "Duel Malinda?", [("Duel!", True), ("Not now", False)], answer))
+    choices = [("Duel!", True)]
+    if pd.event_flags.get("m_beaten"):
+        import achievements
+        if "91" not in achievements.earned():
+            choices.append(("Replay Máson duel", "memory"))
+    choices.append(("Not now", False))
+    g.steps.append(("choice", "Duel Malinda?", choices, answer))
     g.start(npc)
 
 
@@ -331,9 +344,13 @@ def ranger_duel(inner_context, npc):
             return
         first = not pd.event_flags.get(info["flag"])
         pd.event_flags[info["flag"]] = True
-        pd.coins += tcg_decks.win_coins(difficulty)
-        steps = [gt.say("You received %d coins!" % tcg_decks.win_coins(difficulty))]
-        steps += tournaments.booster_steps(gt, inner_context, 4 if npc.kind == "God" else 2)
+        import economy
+        coins = tcg_decks.win_coins(info["name"], rematch=not first, pd=pd)
+        pd.coins += coins
+        steps = [gt.say("You received %d coins!" % coins)]
+        if first:
+            kind = "pink_trooper" if npc.kind == "God" else "trooper"
+            steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS[kind])
         if npc.kind == "Red":
             steps.insert(0, gt.say(RANGERS["Red"]["again"][0], info["name"], face))
         if first and npc.kind != "God":
@@ -350,7 +367,7 @@ def ranger_duel(inner_context, npc):
             import booster_fx
             steps += [gt.say("Here's your prize! A real one, too!", info["name"], face),
                       gt.say("%s got %s!" % (pd.player_name, TX.clean(tcg_decks.CARDS[card].name))),
-                      ("overlay", lambda: booster_fx.open_packs(inner_context, [[card]]))]
+                      ("overlay", booster_fx.reward_opening(inner_context, [[card]]))]
         gt.insert(steps)
 
     def answer(gt, yes):

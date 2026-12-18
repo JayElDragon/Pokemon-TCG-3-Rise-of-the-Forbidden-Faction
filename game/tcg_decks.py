@@ -586,8 +586,9 @@ def unlimited():
 
 
 def in_boosters(card):
-    """Forbidden cards only come out of boosters with Unlimited mode on."""
-    return card.name not in FORBIDDEN or bool(unlimited())
+    """Whether a card can be offered by boosters and Charity."""
+    from tcg.cards import JAY_GIFTS
+    return card.id not in JAY_GIFTS and (card.name not in FORBIDDEN or bool(unlimited()))
 
 
 def player_copy_limit(card):
@@ -626,12 +627,6 @@ def progress(beaten):
     return len(medals(beaten)) + len(neo_medals(beaten))
 
 
-def ai_slip(difficulty, prog):
-    """Progressive difficulty (user, 2026-12-15), moved by the game's difficulty (difficulty.ai_slip)."""
-    import difficulty as _d
-    return _d.ai_slip(difficulty, prog)
-
-
 def duel_rules(player_deck, opponent_deck, difficulty):
     """The decks and the CPU's difficulty a duel really uses, after Unlimited mode and the Grand
     Master level (duel.Context.start)."""
@@ -658,54 +653,41 @@ def booster(typ, size=9, rng=random):
     return picks[:size]
 
 
-# coins: won in duels, spent at the airport card shop
-# playtesters found packs too dear for the time people have (2026-12-16): a win now buys 2-3 packs
-# economy (user, 2026-12-16): a box is something you save up for (~12 standard wins early,
-# ~18 hard wins for the Neo sets)
-# economy v2 (user, 2026-12-16): no free booster after a duel, a little less gold, cheaper packs; every amount
-# then goes through the difficulty (difficulty.py: coins x1.5 Easy .. x0.5 Imakooky?, prices x0.8 .. x1.5)
-WIN_COINS = {"easy": 600, "standard": 900, "hard": 1300}
-LOSS_COINS = 150
-CUP_COINS = 5000
-CHAMPION_COINS = 15000
-BOX_PACKS = 36
-BOX_PAID = 30                             # a box: 36 packs for the price of 30
-SET_PRICES = {"base1": 300, "base2": 325, "base3": 350, "base4": 375, "base5": 400, "si1": 400, "basep": 400,
-              "gym1": 450, "gym2": 500, "neo1": 550, "neo2": 575, "neo3": 600, "neo4": 650}
-PACK_PRICE = SET_PRICES["base1"]          # the cheapest, for the shopkeeper's "from ... coins"
-BOX_PRICE = PACK_PRICE * BOX_PAID
+# Economy rules are shared by the shop, NPCs, story rewards and tournaments.
+import economy as _economy
+
+BOX_PACKS = _economy.BOX_PACKS
 
 
-def win_coins(level, rematch=False):
-    """What beating a duellist of this level pays at the game's difficulty (Imakooky?: rematches pay nothing)."""
-    import difficulty
-    if rematch and difficulty.imakooky():
-        return 0
-    return difficulty.coins(WIN_COINS.get(level, WIN_COINS["standard"]))
+def duel_role(name):
+    if name == "Rolando":
+        return "rival"
+    if name in (CHAMPION, CUP_CHAMPION, "Malinda"):
+        return "champion"
+    if name in GRAND_MASTERS or name in NEO_GRANDMASTERS:
+        return "grand_master"
+    if name in MASTERS or name in NEO_MASTERS:
+        return "club_master"
+    if name in ("Imakooky?", "Jumbo Stevo", "Pink Trooper", "Mason", "Mirror Mark", "RedVelvetBite"):
+        return "secret"
+    return "standard"
 
 
-def loss_coins():
-    import difficulty
-    return 0 if difficulty.imakooky() else difficulty.coins(LOSS_COINS)
+def win_coins(name, rematch=False, pd=None, *, role=None):
+    return _economy.victory(role or duel_role(name), rematch, pd)
 
 
-def cup_coins():
-    import difficulty
-    return difficulty.coins(CUP_COINS)
+def loss_coins(pd=None):
+    return _economy.defeat(pd)
 
 
-def champion_coins():
-    import difficulty
-    return difficulty.coins(CHAMPION_COINS)
+def pack_price(sid, pd=None):
+    return _economy.pack_price(pd)
 
 
-def pack_price(sid):
-    import difficulty
-    return difficulty.price(SET_PRICES.get(sid, 300))
+def box_price(sid, pd=None):
+    return _economy.box_price(pd)
 
-
-def box_price(sid):
-    return pack_price(sid) * BOX_PAID
 
 SET_NAMES = {"base1": "Base Set", "base2": "Jungle", "base3": "Fossil", "base4": "Base Set 2",
              "base5": "Team Rocket", "gym1": "Gym Heroes", "gym2": "Gym Challenge", "neo1": "Neo Genesis",

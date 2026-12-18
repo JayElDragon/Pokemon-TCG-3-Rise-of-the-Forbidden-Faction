@@ -186,6 +186,23 @@ class Context:
             return
         self.draw()
 
+    def present_wide(self):
+        """Surround the roll/cinematic with its own color, not a blurred 640px duplicate."""
+        import display
+        from opening_canvas import width
+        w=width()*4
+        h=self.screen.get_height()
+        if w==self.screen.get_width():
+            return
+        wide=getattr(self,"_wide",None)
+        if wide is None or wide.get_size()!=(w,h):
+            wide=self._wide=pygame.Surface((w,h)).convert()
+        # The outer pixel of the frame is the scene's exact background,
+        # including paper for the roll and black for the dialogue scene.
+        wide.fill(self.screen.get_at((0,0)))
+        wide.blit(self.screen,((w-self.screen.get_width())//2,0))
+        display.want_canvas(wide, center_input=True)
+
     def length(self, kind):
         return PICTURES_END + END_HOLD if kind == "roll" else 0
 

@@ -7,7 +7,7 @@
     1.9  "PRESENTS" types itself out under it
     2.9  everything dithers to white, the colour the title starts on
 
-All on the Game Boy Color grid: drawn on a 160x144 canvas, scaled x4 nearest neighbour.
+All on the Game Boy Color grid, with a wider stage on wide screens. Scaled x4 nearest neighbour.
 Any button, a click or a touch skips straight to the title.
 """
 import os
@@ -29,9 +29,9 @@ def _ease_out(k):
     return 1 - (1 - k) ** 3
 
 
-def _dither_mask(k, colour):
-    """A 160x144 layer of `colour` covering a fraction k of the pixels in the 4x4 Bayer order."""
-    s = pygame.Surface((W, H), pygame.SRCALPHA)
+def _dither_mask(k, colour, width=W):
+    """A layer of colour covering a fraction k of the stage in the 4x4 Bayer order."""
+    s = pygame.Surface((width, H), pygame.SRCALPHA)
     n = int(k * 16 + 0.0001)
     if n <= 0:
         return s
@@ -41,7 +41,7 @@ def _dither_mask(k, colour):
             if BAYER[y][x] < n:
                 tile.set_at((x, y), colour)
     for y in range(0, H, 4):
-        for x in range(0, W, 4):
+        for x in range(0, width, 4):
             s.blit(tile, (x, y))
     return s
 
@@ -67,6 +67,7 @@ class Context:
         font = pygame.font.Font(os.path.join("assets", "pokemon-emerald.otf"), 32)
         self.presents = font.render("PRESENTS", False, (200, 200, 220))       # drawn on the 640 screen
         self.masks = {}
+        self.wide = None
 
     def sound(self, key, name):
         if key not in self.played:
@@ -76,9 +77,10 @@ class Context:
 
     def mask(self, k, colour):
         n = int(k * 16 + 0.0001)
-        if (n, colour) not in self.masks:
-            self.masks[(n, colour)] = _dither_mask(n / 16.0, colour)
-        return self.masks[(n, colour)]
+        width = self.canvas.get_width()
+        if (n, colour, width) not in self.masks:
+            self.masks[(n, colour, width)] = _dither_mask(n / 16.0, colour, width)
+        return self.masks[(n, colour, width)]
 
     def finish(self):
         self.done = True
@@ -88,17 +90,18 @@ class Context:
         c = self.canvas
         c.fill((0, 0, 0))
         ground = 120
+        stop = (c.get_width() - 32) // 2
         # ---- Jay: runs in, stops, turns, hops
         run_end = 1.15
         if t < run_end:
-            x = -34 + (64 - -34) * _ease_out(t / run_end)
+            x = -34 + (stop + 34) * _ease_out(t / run_end)
             img = self.jay[9 if int(t * 10) % 2 else 8]
             y = ground - img.get_height()
             step = int(t * 10)
             if step % 2 == 0 and step < 11:
                 self.sound(("step", step), "boot_step")
         else:
-            x = 64
+            x = stop
             img = self.jay[1]
             hop = 0
             if 1.2 <= t < 1.6:
@@ -110,7 +113,7 @@ class Context:
         # a little shadow under him
         pygame.draw.ellipse(c, (40, 34, 60), (int(x) + 6, ground - 2, 20, 4))
         # ---- the name drops in and bounces
-        nx = (W - self.name.get_width()) // 2
+        nx = (c.get_width() - self.name.get_width()) // 2
         land = 1.6
         if t >= 1.35:
             if t < land:
@@ -145,18 +148,32 @@ class Context:
             if e.type in SKIP and t > NO_SKIP:
                 self.finish()
                 return
+        import display
+        from opening_canvas import width
+        chosen = width()
+        if self.canvas.get_width() != chosen:
+            self.canvas = pygame.Surface((chosen, H)).convert()
+            self.frame_no = -1
         frame = int(t * FPS)
         if frame != self.frame_no:
             self.frame_no = frame
             self.draw(t)
-        pygame.transform.scale(self.canvas, self.screen.get_size(), self.screen)
+        target = self.screen
+        if chosen != W:
+            size = (chosen * 4, H * 4)
+            if self.wide is None or self.wide.get_size() != size:
+                self.wide = pygame.Surface(size).convert()
+            target = self.wide
+        pygame.transform.scale(self.canvas, target.get_size(), target)
         if 1.9 <= t < 2.9:                         # PRESENTS, typed in a letter at a time
             n = min(8, int((t - 1.9) / 0.05) + 1)
             text = self.presents.subsurface((0, 0, self.presents.get_width() * n // 8, self.presents.get_height()))
-            self.screen.blit(text, ((640 - self.presents.get_width()) // 2, 46 * 4))
+            target.blit(text, ((target.get_width() - self.presents.get_width()) // 2, 46 * 4))
         elif t >= 2.9 and t < END:
             k = min(1.0, (t - 2.9) / (END - 2.9 - 0.1))
             if k < 0.5:
-                self.screen.blit(self.presents, ((640 - self.presents.get_width()) // 2, 46 * 4))
+                target.blit(self.presents, ((target.get_width() - self.presents.get_width()) // 2, 46 * 4))
+        if chosen != W:
+            display.want_canvas(target)
         if t >= END:
             self.finish()

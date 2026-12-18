@@ -776,8 +776,7 @@ async def quiz(g, p, o, c, tk):
         g.log("log.tx.quizName", {"c": C(card)})
     elif tk == "quiz2":
         kinds = ("pokemon", "trainer", "energy")
-        common = max(kinds, key=lambda k: sum(1 for x in o.deck + o.hand if x.kind == k))
-        opts = [Obj(id=k, label=("opt.tx." + k, {}), ai=2 if k == common else random.random()) for k in kinds]
+        opts = [Obj(id=k, label=("opt.tx." + k, {})) for k in kinds]
         i = await g.pick(o, "quiz", "prompt.gen.title", "prompt.q.tx.quiz2", opts, {"c": C(c)}, "")
         right = i == card.kind
     else:

@@ -49,9 +49,10 @@ def ambush(ic):
 
     def after(gt, result):
         if result == "win":
-            pd.coins += tcg_decks.win_coins("hard")
+            pd.coins += tcg_decks.win_coins("Rolando", rematch=pd.beaten.get("Rolando", 0) > 1, pd=pd)
             gt.insert([say(WON[due]), ("call", leave)])
         else:
+            pd.coins += tcg_decks.loss_coins(pd)
             gt.insert([say(LOST), ("call", leave)])
 
     def leave(gt):

@@ -173,12 +173,15 @@ class Frames:
 
 
 def glitch_flash(screen, frames=8, picture=None):
+    import map_fx
     import neo_flight
 
     def draw(s, k):
-        if picture is not None:
-            s.blit(picture, (0, 0))
-        neo_flight.glitch(s)
+        def paint(target):
+            if picture is not None:
+                picture(target)
+            neo_flight.glitch(target)
+        map_fx.apply(s, paint)
     return Frames(frames, draw, screen)
 
 
@@ -273,10 +276,8 @@ class Fill:
         return self.n <= self.frames + self.hold
 
     def render(self, event_list):
-        veil = pygame.Surface(self.screen.get_size())
-        veil.fill(self.colour)
-        veil.set_alpha(int(255 * min(1.0, self.n / self.frames)))
-        self.screen.blit(veil, (0, 0))
+        import map_fx
+        map_fx.veil(self.screen, self.colour, int(255 * min(1.0, self.n / self.frames)))
         self.n += 1
 
 
@@ -310,19 +311,30 @@ def _blocked(ic, cell, skip=()):
 
 # ---------------------------------------------------------------- the flashback (scene 2)
 def still(room_cls, centre, people=(), black_out=()):
-    """A 640x576 picture of a room around a cell, with some people standing in it."""
-    room = room_cls()
-    bg = room.bg_image
-    pic = pygame.Surface((640, 576))
-    pic.fill((0, 0, 0))
+    """Frame the same moment in any viewport; widen the camera, not the pixels."""
+    import display
+    bg = room_cls().bg_image
     bw, bh = bg.get_size()
-    ox = (640 - bw) // 2 if bw <= 640 else max(640 - bw, min(0, 320 - (centre[0] * T + T // 2)))
-    oy = (576 - bh) // 2 if bh <= 576 else max(576 - bh, min(0, 288 - (centre[1] * T + T // 2)))
-    pic.blit(bg, (ox, oy))
-    for p in people:
-        npc = p() if callable(p) else p
-        pic.blit(npc.sprite.image, (npc.sprite.rect.x + ox, npc.sprite.rect.y + oy - max(0, npc.sprite.image.get_height() - 64)))
-    return grey(pic)
+    w, h = display.W, display.H
+    ox = (w - bw) // 2 if bw <= w else max(w - bw, min(0, w // 2 - (centre[0] * T + T // 2)))
+    oy = (h - bh) // 2 if bh <= h else max(h - bh, min(0, h // 2 - (centre[1] * T + T // 2)))
+    sprites = [(p() if callable(p) else p).sprite for p in people]
+    cache = {}
+
+    def draw(target):
+        size = target.get_size()
+        if size not in cache:
+            pic = pygame.Surface(size)
+            pic.fill((0, 0, 0))
+            x = ox + (size[0] - w) // 2
+            pic.blit(bg, (x, oy))
+            for sp in sprites:
+                pic.blit(sp.image, (sp.rect.x + x, sp.rect.y + oy - max(0, sp.image.get_height() - T)))
+            cache.clear()       # orientation changes should not accumulate old viewports
+            cache[size] = grey(pic)
+        target.blit(cache[size], (0, 0))
+
+    return draw
 
 
 def _lab_tech():
@@ -382,7 +394,8 @@ class Slide:
         return bool(self.box.check_remaining_text()) and self.after < self.HOLD
 
     def render(self, event_list):
-        self.ic.screen.blit(self.picture, (0, 0))
+        import map_fx
+        map_fx.apply(self.ic.screen, self.picture)
         self.box.render(event_list)
         if self.box.page_done():
             self.after += 1
@@ -519,7 +532,21 @@ def duel_info(ic, after):
     title, deck = tcg_decks.MASON_DECKS[brought(pd)]
     lines = [t.format(name=pd.player_name or "You").replace("̷", "") for t in PRIZE_LINES]
     return dict(name=M_DUEL, deck=deck, difficulty="hard", portrait=m_portrait(), after=after,
+                achievement_encounter="mason_story",
                 extra=dict(prize_lines=lines, glitch=True, title="???"))
+
+
+def trophy_rematch(ic):
+    """Replay the same duel without repeating the ending or awarding campaign wins."""
+    def after(gt, result):
+        line = ("Some memories are better left in the past." if result == "win"
+                else "You can revisit that duel whenever you like.")
+        gt.insert([gt.say(line, "Malinda")])
+
+    info = duel_info(ic, after)
+    info.update(achievement_encounter="mason_memory", record_win=False)
+    info["extra"].pop("prize_lines")  # don't repeat the story interruptions
+    return ("duel", info)
 
 
 def duel_steps(g, ic, npc):

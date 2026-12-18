@@ -111,9 +111,10 @@ def _draw_hd(win, cr, c, scaled=None):
         win.set_clip(None)
 
 
-def want_canvas(surf):
-    """A screen asks, this frame, to be shown on its own 16:9 canvas (the card shop); main.py hands it on."""
+def want_canvas(surf, center_input=False):
+    """Request a canvas; input normally follows it, unless it wraps a classic scene."""
     _state["want"] = surf
+    _state["center_input"] = surf if center_input else None
 
 
 def take_canvas_request():
@@ -134,23 +135,6 @@ def wide_backdrop(picture, size=(1024, 576)):
         out.blit(wide, (x - extra, 0))
     out.blit(picture, (x, 0))
     return out
-
-
-_fill = {"canvas": None, "small": None}
-
-
-def wide_fill(picture, size=(1024, 576)):
-    """The picture in the middle of a 16:9 canvas, the sides filled with a blurred, darker copy of it: for the
-    screens drawn 640 wide that have no map to show at the sides (the intro, the title, the main menu)."""
-    c = _fill["canvas"]
-    if c is None or c.get_size() != size:
-        c = _fill["canvas"] = pygame.Surface(size).convert()
-    tiny = pygame.transform.smoothscale(picture, (32, 29))
-    blur = pygame.transform.smoothscale(tiny, (size[0], int(size[0] * 576 / 640)))
-    c.blit(blur, (0, (size[1] - blur.get_height()) // 2))
-    c.fill((110, 110, 110), special_flags=pygame.BLEND_MULT)
-    c.blit(picture, ((size[0] - W) // 2, 0))
-    return c
 
 
 def _canvas_layout():
@@ -505,7 +489,7 @@ def _to_game(pos):
         cw, ch = c.get_size()
         x = (pos[0] - r.x) * cw / max(1, r.w)
         y = (pos[1] - r.y) * ch / max(1, r.h)
-        if c is _fill["canvas"]:            # the picture sits in the middle: taps in its own coordinates
+        if c is _state.get("center_input"):  # taps in the classic center
             x -= (cw - W) // 2
             return int(min(W - 1, max(0, x))), int(min(H - 1, max(0, y)))
         return int(min(cw - 1, max(0, x))), int(min(ch - 1, max(0, y)))
@@ -743,8 +727,10 @@ def unrotate(events):
     return out
 
 
-def present():
+def present(notification=None):
     if WEB:
+        if notification:
+            notification(_state["surface"], _state["surface"].get_rect())
         pygame.display.flip()
         return
     real = pygame.display.get_surface()
@@ -801,6 +787,8 @@ def present():
         _wide["frame"] = None
         if _state["overlay"] is not None:
             _state["overlay"](win, cr)
+        if notification:
+            notification(win, cr)
         _flip()
         return
     if eff_mode() == 3:                                       # upright: the handheld's body round it
@@ -839,4 +827,6 @@ def present():
     _draw_hd(win, r, surf, _state["cache"] if r.size != (W, H) else None)
     if _state["overlay"] is not None:
         _state["overlay"](win, r)
+    if notification:
+        notification(win, frame_rect() if _state.get("wide_shown") else r)
     _flip()

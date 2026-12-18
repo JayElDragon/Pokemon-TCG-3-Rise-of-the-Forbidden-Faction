@@ -202,7 +202,8 @@ def _gamepad(e, out):
             src = ("pad", iid, e.button)
             (_press if t == pygame.CONTROLLERBUTTONDOWN else _release)(src, b, out)
             _touch(False)
-        return True
+        return bool(b) or e.button not in (getattr(pygame,"CONTROLLER_BUTTON_LEFTSHOULDER",-2),
+                                          getattr(pygame,"CONTROLLER_BUTTON_RIGHTSHOULDER",-2))
     if t == getattr(pygame, "CONTROLLERAXISMOTION", -1):
         ax = _s["axes"].setdefault(("pad", iid), [0.0, 0.0])
         if e.axis in (pygame.CONTROLLER_AXIS_LEFTX, pygame.CONTROLLER_AXIS_LEFTY):
@@ -546,10 +547,29 @@ def draw(win, pic):
     # START and SELECT
     for name in ("select", "start"):
         _, rect, label = L[name]
-        pygame.draw.rect(layer, lit if name in held else dark, rect, border_radius=rect.h // 2)
-        pygame.draw.rect(layer, light, rect, width=max(2, rect.h // 10), border_radius=rect.h // 2)
+        if name == "start":
+            # Keep the original START pill and touch area. The pause control
+            # needs a readable rim and glyphs even over a bright map.
+            opacity = min(255, round(200 * OPACITY[_look["opacity"]] / OPACITY[3]))
+            edge = (224, 232, 255, opacity)
+            fill = (248, 200, 88, opacity) if name in held else (24, 24, 48, opacity)
+        else:
+            edge, fill = light, lit if name in held else dark
+        rim = max(1, rect.h // 10)
+        pygame.draw.rect(layer, fill, rect, border_radius=rect.h // 2)
+        pygame.draw.rect(layer, edge, rect, width=rim, border_radius=rect.h // 2)
         f = _font(int(rect.h * 0.75))
-        img = f.render(label, False, (24, 24, 48) if name in held else (236, 236, 228))
+        col = (24, 24, 48) if name in held else (236, 236, 228)
+        img = f.render(label, False, col)
+        if name == "start":
+            # Position the visible ink, not the font's asymmetric line box.
+            ink = img.get_bounding_rect()
+            if ink.width and ink.height:
+                img = img.subsurface(ink)
+                k = min(1.0, max(1, rect.w - rect.h // 2 - rim * 2) / ink.width,
+                        max(1, rect.h - rim * 2 - 2) / ink.height)
+                if k < 1:
+                    img = pygame.transform.scale(img, (max(1, int(ink.width * k)), max(1, int(ink.height * k))))
         layer.blit(img, img.get_rect(center=rect.center))
     if _ed["on"]:
         _edit_draw(layer, L)

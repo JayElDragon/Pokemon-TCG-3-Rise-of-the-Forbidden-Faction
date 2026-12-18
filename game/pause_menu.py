@@ -27,7 +27,7 @@ class PauseMenu:
         self.message = ""
         self.main = U.ListMenu([U.Entry("Deck", "deck"), U.Entry("Album", "album"), U.Entry("Medals", "medals"),
                                 U.Entry("Options", "options"), U.Entry("Save", "save"),
-                                U.Entry("Quit", "quit"), U.Entry("Close", "close")], "", font=U.F32, row_h=42)
+                                U.Entry("Trophies", "achievements"), U.Entry("Quit", "quit")], "", font=U.F32, row_h=42)
         self.quit_armed = False
         self.medal_index = 0
         self.medal_page = 0      # 0: TCG Island, 1: Neo Continent
@@ -112,8 +112,12 @@ class PauseMenu:
             if r:
                 if r[0] == "cancel":
                     self.open = False
-                elif r[1].value == "close":
-                    self.open = False
+                elif r[1].value == "achievements":
+                    import achievements
+                    from achievement_ui import Ledger
+                    achievements.sync(self.pd, notify=False)
+                    self.ledger = Ledger(self.pd)
+                    self.mode = "achievements"
                 elif r[1].value == "quit":
                     # Quit to the title, after a Yes / No (user, 2026-12-16)
                     import audio
@@ -149,6 +153,15 @@ class PauseMenu:
                 self.ic.phase_handler.set_game_phase("quit_title")
             elif r and (r[0] == "cancel" or r[0] == "select"):
                 self.mode = "main"
+        elif self.mode == "achievements":
+            shoulders=0
+            for event in event_list:
+                if event.type == getattr(pygame,"CONTROLLERBUTTONDOWN",-1):
+                    if event.button == getattr(pygame,"CONTROLLER_BUTTON_LEFTSHOULDER",-2): shoulders-=1
+                    if event.button == getattr(pygame,"CONTROLLER_BUTTON_RIGHTSHOULDER",-2): shoulders+=1
+            self.ledger.update(presses,taps,shoulders)
+            if self.ledger.done:
+                self.mode = "main"
         elif self.mode == "medals":
             self.update_medals(presses, taps)
         elif self.mode == "album":
@@ -170,6 +183,8 @@ class PauseMenu:
             if self.editor.result:
                 if self.editor.result == "save":
                     ed = self.editor                     # the four slots; the saved one is in use
+                    import achievements
+                    achievements.edited(self.pd,[d for i,d in enumerate(ed.works) if d != self.pd._slots()[i]])
                     self.pd.decks = [dict(x) for x in ed.works]
                     self.pd.deck_slot = ed.active
                     self.pd.deck = dict(ed.works[ed.active])
@@ -195,9 +210,10 @@ class PauseMenu:
             place = pause_art.place_name(getattr(holder, "current_map", None))
             entries = [(e.value, e.label) for e in self.main.entries]
             pause_art.draw(s, self.pd, place, entries, self.main.index, "Unsaved progress will be lost.",
-                           time.time() - self.opened_at)
-            U.dim(s, 120)
+                           time.time() - self.opened_at, modal=True)
             self.quit_menu.draw(s, pygame.Rect(40, 180, 560, 170))
+        elif self.mode == "achievements":
+            self.ledger.draw(s)
         elif self.mode == "medals":
             self.draw_medals()
         elif self.mode == "album":
@@ -212,7 +228,8 @@ class PauseMenu:
             import display
             display.want_canvas(self.editor.draw())
         else:
-            U.dim(s, 170)
+            from pause_art import shade_map
+            shade_map(s)
             cur = self.deck_menu.current
             if cur and cur.card is not None:
                 U.card_panel(s, cur.card, (16, 20))
@@ -359,7 +376,8 @@ class PauseMenu:
         import board_gbc as B
         import medal_art
         s = self.screen
-        U.dim(s, 190)
+        from pause_art import shade_map
+        shade_map(s)
         B.panel(s, (6, 6, 308, 216))
         B.text(s, "MEDALS", (14, 6), B.GOLD, shadow=B.INK)
         import tcg_decks
@@ -385,7 +403,8 @@ class PauseMenu:
         U.gbc_help(s, self.medal_text(name, got), (4, 456, 632, 116))
 
     # ---------------------------------------------------------------- options
-    BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("text", "Text speed"), ("duel", "Duel speed"),
+    BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
+                    ("text", "Text speed"), ("duel", "Duel speed"),
                     ("screen", "Screen"), ("hdcards", "Cards"), ("orient", "View"), ("touch", "Touch pad"),
                     ("touchedit", "Edit touch pad")]
     ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
@@ -408,6 +427,7 @@ class PauseMenu:
     OPTION_HELP = {
         "music": "Music volume. Left/Right to change it, 0 turns the music off.",
         "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
+        "trophy_alerts": "Show the trophy pop-up and play its jingle. Off still unlocks and saves trophies.",
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
@@ -495,7 +515,8 @@ class PauseMenu:
         import options
         self.option_index = min(self.option_index, len(self.OPTIONS) - 1)
         s = self.screen
-        U.dim(s, 190)
+        from pause_art import shade_map
+        shade_map(s)
         B.panel(s, (6, 6, 308, 210))
         B.text(s, "OPTIONS", (14, 6), B.GOLD, shadow=B.INK)
         for i, (key, name) in enumerate(self.OPTIONS):

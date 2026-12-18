@@ -143,6 +143,8 @@ class DrMason():
             lst = deck_list(spec)
             pd.deck = dict(lst)
             pd.deck_name = name
+            import achievements
+            achievements.starter(pd)
             for cid, n in lst.items():
                 pd.card_pool[cid] = max(pd.card_pool.get(cid, 0), n)
             for cid in BASIC_ENERGY.values():
@@ -406,6 +408,11 @@ class ClubDuellist():
         else:
             sheet = characters.spritesheet_gb3 if self.sprite_sheet == "gb3" else characters.spritesheet_tcg2
             self.loaded_sprites = characters.load_sprites_from_sheet(sheet, self.sprite_row)
+        recolor = getattr(self, "sprite_recolor", None)
+        if recolor:
+            for frame in self.loaded_sprites:
+                with pygame.PixelArray(frame) as pixels:
+                    pixels.replace(*recolor)
         self.sprite = characters.NPC(self.tile[0] * 64, self.tile[1] * 64, self.loaded_sprites, self.facing)
         self.rect = self.sprite.rect
         if self.portrait_file:
@@ -429,8 +436,91 @@ def club_duellist(name, sprite_row, portrait_cell, tile, facing, text, won=None,
         text=text, won=won, lost=lost, portrait_sheet=sheet, portrait_file=portrait_file))
 
 
+class JayIshiharaGuest(ClubDuellist):
+    name = "Jay"
+    tile = (7, 3)
+    facing = "down"
+    sprite_sheet = ("hd", "jay_hd")
+    portrait_file = "neo/jay.png"
+    greeted_flag = "met_jay_at_ishiharas_house"
+    four_flag = "jay_four_medal_gift"
+    eight_flag = "jay_eight_medal_gift"
+    four_card = "base1-74"  # Item Finder
+    eight_card = "basep-41"  # Lucky Stadium (promo)
+
+    def __init__(self):
+        super().__init__()
+        self.talking = characters.load_portrait_file("neo/jay_talk.png")
+        self.smile = characters.load_portrait_file("neo/jay_laugh.png")
+        self.doubt = characters.load_portrait_file("neo/jay_doubt.png")
+        self.tongue = characters.load_portrait_file("neo/jay_wink.png")
+        # Paint on the portrait's native 4x pixel grid without changing the shared wink.
+        for y, x, w, ink in (
+            (29, 22, 5, (106, 32, 68)),
+            (30, 22, 5, (106, 32, 68)),
+            (30, 24, 2, (252, 116, 145)),
+            (31, 23, 4, (252, 116, 145)),
+            (32, 23, 4, (229, 81, 120)),
+            (33, 24, 2, (213, 67, 107)),
+            (31, 24, 1, (255, 164, 169)),
+        ):
+            pygame.draw.rect(self.tongue, ink, (x * 4, y * 4, w * 4, 4))
+
+    def interact_object(self, inner_context):
+        from gauntlet import Gauntlet
+        import tcg_decks
+        from tcg.cards import CARDS
+
+        g = Gauntlet(inner_context)
+        pd = inner_context.player_data
+        flags = pd.event_flags
+        medals = len(tcg_decks.medals(pd.beaten))
+        left_island = flags.get("neo_arrived") or flags.get("nightmare_done")
+
+        def say(text, face=None):
+            g.steps.append(g.say(text, self.name, face if face is not None else self.talking))
+
+        def give(flag, card):
+            def grant(_g):
+                if not flags.get(flag) and pd.claim_jay_gift(card):
+                    import audio
+                    audio.sfx("select")
+            g.steps.append(("call", grant))
+            g.steps.append(g.say("You received " + CARDS[card].name + "!"))
+
+        if not flags.get(self.greeted_flag):
+            say("Hey! I'm Jay. I made this game.")
+            say("That world you're living in? Yeah, I built that too.", self.smile)
+            say("Come back with four medals. I've got a pretty cool card for you.")
+            g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
+        elif medals >= 4 and not flags.get(self.four_flag):
+            say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile)
+            say("Here, you've earned this.")
+            give(self.four_flag, self.four_card)
+            if left_island:
+                say("The second gift? You caught that flight before coming to see me.", self.doubt)
+            else:
+                say("Come back with eight medals, and I've got something special for you.")
+                say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue)
+        elif flags.get(self.eight_flag):
+            say("I don't even know who Ishihara is.", self.doubt)
+            say("I just like the song that plays when we enter his house.", self.smile)
+        elif medals >= 8:
+            if left_island:
+                say("You took that flight without me! I warned you about the special card.", self.doubt)
+            else:
+                say("Eight medals and you still remembered me? Okay, you've earned this.", self.smile)
+                give(self.eight_flag, self.eight_card)
+                say("Well, that's all I'm gonna give you.")
+                say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile)
+        else:
+            say("You wanna duel me?", self.doubt)
+            say("Nah, I'd win.", self.tongue)
+        g.start(self)
+
+
 # Fighting and Water Club masters
-Duke = club_duellist("Duke", 16, (1, 10), (6, 1), "down", [
+Duke = club_duellist("Duke", 35, (1, 10), (6, 1), "down", [
     "So you made it past all four of my members. Not bad, kid.",
     "I'm Duke, master of the Fighting Club. My cards hit hard and they never back down!"],
     won="Ha! You've got a real fighter's spirit. The Fighting Medal is yours.",
@@ -445,9 +535,10 @@ Marlow = club_duellist("Marlow", 52, (2, 10), (12, 1), "left", [
 Rory = club_duellist("Rory", 35, (1, 4), (2, 9), "right",
     "My Ponyta and I run laps around the island every morning. Want to race... in a duel?",
     won="Whoa, you're even faster than us!")
-Hiro = club_duellist("Hiro", 38, (2, 4), (11, 9), "left",
+Hiro = club_duellist("Hiro", 2, (2, 4), (11, 9), "left",
     "Fire burns brightest right before a comeback. Remember that when I'm losing!",
     won="...Okay, the comeback didn't come.")
+Hiro.sprite_recolor = ((48, 120, 200), (240, 40, 72))  # red shirt, matching his portrait
 Dex = club_duellist("Dex", 8, (0, 4), (7, 6), "down",
     "I calculated it: Fire beats Grass ninety-four percent of the time. What's your type?",
     won="My numbers didn't include you. I'll recalculate.")
@@ -461,9 +552,10 @@ Blaise = club_duellist("Blaise", 14, (3, 4), (6, 2), "down", [
 Fern = club_duellist("Fern", 26, (2, 2), (1, 10), "right",
     "Bugs are the best! They're small, they're fast, and there are so many of them!",
     won="Aww, my Caterpie are crying...")
-Willow = club_duellist("Willow", 27, (1, 2), (12, 10), "left",
+Willow = club_duellist("Willow", 10, (1, 2), (12, 10), "left",
     "I water my plants and my deck every day. Well, not the deck. Not anymore.",
     won="Your deck grew strong, just like a good garden.")
+Willow.sprite_recolor = ((120, 64, 208), (48, 152, 72))
 Tobias = club_duellist("Tobias", 12, (0, 2), (6, 9), "up",
     "Poison is the patient way to win. A little damage, every single turn...",
     won="Ugh. I think I got poisoned by my own strategy.")
@@ -570,7 +662,7 @@ NEO_DUELLISTS = {
         ("Samuraisin", ("gb3", 17), None, "samurai.png", [
             "I found a rare misprint card! It's gonna be worth a fortune! The image is upside down.",
             "...and the text.", "...and the layout.", "Wait, no, I'm just holding it upside down."], None, None),
-        ("Stella", ("gb3", 18), None, "stella.png", [
+        ("Stella", ("gb3", 18), None, "stella_rework.png", [
             "They say the Bug Club is full of a bunch of weirdos. And they're not wrong! But we've got heart.",
             "And also actual bug collections. But mostly heart."], None, None),
     ],
@@ -609,9 +701,12 @@ NEO_DUELLISTS = {
             "No pun intended."], None, None),
         ("Nastyna", "neo", None, "neo", "I get that we're the Ice Club, but do we have to keep the thermostat so low? Brr!",
          None, None),
-        ("Brendan", "neo", None, "neo",
-         "I'm pretty sure I'm the game creator's self-insert character. Does that mean I can't lose?",
-         "Hmm. Results inconclusive.", "I lost? Oh no, where's the rewind button?"),
+        ("Brendan", "neo", None, "neo", [
+            "I was making this game once... Until Jay took over.",
+            "Now I'm stuck in the Ice Club on some random island.",
+            "I asked for a cooler role. I should've been more specific."],
+         "Jay, I found a bug. Apparently I can lose.",
+         "Hey, Jay! Your random Ice Club NPC just beat the main character."),
         ("Gizelle", (STEEL, 0), None, "giselle.png", "Dare you face my elegant ice deck?", None, None),
     ],
     "Dark": [
@@ -703,7 +798,7 @@ class Marisol(story_npc("Marisol", 34, None, (9, 6), "left", "townsfolk.gate_age
             self.sprite.facing_direction = "up"
             self.sprite.map_exit_change_facing()
 Nadia = story_npc("Nadia", 78, None, (6, 9), "up", "townsfolk.pilot", portrait_file="neo/nadia.png")
-Rowan = club_duellist("Rowan", 59, (0, 11), (2, 7), "right", [
+Rowan = club_duellist("Rowan", 60, (0, 11), (2, 7), "right", [
     "Name's Rowan. I've been to every island on the map, and I bought one card on each of them.",
     "My flight home got cancelled, so I'm stuck here with a deck full of souvenirs. Want to see them?"],
     won="Ha! Beaten by the locals. That's a story for the trip home... whenever that is.",
@@ -735,13 +830,12 @@ NeoNadia = type("NeoNadia", (story_npc("Nadia", 78, None, (4, 8), "up", "neo_fli
 Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
 
 # Ishihara's house (the owner is away; Tammy looks after his card library)
-Tamsin = story_npc("Tammy", 94, (3, 10), (2, 2), "down", "townsfolk.librarian", sheet="GB3",
-                   portrait_file="neo/tammy.png")      # the user's portrait, 2026-12-16
-Kit = club_duellist("Kit", 12, (1, 5), (8, 10), "left", [
+Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3")
+Kit = club_duellist("Kit", 12, None, (8, 10), "left", [
     "Shh! I'm reading. ...It's a book about Bug Pokemon. They're the best, you know.",
     "Caterpie today, Butterfree tomorrow! Wanna duel? Just keep it quiet."],
     won="Aww... my bugs need to grow up a little more.",
-    lost="See? Bugs are the best! Told you!", sheet="GB3", portrait_file="neo/kit.png")   # the user's portrait, 2026-12-16
+    lost="See? Bugs are the best! Told you!", sheet="GB3")
 
 
 class RivalRolando(ClubDuellist):

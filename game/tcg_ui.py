@@ -49,6 +49,9 @@ def dark_box(surface, rect, alpha=210):
     return rect
 
 
+PACK_SHADE_ALPHA = 200
+
+
 def dim(surface, alpha=150):
     s = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
     s.fill((0, 0, 0, alpha))

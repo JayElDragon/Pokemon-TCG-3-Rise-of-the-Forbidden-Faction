@@ -6,14 +6,14 @@ costs 5 commons). Spare means owned and not in the deck; basic energy doesn't co
 trade the player must win 3 duels elsewhere before the next one. Traded cards don't count in the
 album (shop.owned reads event_flags["traded"]).
 
-Jumbo Stevo duels with a deck of Black Star Promos; the first win gives one copy of each of the
-"jumbo" promos (JUMBO_PROMOS), later wins coins and a booster.
+Jumbo Stevo awards the jumbo promos on his first defeat; rematches pay coins only.
 """
 import os
 
 import pygame
 
 import characters
+import economy
 import map_helpers
 import mapinfo
 import tcg_decks as D
@@ -24,8 +24,8 @@ from tcg.cards import CARDS
 
 T = 64
 TIERS = ("common", "uncommon", "rare")
-TRADE_GIVE = 5
-TRADE_WINS = 3
+TRADE_GIVE = economy.TRADE_GIVE
+TRADE_WINS = economy.TRADE_WINS
 JUMBO = "Jumbo Stevo"
 # the movie and magazine promos that came out as jumbo cards, one copy each for the first win
 JUMBO_PROMOS = ["basep-2", "basep-3", "basep-4", "basep-5", "basep-6", "basep-8", "basep-21", "basep-22",
@@ -57,11 +57,14 @@ def lower(tier):
 def spare(pd, tier):
     """{card id: copies} the player could give: that rarity, owned, not in the deck, no basic energy."""
     out = {}
+    from tcg.cards import JAY_GIFTS
     for cid, n in pd.card_pool.items():
+        if cid in JAY_GIFTS:
+            continue
         c = CARDS.get(cid)
         if not c or c.rarity != tier or (c.kind == "energy" and D.copy_limit(c) is None):
             continue
-        left = n - pd.deck.get(cid, 0)
+        left = n - economy.reserved(pd, cid)
         if left > 0:
             out[cid] = left
     return out
@@ -81,6 +84,12 @@ def wins_needed(pd):
 
 def trade(pd, want, give):
     """Swap the cards: give {card id: copies} for one copy of want."""
+    if want not in CARDS or not D.set_open(CARDS[want].set, pd.beaten) or not D.in_boosters(CARDS[want]):
+        return False
+    allowed = spare(pd, lower(CARDS[want].rarity))
+    if wins_needed(pd) or sum(give.values()) != TRADE_GIVE or any(
+            not isinstance(n, int) or n <= 0 or n > allowed.get(cid, 0) for cid, n in give.items()):
+        return False
     traded = dict(pd.event_flags.get("traded", {}))
     for cid, n in give.items():
         pd.card_pool[cid] -= n
@@ -90,10 +99,15 @@ def trade(pd, want, give):
             traded[cid] = min(traded[cid], pd.card_pool.get(cid, 0))
             if not traded[cid]:
                 del traded[cid]
+    import achievements
+    before = {k for k,n in pd.card_pool.items() if n > 0}
     pd.add_cards([want])
+    members = achievements.collection_sets().get(CARDS[want].set, set())
+    achievements.traded(pd, want, bool(members and members - before == {want}))
     traded[want] = traded.get(want, 0) + 1
     pd.event_flags["traded"] = traded
     pd.event_flags["trade_at"] = wins_elsewhere(pd)
+    return True
 
 
 def tier_name(tier):
@@ -115,7 +129,7 @@ class TradeScreen:
         self.pd = pd
         self.input = U.Input()
         self.result = None
-        self.sets = U.ListMenu([U.Entry(D.SET_NAMES[s], s) for s in D.SET_NAMES], "Sets")
+        self.sets = U.ListMenu([U.Entry(D.SET_NAMES[s], s) for s in D.SET_NAMES if D.set_open(s, pd.beaten)], "Sets")
         self.stage = "set"
         self.cards = None
         self.want = None
@@ -125,7 +139,7 @@ class TradeScreen:
         return self.result is None
 
     def open_set(self, sid):
-        ids = sorted((k for k, c in CARDS.items() if c.set == sid), key=card_sort)
+        ids = sorted((k for k, c in CARDS.items() if c.set == sid and D.in_boosters(c)), key=card_sort)
         entries = [U.Entry(TX.clean(CARDS[k].name), k, card=CARDS[k], right=tier_name(CARDS[k].rarity)[:4] + ".")
                    for k in ids]
         self.cards = U.ListMenu(entries, D.SET_NAMES[sid])
@@ -216,7 +230,10 @@ def charity_talk(inner_context):
         r = gt.data["screen"].result
         if r[0] == "trade":
             _kind, want, give = r
-            trade(pd, want, give)
+            if not trade(pd, want, give):
+                gt.insert([say("I'm sorry. Those cards aren't available for this trade.")])
+                return
+            map_helpers.autosave(inner_context)
             gt.insert([say("Here you go! One %s, just as you requested. We hope you have enjoyed the "
                            "experience and we hope to see you again soon!" % TX.clean(CARDS[want].name))])
         elif r[0] == "short":
@@ -239,7 +256,7 @@ def charity_talk(inner_context):
             else:
                 gt.insert([say("Excellent!"), ("overlay", screen), ("call", done)])
         elif value == "info":
-            gt.insert([say("You can acquire any card you want here, but in exchange you'll need to give up 5 "
+            gt.insert([say("I trade cards from sets you have unlocked. In exchange you'll need to give up 5 "
                            "cards that are 1 tier lower. Once you make a trade, you'll need to win three duels "
                            "elsewhere before you can trade again."),
                        say("Please note that cards obtained from the trading post will not count towards the "
@@ -265,31 +282,31 @@ def jumbo_talk(inner_context):
         g.start()
         return
     difficulty, deck = D.NPC_DECKS[JUMBO]
-    first = JUMBO not in pd.beaten
+    first = not pd.beaten.get(JUMBO, 0)
 
     def after(gt, result):
         if result != "win":
             pd.coins += D.loss_coins()
             gt.insert([gt.say("You received %d coins for taking part." % D.loss_coins())])
             return
-        coins = D.win_coins(difficulty)
+        coins = D.win_coins(JUMBO, rematch=not first, pd=pd)
         pd.coins += coins
         if first:
+            import achievements
+            achievements.earn(43)
+            achievements.flush()
             pack = list(JUMBO_PROMOS)
             audio.jingle("medal")
             gt.insert([gt.say("Here you go. One copy of each jumbo promotional card.", JUMBO, face),
                        gt.say("You received %d coins and %d promo cards!" % (coins, len(pack))),
-                       ("overlay", lambda: booster_fx.open_packs(inner_context, [pack]))])
+                       ("overlay", booster_fx.reward_opening(inner_context, [pack], count_as_pack=False))])
         else:
-            pack = D.random_set_booster(beaten=pd.beaten)
-            audio.jingle("booster")
             gt.insert([gt.say("Big cards, big losses. I'll be back with bigger ones!", JUMBO, face),
-                       gt.say("You received %d coins and %s!" % (coins, D.pack_label([D.pack_set(pack)]))),
-                       ("overlay", lambda: booster_fx.open_packs(inner_context, [pack]))])
+                       gt.say("You received %d coins!" % coins)])
 
     def answer(gt, yes):
         if yes:
-            gt.insert([("duel", dict(name=JUMBO, deck=deck, difficulty=difficulty, portrait=face, after=after))])
+            gt.insert([("duel", dict(name=JUMBO, deck=deck, difficulty=difficulty, portrait=face, after=after, achievement_encounter="optional"))])
 
     g.steps.append(("choice", "Challenge Jumbo Stevo?", [("Duel!", True), ("Not now", False)], answer))
     g.start()

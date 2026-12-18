@@ -259,10 +259,13 @@ def markers(s, pos, hp, maxhp, d=7, step=8):
     return x
 
 
-def hp_box(s, hp, maxhp, center=None, right=None, y=None, left=None):
+def hp_box(s, hp, maxhp, center=None, right=None, y=None, left=None, *, max_w=None):
     n = max(1, maxhp // 10)
     d, step = (7, 8) if n <= 9 else (6, 7)
     t = "%d/%d" % (hp, maxhp)
+    if max_w is not None:
+        step = max(2, min(step, int((max_w - text_w(t) - 12) / n)))
+        d = min(d, step - 1)
     w = n * step + text_w(t) + 12
     r = pygame.Rect(0, 0, round(w), 13)
     if center:
@@ -431,17 +434,17 @@ def turn_banner(s, y, n, msg, mine):
     text(s, msg, (24 + w / 2, y - 1), WHITE, center=True)
 
 
-def stadium(s, r, card=None):
+def stadium(s, r, card=None, *, compact=False):
     r = pygame.Rect(r)
     if card is not None:
         face(s, r, card)
     else:
         dotted(s, r)
-    tag = pygame.Rect(0, 0, 44, 10)
-    tag.midtop = (r.centerx, r.y - 5)
+    tag = pygame.Rect(0, 0, r.w if compact else 44, 10)
+    tag.midtop = (r.centerx, r.y - (12 if compact else 5))
     fill(s, tag, PANEL_EDGE)
     fill(s, tag.inflate(-2, -2), PANEL)
-    text(s, "STADIUM", (tag.centerx, tag.y - 3), LABEL, center=True)
+    text(s, "STADIUM", (tag.centerx, tag.y if compact else tag.y - 3), LABEL, center=True, small=compact)
 
 
 def log_box(s, r, lines, col=INK):

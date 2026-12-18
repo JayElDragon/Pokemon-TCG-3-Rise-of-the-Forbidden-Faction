@@ -3,7 +3,7 @@
     shop.clerk(npc, ic)      # what talking to Penny (or her counter) does
     Shop(ic)                 # the shop screen, an overlay with render(event_list) / active()
 
-Coins come from duels and tournaments (tcg_decks.WIN_COINS and friends).
+Coins come from duels and tournaments (economy.py).
 """
 import math
 
@@ -111,8 +111,8 @@ class Shop:
         return out
 
     def item_entries(self):
-        return [U.Entry("Booster pack", "pack", right=str(D.pack_price(self.set_id))),
-                U.Entry("Booster box", "box", right="{:,}".format(D.box_price(self.set_id))),
+        return [U.Entry("Booster pack", "pack", right=str(D.pack_price(self.set_id, self.pd))),
+                U.Entry("Booster box", "box", right="{:,}".format(D.box_price(self.set_id, self.pd))),
                 U.Entry("Back", "back")]
 
     @property
@@ -120,7 +120,7 @@ class Shop:
         return self.sets.current.value
 
     def price(self, what):
-        return D.pack_price(self.set_id) if what == "pack" else D.box_price(self.set_id)
+        return D.pack_price(self.set_id, self.pd) if what == "pack" else D.box_price(self.set_id, self.pd)
 
     def describe(self):
         name = D.SET_NAMES[self.set_id]
@@ -132,11 +132,11 @@ class Shop:
                 name, have, total)
         what = (self.confirm_what if self.mode == "confirm" else self.items.current.value)
         if what == "pack":
-            return "One %s booster pack: 9 cards, 1 of them rare. %d coins." % (name, D.pack_price(self.set_id))
+            return "One %s booster pack: 9 cards, 1 of them rare. %d coins." % (name, D.pack_price(self.set_id, self.pd))
         if what == "box":
-            save = D.pack_price(self.set_id) * D.BOX_PACKS - D.box_price(self.set_id)
+            save = D.pack_price(self.set_id, self.pd) * D.BOX_PACKS - D.box_price(self.set_id, self.pd)
             return "A sealed box of %d %s packs for %s. That's %d coins less than buying them one by one!" % (
-                D.BOX_PACKS, name, coins_text(D.box_price(self.set_id)), save)
+                D.BOX_PACKS, name, coins_text(D.box_price(self.set_id, self.pd)), save)
         return "Pick another set."
 
     # ---------------------------------------------------------------- loop
@@ -155,6 +155,8 @@ class Shop:
                 self.mode = "items"
                 self.message = "Enjoy your cards! You have %s left." % coins_text(self.pd.coins)
                 self.sets.entries = self.set_entries()
+                self.draw()
+                display.want_canvas(self.canvas)
             return
         presses, taps = self.input.read(event_list)
         if self.mode == "sets":
@@ -192,23 +194,37 @@ class Shop:
             if r and (r[0] == "cancel" or (r[0] == "select" and not r[1].value)):
                 self.mode = "items"
             elif r and r[0] == "select":
-                self.buy(self.confirm_what)
-                return
+                if self.buy(self.confirm_what):
+                    self.opening.render([])
+                    return
         self.draw()
         display.want_canvas(self.canvas)
 
     def buy(self, what):
+        if what not in ("pack", "box") or self.mode == "opening":
+            return False
+        cost = self.price(what)
+        if not D.set_open(self.set_id, self.pd.beaten) or self.pd.coins < cost:
+            self.mode = "items"
+            return False
         n = 1 if what == "pack" else D.BOX_PACKS
-        self.pd.coins -= self.price(what)
         packs = [D.set_booster(self.set_id) for _ in range(n)]
+        if not all(packs):
+            self.mode = "items"
+            return False
+        self.pd.coins -= cost
+        import achievements
+        achievements.bought(self.pd, cost, what)
         audio.jingle("booster")
         self.opening = booster_fx.open_packs(self.ic, packs)
+        self.opening.viewport.freeze(self.canvas)
         if what == "box":            # the box drops in and bursts open first (reward_fx)
             import reward_fx
             self.opening = reward_fx.BoxOpening(self.picture, self.set_id, self.opening)
+            self.opening.viewport.freeze(self.canvas)
         map_helpers.autosave(self.ic)
-        self.picture.blit(self.canvas, (0, 0), (192, 0, 640, 576))   # the opening dims what is on screen
         self.mode = "opening"
+        return True
 
     # ---------------------------------------------------------------- drawing
     def draw(self):
@@ -228,65 +244,68 @@ class Shop:
 
     def draw_header(self, s):
         frame(s, HEAD)
-        U.text(s, "CARD SHOP", (HEAD.x + 18, HEAD.y + 12), U.F32, GOLD, shadow=INK)
-        U.text(s, "AIRPORT COUNTER", (HEAD.x + 206, HEAD.y + 22), U.F24, LABEL)
-        w = U.text(s, "{:,}".format(self.pd.coins), (HEAD.right - 18, HEAD.y + 16), U.F24, WHITE, right=True)
+        title_w = U.text(s, "CARD SHOP", (HEAD.x + 18, HEAD.y + 5), U.F40, GOLD, shadow=INK)
+        U.text(s, "AIRPORT COUNTER", (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
+        w = U.text(s, "{:,}".format(self.pd.coins), (HEAD.right - 18, HEAD.y + 10), U.F32, WHITE, right=True)
         s.blit(coin(24), (HEAD.right - 18 - w - 32, HEAD.y + 16))
 
     def draw_sets(self, s, rect):
         m = self.sets
         frame(s, rect)
-        U.text(s, "WHICH SET?", (rect.x + 16, rect.y + 10), U.F24, GOLD, shadow=INK)
+        U.text(s, "WHICH SET?", (rect.x + 16, rect.y + 10), U.F32, GOLD, shadow=INK)
 
         def row(i, e, r, on):
             if not D.set_open(e.value, self.pd.beaten):          # locked: no name, no count
                 chip = pygame.Rect(r.x + 18, r.y + 6, 10, r.h - 12)
                 pygame.draw.rect(s, (72, 72, 96), chip)
                 pygame.draw.rect(s, INK, chip, 2)
-                U.text(s, "???", (r.x + 38, r.y + 3), U.F24, WHITE if on else (110, 110, 140))
-                U.text(s, D.needs_text(e.value), (r.right - 10, r.y + 3), U.F24, (150, 150, 180), right=True)
+                U.text(s, "???", (r.x + 38, r.y + 3), U.F32, WHITE if on else (110, 110, 140))
+                U.text(s, D.needs_text(e.value), (r.right - 10, r.y + 3), U.F32, (150, 150, 180), right=True)
                 return
             have, total = owned(self.pd, e.value)
             col = SET_COLOURS.get(e.value, (96, 96, 152))
             chip = pygame.Rect(r.x + 18, r.y + 6, 10, r.h - 12)
             pygame.draw.rect(s, shade(col, 1.25), chip)
             pygame.draw.rect(s, INK, chip, 2)
-            U.text(s, U.fit(e.label, U.F24, r.w - 110), (r.x + 38, r.y + 3), U.F24, WHITE if on else LABEL)
             done = have >= total
-            U.text(s, "%d/%d" % (have, total), (r.right - 10, r.y + 3), U.F24, GOLD if done else LABEL, right=True)
-            bar(s, pygame.Rect(r.x + 38, r.bottom - 10, r.w - 50, 4), have / max(1, total), col)
+            count = "%d/%d" % (have, total)
+            count_w = U.F32.size(count)[0]
+            name_w = r.w - 38 - 10 - count_w - (25 if done else 9)
+            U.text(s, U.fit(e.label, U.F32, name_w), (r.x + 38, r.y + 1), U.F32, WHITE if on else LABEL)
+            U.text(s, count, (r.right - 10, r.y + 1), U.F32, GOLD if done else LABEL, right=True)
+            bar(s, pygame.Rect(r.x + 38, r.bottom - 7, r.w - 50, 4), have / max(1, total), col)
             if done:
-                star(s, r.right - 10 - U.F24.size("%d/%d" % (have, total))[0] - 14, r.y + 14)
+                star(s, r.right - 10 - count_w - 14, r.y + 14)
 
-        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, rect.h - 52), 42, row)
+        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, rect.h - 52), 46, row)
 
     def draw_items(self, s, rect):
         m = self.items
         frame(s, rect)
-        U.text(s, U.fit(D.SET_NAMES[self.set_id].upper(), U.F24, rect.w - 32), (rect.x + 16, rect.y + 10),
-               U.F24, GOLD, shadow=INK)
-        save = D.pack_price(self.set_id) * D.BOX_PACKS - D.box_price(self.set_id)
+        U.text(s, U.fit(D.SET_NAMES[self.set_id].upper(), U.F32, rect.w - 32), (rect.x + 16, rect.y + 10),
+               U.F32, GOLD, shadow=INK)
+        save = D.pack_price(self.set_id, self.pd) * D.BOX_PACKS - D.box_price(self.set_id, self.pd)
         subs = {"pack": "9 cards, 1 rare", "box": "%d packs, save %d" % (D.BOX_PACKS, save), "back": "Other sets"}
 
         def row(i, e, r, on):
-            U.text(s, e.label, (r.x + 20, r.y + 6), U.F24, WHITE if on else LABEL)
-            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 32), U.F24, LABEL if on else MUTED)
+            U.text(s, e.label, (r.x + 20, r.y + 1), U.F32, WHITE if on else LABEL)
+            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 30), U.F32, LABEL if on else MUTED)
             if e.value in ("pack", "box"):
                 price = self.price(e.value)
                 ok = self.pd.coins >= price
-                w = U.text(s, "{:,}".format(price), (r.right - 10, r.y + 14), U.F24, GOLD if ok else POOR, right=True)
+                w = U.text(s, "{:,}".format(price), (r.right - 10, r.y + 14), U.F32, GOLD if ok else POOR, right=True)
                 s.blit(coin(16), (r.right - 10 - w - 22, r.y + 18))
 
-        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, 3 * 60), 60, row)
+        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, 3 * 65), 65, row)
         # the player's collection of this set
         have, total = owned(self.pd, self.set_id)
         y = rect.bottom - 92
         pygame.draw.rect(s, B.PANEL_EDGE, (rect.x + 16, y, rect.w - 32, 2))
-        U.text(s, "YOUR COLLECTION", (rect.x + 18, y + 10), U.F24, GOLD)
-        U.text(s, "%d/%d" % (have, total), (rect.right - 18, y + 10), U.F24, WHITE, right=True)
+        U.text(s, "YOUR COLLECTION", (rect.x + 18, y + 10), U.F32, GOLD)
+        U.text(s, "%d/%d" % (have, total), (rect.right - 18, y + 10), U.F32, WHITE, right=True)
         col = SET_COLOURS.get(self.set_id, (96, 96, 152))
-        bar(s, pygame.Rect(rect.x + 18, y + 34, rect.w - 36, 6), have / max(1, total), col)
-        U.text(s, "%d%% of the set" % (100 * have // max(1, total)), (rect.x + 18, y + 48), U.F24, LABEL)
+        bar(s, pygame.Rect(rect.x + 18, y + 43, rect.w - 36, 6), have / max(1, total), col)
+        U.text(s, "%d%% of the set" % (100 * have // max(1, total)), (rect.x + 18, y + 48), U.F32, LABEL)
 
     def showing(self):
         """'box' or 'pack': what the shop window shows."""
@@ -338,9 +357,9 @@ class Shop:
         r = art.get_rect(midbottom=(inner.centerx, base - 2 + bob))
         s.blit(art, r)
         if locked:
-            U.text(s, "?", r.center, U.F32, (150, 150, 180), center=True)
+            U.text(s, "?", r.center, U.F40, (150, 150, 180), center=True)
             ribbon(s, inner, "LOCKED", col)
-            U.text(s, "Needs " + D.needs_text(sid), (inner.centerx, inner.bottom - 34), U.F24, WHITE,
+            U.text(s, "Needs " + D.needs_text(sid), (inner.centerx, inner.bottom - 34), U.F32, WHITE,
                    center=True, shadow=INK)
             return
         for j, (dx, dy) in enumerate(((-0.62, 0.18), (0.6, 0.3), (-0.5, 0.78), (0.55, 0.85))):
@@ -354,17 +373,17 @@ class Shop:
         # price tag, and which of the set's packs is showing
         price = D.box_price(sid) if what == "box" else D.pack_price(sid)
         label = "{:,}".format(price)
-        tw = U.F24.size(label)[0] + 40
-        tag = pygame.Rect(inner.x + 10, inner.bottom - 40, tw, 32)
+        tw = U.F32.size(label)[0] + 40
+        tag = pygame.Rect(inner.x + 10, inner.bottom - 43, tw, 38)
         pygame.draw.rect(s, INK, tag.inflate(4, 4), border_radius=6)
         pygame.draw.rect(s, (252, 236, 180), tag, border_radius=4)
         pygame.draw.rect(s, (200, 152, 40), tag, 2, border_radius=4)
-        s.blit(coin(16), (tag.x + 8, tag.y + 8))
-        U.text(s, label, (tag.x + 30, tag.y + 4), U.F24, (96, 56, 8))
+        s.blit(coin(16), (tag.x + 8, tag.y + 11))
+        U.text(s, label, (tag.x + 30, tag.y + 4), U.F32, (96, 56, 8))
         word = "BOX x%d" % D.BOX_PACKS if what == "box" else "PACK"
-        U.text(s, word, (inner.right - 12, inner.bottom - 34), U.F24, WHITE, right=True, shadow=INK)
+        U.text(s, word, (inner.right - 12, inner.bottom - 41), U.F32, WHITE, right=True, shadow=INK)
         if what == "pack" and len(packs) > 1:
-            x0 = inner.right - 12 - U.F24.size(word)[0] - 14 - 12 * len(packs)
+            x0 = inner.right - 12 - U.F32.size(word)[0] - 14 - 12 * len(packs)
             for j in range(len(packs)):
                 d = pygame.Rect(x0 + j * 12, inner.bottom - 28, 6, 6)
                 pygame.draw.rect(s, GOLD if j == k else shade(col, 0.6), d)
@@ -379,22 +398,22 @@ class Shop:
         tab = pygame.Rect(rect.x, port.bottom + 2, 124, 34)
         B.game_box(s, tab)
         pygame.draw.rect(s, (0, 0, 200), tab.inflate(-6, -6))
-        U.text(s, self.clerk_name, (tab.centerx, tab.y + 5), U.F24, WHITE, center=True)
-        U.help_box(s, self.message or self.describe(), (rect.x + 132, rect.y, rect.w - 132, rect.h))
+        U.text(s, U.fit(self.clerk_name, U.F32, tab.w - 18), (tab.centerx, tab.y - 1), U.F32, WHITE, center=True)
+        U.help_box(s, self.message or self.describe(), (rect.x + 132, rect.y, rect.w - 132, rect.h), font=U.F32)
 
     def draw_confirm(self, s):
         U.dim(s, 120)
-        r = pygame.Rect(342, 196, 340, 168)
+        r = pygame.Rect(272, 182, 480, 212)
         frame(s, r)
         y = r.y + 12
-        for line in U.wrap(self.confirm.title, U.F24, r.w - 32)[:2]:
-            U.text(s, line, (r.x + 16, y), U.F24, GOLD, shadow=INK)
-            y += 26
+        for line in U.wrap(self.confirm.title, U.F32, r.w - 32)[:2]:
+            U.text(s, line, (r.x + 16, y), U.F32, GOLD, shadow=INK)
+            y += 33
 
         def row(i, e, rr, on):
-            U.text(s, e.label, (rr.x + 20, rr.y + 6), U.F24, WHITE if on else LABEL)
+            U.text(s, e.label, (rr.x + 20, rr.y + 6), U.F32, WHITE if on else LABEL)
 
-        list_rows(s, self.confirm, pygame.Rect(r.x + 6, y + 8, r.w - 12, r.bottom - y - 14), 40, row)
+        list_rows(s, self.confirm, pygame.Rect(r.x + 6, y + 8, r.w - 12, r.bottom - y - 14), 48, row)
 
 
 # ---------------------------------------------------------------- the shop's look
@@ -485,13 +504,14 @@ def sparkle(s, x, y, size):
 
 
 def ribbon(s, inner, word, col):
-    w = U.F24.size(word)[0] + 36
-    r = pygame.Rect(0, inner.y + 8, w, 30)
+    word = U.fit(word, U.F32, inner.w - 48)
+    w = U.F32.size(word)[0] + 36
+    r = pygame.Rect(0, inner.y + 8, w, 36)
     r.centerx = inner.centerx
     pygame.draw.rect(s, INK, r.inflate(4, 4))
     pygame.draw.rect(s, shade(col, 0.9), r)
     pygame.draw.rect(s, shade(col, 1.3), (r.x, r.y, r.w, 2))
-    U.text(s, word, (r.centerx, r.y + 3), U.F24, WHITE, center=True, shadow=INK)
+    U.text(s, word, (r.centerx, r.y + 3), U.F32, WHITE, center=True, shadow=INK)
 
 
 def window_back(sid, size):
