@@ -209,7 +209,7 @@ def _place(ic, room, cell, facing):
     pc.rect.x, pc.rect.y = cell[0] * T, cell[1] * T
     pc.facing_direction = facing
     pc.map_exit_change_facing()
-    map_helpers.reload_map(ic, room)
+    map_helpers.reload_map(ic, room, transition=False)  # the flight already performs its own fade
 
 
 # ---------------------------------------------------------------- the cabin at night

@@ -8,6 +8,7 @@ import os
 import pygame
 
 import key_mappings
+from android_paths import image_exists
 
 pygame.font.init()
 FONT_PATH = os.path.join("assets", "pokemon-emerald.otf")
@@ -141,7 +142,7 @@ def card_image_hd(card, size, dim=False):
             HD_LOADS[0] -= 1
             hd = path.replace("assets/cards/", "assets/cards_hd/")
             try:
-                raw = pygame.image.load(hd if os.path.exists(hd) else path).convert()
+                raw = pygame.image.load(hd if image_exists(hd) else path).convert()
             except (pygame.error, FileNotFoundError):
                 return card_image(card, size)
             _hd_raw[path] = raw

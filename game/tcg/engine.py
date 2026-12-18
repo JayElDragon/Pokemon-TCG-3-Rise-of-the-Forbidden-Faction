@@ -383,11 +383,13 @@ class Game:
         return h
 
     def draw(self, p, n=1):
-        drawn = 0
-        while drawn < n and p.deck:
-            p.hand.append(p.deck.pop())
-            drawn += 1
-        return drawn
+        drawn = []
+        while len(drawn) < n and p.deck:
+            drawn.append(p.deck.pop())
+        p.hand.extend(drawn)
+        if drawn:
+            self._hook_sync("on_draw", p, drawn)
+        return len(drawn)
 
     def take_from_hand(self, p, card):
         p.hand.remove(card)
@@ -490,8 +492,8 @@ class Game:
         if not p.deck:
             self.set_winner(self.opp(p), "reason.deckout", {"P": PL(p)})
             return
-        c = p.deck.pop()
-        p.hand.append(c)
+        self.draw(p)
+        c = p.hand[-1]
         if p.idx == 0:
             self.plog(p, "log.drewCard", {"c": C(c)})
         else:

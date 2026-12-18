@@ -677,11 +677,15 @@ def story_npc(name, sprite_row, portrait_cell, tile, facing, talk, sheet="GB2", 
 
 
 # Challenge Hall
-Pip = story_npc("Pip", 77, (1, 0), (7, 9), "down", "cup_host")
+Pip = story_npc("Pip", 77, (1, 0), (7, 9), "down", "cup_host", portrait_file="pip.png")
 Vega = story_npc("Vega", 19, (1, 3), (8, 4), "left", "cup_champion", sheet="GB3")
 
 # Pokemon Dome
-DomeGuard = story_npc("Dome Guard", 95, None, (3, 1), "right", "dome_guard")
+class DomeGuard(story_npc("Dome Guard", 95, None, (3, 1), "down", "dome_guard")):
+    def __init__(self):
+        super().__init__()
+        self.sprite.still = True
+
 Herald = story_npc("Herald", 76, None, (9, 10), "down", "dome_herald")
 Scarlet = story_npc("Scarlet", 15, (0, 10), (3, 6), "right", "grand_master")
 Ivy = story_npc("Ivy", 9, (3, 2), (6, 6), "left", "grand_master")

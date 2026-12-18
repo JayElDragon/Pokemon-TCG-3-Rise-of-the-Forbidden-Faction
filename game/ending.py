@@ -653,7 +653,7 @@ def after_credits(g):
     pc.rect.x, pc.rect.y = AIRPORT_ARRIVE[0] * T, AIRPORT_ARRIVE[1] * T
     pc.facing_direction = "down"
     pc.map_exit_change_facing()
-    map_helpers.reload_map(ic, mapinfo.AirportNeo)
+    map_helpers.reload_map(ic, mapinfo.AirportNeo, transition=False)
     f = ic.player_data.event_flags
     f["credits_done"] = True
     f["unlimited"] = True

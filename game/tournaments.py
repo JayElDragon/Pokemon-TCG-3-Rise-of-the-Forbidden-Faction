@@ -151,8 +151,14 @@ GM_INFO = {
 }
 
 
-def dome_guard(npc, ic):
+def dome_guard(npc, ic, stopping=False):
+    def face(direction):
+        npc.sprite.manual_direction_change(direction)
+        npc.sprite.map_exit_change_facing()
+
     g = Gauntlet(ic)
+    if stopping:
+        g.steps.append(("call", lambda _g: face("right")))
     n = medal_count(ic)
     total = len(tcg_decks.CLUBS)
     if n < total:
@@ -161,7 +167,9 @@ def dome_guard(npc, ic):
     else:
         line = "All %d medals... Welcome, challenger. The Grand Masters are waiting for you inside." % total
     g.steps.append(g.say(line, "Dome Guard"))
-    g.start(npc)
+    if stopping:
+        g.steps.append(("call", lambda _g: face("down")))
+    g.start()  # Do not auto-face the player for this guard.
 
 
 def dome_open(ic):

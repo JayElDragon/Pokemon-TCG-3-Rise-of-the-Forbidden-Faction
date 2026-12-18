@@ -216,7 +216,7 @@ GULL_PIER = [
     "##........",
     "####..####",
 ]
-GULL_PIER_DOOR = (0, 7)          # on the Neo map
+GULL_PIER_DOOR = mapinfo.NEO_GULL_PIER_TILE
 GULL_PIER_ARRIVE = (4, 7)
 
 
@@ -277,10 +277,14 @@ def enter_gull_pier(inner_context):
 
 # ---------------------------------------------------------------- Wandering Imakooky?
 IMAKOOKY = "Imakooky?"
+GOBI_LINE = "Ber-ba-laa"
 DESERT_W, DESERT_H = 13, 9
 DESERT_DOOR = (3, 6)             # on the Neo map
 DESERT_ARRIVE = (6, 7)
-IMAKOOKY_CELL = (6, 3)           # drawn into the map
+IMAKOOKY_CELL = (6, 3)
+DESERT_CAMEL_CELL = (8, 4)       # lower-right corner of the clearing
+DESERT_WATER = frozenset((x, y) for x in range(1, 4) for y in range(2, 5))
+DESERT_BLOCKED = DESERT_WATER | {IMAKOOKY_CELL, DESERT_CAMEL_CELL}
 
 
 def promo_prize(pd, rng=None):
@@ -292,22 +296,29 @@ def promo_prize(pd, rng=None):
     return rng.choice(missing or promos)
 
 
-def imakooky_talk(inner_context):
+def imakooky_talk(inner_context, npc=None):
     import audio
     import booster_fx
     import characters
     from tcg import text as TX
     pd = inner_context.player_data
-    face = characters.load_portrait_file("imakuni portrait.png")   # the author's copy of the GB2 portrait
+    face = npc.portrait if npc is not None else characters.load_portrait_file("imakuni portrait.png")
     g = Gauntlet(inner_context)
     say = lambda t: g.say(t, IMAKOOKY, face)
     import postgame
     if not postgame.imakooky_first_line(g, pd, face):     # back from his wanderings, in the post-game
-        g.steps.append(say("It is I! The magical, mystical, Imakooky?! I'm a bit lost, but I always have time for "
-                           "a Pokemon card game!"))
+        g.steps.append(say("It is I! The magical, mystical, Imakooky?!"))
+    camel = next((n for n in inner_context.current_npcs.current_npcs if isinstance(n, DesertCamel)), None)
+    camel_face = camel.portrait if camel is not None else characters.load_portrait_file(DesertCamel.portrait_file)
+    g.steps.extend([
+        say("And this is Gobi, my desert guide. We've passed that same pond three times."),
+        g.say(GOBI_LINE, DesertCamel.name, camel_face),
+        say("Four? Well, who's counting?"),
+        say("Anyway! How about a Pokemon card duel? The cards can't get us lost."),
+    ])
     if not pd.deck:
         g.steps.append(g.say("(You don't have a deck yet!)"))
-        g.start()
+        g.start(npc)
         return
     difficulty, deck = tcg_decks.NPC_DECKS[IMAKOOKY]
 
@@ -320,6 +331,7 @@ def imakooky_talk(inner_context):
         packs = [tcg_decks.random_set_booster(beaten=pd.beaten) for _ in range(4)]
         audio.jingle("booster")
         steps = [gt.say("I have lost, making me the winner!", IMAKOOKY, face),
+                 gt.say("Gobi, did you see that? ...Gobi?", IMAKOOKY, face),
                  gt.say("Now, how many booster packs was I supposed to give out?", IMAKOOKY, face),
                  gt.say("You received %s!" % tcg_decks.pack_label([tcg_decks.pack_set(p) for p in packs])),
                  ("overlay", lambda: booster_fx.open_packs(inner_context, packs))]
@@ -336,19 +348,23 @@ def imakooky_talk(inner_context):
             gt.insert([("duel", dict(name=IMAKOOKY, deck=deck, difficulty=difficulty, portrait=face, after=after))])
 
     g.steps.append(("choice", "Duel Imakooky??", [("Duel!", True), ("Not now", False)], answer))
-    g.start()
+    g.start(npc)
 
 
-class ImakookySpot:
-    def __init__(self):
-        self.rect = pygame.Rect(IMAKOOKY_CELL[0] * T, IMAKOOKY_CELL[1] * T, T, T)
+class DesertImakooky(map_npcs.ClubDuellist):
+    name = IMAKOOKY
+    sprite_sheet = "tcg2"
+    sprite_row = 38        # exact original front sprite, plus all original walking and turning frames
+    tile = IMAKOOKY_CELL
+    facing = "down"
+    portrait_file = "imakuni portrait.png"
 
     def interact_object(self, inner_context):
-        imakooky_talk(inner_context)
+        imakooky_talk(inner_context, self)
 
 
 class DesertEdge(mapinfo.BaseExitClass):
-    """The whole rim of the desert: stepping onto it goes back to the tent on the Neo map."""
+    """The whole rim of the desert: stepping onto it returns to the Desert tile on the Neo map."""
     def __init__(self):
         self.rect = pygame.Rect(0, 0, DESERT_W * T, DESERT_H * T)
         self.new_x, self.new_y = DESERT_DOOR[0] * T, DESERT_DOOR[1] * T
@@ -367,13 +383,74 @@ DESERT_EDGES = [_edge(0, 0, DESERT_W, 1), _edge(0, DESERT_H - 1, DESERT_W, 1),
                 _edge(0, 1, 1, DESERT_H - 2), _edge(DESERT_W - 1, 1, 1, DESERT_H - 2)]
 
 
+def _camel_walk_frames(frames):
+    """Animate weight transfer, with separate movement at the head and rear."""
+    poses = []
+    for i, frame in enumerate(frames):
+        native = pygame.transform.scale(frame, (16, 16))
+        pose = pygame.transform.scale(native, (22, 22))
+        board = pygame.Surface((28, 26), pygame.SRCALPHA)
+        sway = {0: -1, 2: 1, 3: 1, 5: -1, 7: -1, 9: 1}.get(i, 0)
+        for x in range(22):
+            if i in (7, 9):
+                # In profile the head rises first, then the saddle follows.
+                # The rear dips the other way; every column still meets the same baseline.
+                from_head = x if i == 7 else 21 - x
+                height = 23 - round(2 * from_head / 21)
+            elif sway:
+                # Front/back: weight rolls from one shoulder to the other.
+                from_lifted = x if sway < 0 else 21 - x
+                height = 23 - round(from_lifted / 21)
+            else:
+                height = 22
+            column = pygame.transform.scale(pose.subsurface((x, 0, 1, 22)), (1, height))
+            board.blit(column, (x + 3 + sway, 26 - height))
+        poses.append(pygame.transform.scale(board, (112, 104)))
+    return poses
+
+
+class DesertCamel(map_npcs.ClubDuellist):
+    name = "Gobi"
+    sprite_sheet = ("neo", "desert_camel")
+    portrait_cell = None
+    portrait_file = "neo/gobi.png"
+    tile = DESERT_CAMEL_CELL
+    facing = "left"
+
+    def __init__(self):
+        super().__init__()
+        import characters
+        self.loaded_sprites = _camel_walk_frames(self.loaded_sprites)
+        self.sprite = characters.NPC(self.tile[0] * T, self.tile[1] * T,
+                                     self.loaded_sprites, self.facing)
+        self.sprite.draw_x_offset = -24  # center the canvas over its original 64px tile
+        self.sprite.rect.width = T
+        self.rect = self.sprite.rect
+
+    def interact_object(self, inner_context):
+        g = Gauntlet(inner_context)
+        g.steps.append(g.say(GOBI_LINE, self.name, self.portrait))
+        g.steps.append(("call", lambda gt: self.sprite.manual_direction_change(self.facing)))
+        g.start(self)
+
+
 class WanderingImakooky:
     def __init__(self):
-        img = pygame.image.load(os.path.join("assets", "maps", "wandering imakuni.png"))
+        img = pygame.image.load(os.path.join("assets", "maps", "wandering imakooky oasis.png"))
         self.bg_image = pygame.transform.scale(img, (img.get_width() * 4, img.get_height() * 4))
-        self.obstacles = [pygame.Rect(IMAKOOKY_CELL[0] * T, IMAKOOKY_CELL[1] * T, T, T)]
+        self.obstacles = [pygame.Rect(x * T, y * T, T, T) for x, y in sorted(DESERT_BLOCKED)]
         self.step_triggers = list(DESERT_EDGES)
-        self.interact_object_triggers = [ImakookySpot]
+        self.npcs = [DesertImakooky, DesertCamel]
+
+
+def recover_desert_save(pd):
+    """Saves from the original barren map may land on the new pond or camel."""
+    if pd.current_map_class is not WanderingImakooky or pd.x is None or pd.y is None:
+        return
+    player_rect = pygame.Rect(pd.x, pd.y, T, T)
+    if any(player_rect.colliderect(x * T, y * T, T, T) for x, y in DESERT_BLOCKED):
+        pd.x, pd.y = (coord * T for coord in DESERT_ARRIVE)
+        pd.facing = "up"
 
 
 def enter_desert(inner_context):

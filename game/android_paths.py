@@ -17,10 +17,57 @@ def _abs(f):
     return f
 
 
+_card_archive = None
+
+
+def _packed_card(path):
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return None, None
+    path = os.fsdecode(path)
+    member = os.path.normpath(path).replace(os.sep, "/")
+    if os.path.isabs(path):
+        prefix = os.getcwd().replace(os.sep, "/") + "/"
+        if not member.startswith(prefix):
+            return None, None
+        member = member[len(prefix):]
+    if not member.startswith(("assets/cards/", "assets/cards_hd/")):
+        return None, None
+    global _card_archive
+    if _card_archive is None:
+        from zipfile import ZipFile
+        archive_path = os.path.join("assets", "card_art.pack")
+        _card_archive = ZipFile(archive_path) if os.path.isfile(archive_path) else False
+    return _card_archive, member
+
+
+def image_exists(path):
+    if os.path.exists(path):
+        return True
+    archive, member = _packed_card(path)
+    if not archive:
+        return False
+    try:
+        archive.getinfo(member)
+    except KeyError:
+        return False
+    return True
+
+
 def install():
     load = pygame.image.load
 
     def image_load(f, *a, **k):
+        archive, member = _packed_card(f)
+        if archive:
+            try:
+                data = archive.read(member)
+            except KeyError:
+                pass
+            else:
+                from io import BytesIO
+                if not a and "namehint" not in k:
+                    a = (member,)
+                return load(BytesIO(data), *a, **k)
         return load(_abs(f), *a, **k)
     pygame.image.load = image_load
 

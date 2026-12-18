@@ -137,6 +137,9 @@ class Context:
             print("could not read save:", e)
         if saved:
             self.player_data.load_json(saved)
+            if self.player_data.current_map_class.__name__ == "WanderingImakooky":
+                import neo_places
+                neo_places.recover_desert_save(self.player_data)
         self.pause_menu=None
         if fresh and hero_kind:                 # New Game: the protagonist picked in the start menu
             import hero
@@ -199,8 +202,17 @@ class Context:
             cutscenes.opening_cutscene_events(self.inner_context)
             self.player_data.event_flags["opening_cutscene"]=True
 
-    def update(self,event_list):
-        self._update(event_list)
+    def update(self, event_list, *, elapsed_ms=None):
+        if elapsed_ms is None:
+            self._movement_fraction = 0.0
+            ticks = 1
+        else:
+            # Keep the original 60 Hz walking pace even when Android can only
+            # draw 30 or 20 frames per second. Don't catch up after a long stall.
+            budget = getattr(self, "_movement_fraction", 0.0) + min(100.0, max(0.0, elapsed_ms)) * 0.06
+            ticks = int(budget + 1e-9)
+            self._movement_fraction = max(0.0, budget - ticks)
+        self._update(event_list, ticks)
         import neo_clubs
         import ending
         if neo_clubs.greyscale_room(self.map_holder.current_map) or ending.GREY:
@@ -219,8 +231,12 @@ class Context:
         bg = self.collision_manager.background_image
         import overworld_paths
         if overworld_paths.handles(self.inner_context):
-            # the island maps: the sea goes on past the map's edge (its top-left tile, repeated)
-            tile = bg.subsurface((0, 0, 64, 64))
+            # Extend the sea outside the map; Neo uses a clean tile in sync with its in-map waves.
+            if type(self.map_holder.current_map).__name__ == "NeoContinent":
+                import map_anim
+                tile = map_anim.neo_sea_border_tile()
+            else:
+                tile = bg.subsurface((0, 0, 64, 64))
             for y in range((oy % 64) - 64, display.H, 64):
                 for x in range((ox % 64) - 64, wide.get_width(), 64):
                     wide.blit(tile, (x, y))
@@ -233,11 +249,11 @@ class Context:
             map_anim.draw(wide, self.map_holder.current_map, ox, oy)
         for npc in self.current_npcs.current_npcs:
             npc.sprite.draw(wide, ox, oy, self.inner_context)
-        self.player_character.draw(wide, ox, oy, self.inner_context)
+        overworld_paths.draw_player(wide, ox, oy, self.inner_context)
         wide.blit(self.screen, (extra, 0), pygame.Rect(0, 0, display.W, display.H))   # what is on the picture already
         display.show_wide()
 
-    def _update(self,event_list):
+    def _update(self, event_list, movement_ticks=1):
         self.event_list[:]=event_list
         for event in self.event_list:
             if event.type == pygame.QUIT:
@@ -265,15 +281,18 @@ class Context:
         
         keys = pygame.key.get_pressed()
         
-        self.player_character.draw(self.screen, self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset,self.inner_context)
+        import overworld_paths
+        overworld_paths.draw_player(self.screen, self.camera.x_offset+self.camera.x_offset_offset,
+                                    self.camera.y_offset+self.camera.y_offset_offset, self.inner_context)
 
         self.animation_manager.draw()
         self._draw_wide()
 
         import neo_flight
         neo_flight.draw_world(self)      # the nightmare's dark and the jittering stranger
+        import display
         import room_fade
-        room_fade.draw(self.screen)      # the fade between rooms
+        room_fade.draw(self.screen, display.wide_frame())
 
         if self.pause_menu:
             self.pause_menu.update(self.event_list)
@@ -294,21 +313,29 @@ class Context:
                     self.map_input_lock.lock()
                     return
 
-        import overworld_paths
-        if not self.map_input_lock and overworld_paths.handles(self.inner_context):
-            overworld_paths.update(self.inner_context, keys)    # the islands: from place to place
-        elif not self.map_input_lock:
-            
-            #takes keyboad input, converts it to commands which are stored in the player_character object
-            self.player_character.process_input(keys) 
-            
-            #checks to see if the current movement command would be blocked by an obstacle
-            can_move_bool=self.collision_manager.can_move()
-            
-            #if not blocked, start movement. If blocked, change facing.
-            self.player_character.move_character(can_move_bool)
+        origin = self.map_holder.current_map
+        island = overworld_paths.handles(self.inner_context)
+        pc = self.player_character
+        for i in range(movement_ticks):
+            if self.map_input_lock:
+                break
+            if island:
+                overworld_paths.update(self.inner_context, keys)
+            else:
+                pc.move = characters.WALK_SPEED     # never inherit the faster island road pace
+                pc.process_input(keys)
+                pc.move_character(pc.pixels_remaining > 0 or self.collision_manager.can_move())
+            if self.map_holder.current_map is not origin:
+                break
+            if i < movement_ticks - 1 and not pc.pixels_remaining:
+                # A doorway reached between two rendered frames still gets its step trigger.
+                map_managers.check_step_on_object(self.inner_context)
+                if self.map_holder.current_map is not origin:
+                    break
 
-
-        map_managers.check_all_interactions(self.inner_context)
+        if self.map_holder.current_map is origin:
+            map_managers.check_all_interactions(self.inner_context)
+        if self.map_holder.current_map is not origin:
+            self._movement_fraction = 0.0
 
         self.overworld_event_manager.run_next_event()

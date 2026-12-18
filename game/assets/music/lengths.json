@@ -183,8 +183,9 @@
   "intro": 5.714285714285714
  },
  "gull_pier": {
-  "length": 73.84614512471656,
-  "loop": true
+  "length": 51.42857142857143,
+  "loop": true,
+  "intro": 4.285714285714286
  },
  "ishihara": {
   "length": 35.55555555555556,
@@ -280,8 +281,9 @@
   "intro": 4.285714285714286
  },
  "neo_stadium": {
-  "length": 64.71909297052154,
-  "loop": true
+  "length": 41.142857142857146,
+  "loop": true,
+  "intro": 3.4285714285714284
  },
  "old_temple": {
   "length": 60.0,
@@ -330,8 +332,9 @@
   "intro": 6.31578231292517
  },
  "trading_post": {
-  "length": 72.0,
-  "loop": true
+  "length": 45.0,
+  "loop": true,
+  "intro": 3.75
  },
  "victory": {
   "length": 6.4,

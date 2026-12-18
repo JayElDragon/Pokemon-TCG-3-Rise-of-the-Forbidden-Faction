@@ -1,5 +1,28 @@
+# made by the tools, rebuilt any time
+tools/shots/
+tools/mockups/
 __pycache__/
 *.pyc
+
+# reference material for drawing (official art, never shipped)
+reference/
+
+# working copies of the art (the folders next to them are the same files)
+tools/art/*.zip
+
+# working copies of the music (listening copies, backups before the mix, replaced songs)
+tools/music_old_backup/
+tools/music_before_mix/
+tools/music_chatgpt_replaced/
+tools/music_drafts/
+tools/music_preview/
+
+# old backup zips (not used by the game)
+game/assets/*.zip
+
+# release builds (tools/build_release.py)
 dist/
-tools/shots/
-*.apk
+
+# soundtrack release for itch.io (tools/music/build_soundtrack.py): the audio and zips, not the store text
+release/soundtrack/*
+!release/soundtrack/itch_page.md

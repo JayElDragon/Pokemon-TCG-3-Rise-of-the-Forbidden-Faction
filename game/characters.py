@@ -4,6 +4,7 @@ import os
 import key_mappings
 
 TILE_SIZE=64
+WALK_SPEED=4                    # logical pixels per 60 Hz movement tick
 anim_speed=32
 
 spritesheet_yellow_path = os.path.join("assets","npc sprites","pokemon yellow sprites recolored.png")
@@ -114,7 +115,7 @@ class Character(pygame.sprite.Sprite):
         self.walking_left=anim_frames[7]
         self.facing_right=anim_frames[8]
         self.walking_right=anim_frames[9]
-        self.move  = 4 #Just to be safe, keep it a factor of 64: 1, 2, 4, 8, 16, 32, or 64.
+        self.move = WALK_SPEED
         self.pixels_remaining=0
         self.walking_side=True
         self.fast_walking=False
@@ -148,10 +149,12 @@ class Character(pygame.sprite.Sprite):
             return
         if self.visible:
             lift = max(0, self.image.get_height() - 64)    # a sprite taller than a tile grows upwards
+            point = (self.rect.x + camera_x_offset + getattr(self, "draw_x_offset", 0),
+                     self.rect.y + camera_y_offset - lift)
             if inner_context.player_data.currently_greyscale:
-                surface.blit(inner_context.perceptual_greyscale(self.image), (self.rect.x + camera_x_offset, self.rect.y + camera_y_offset - lift))
+                surface.blit(inner_context.perceptual_greyscale(self.image), point)
             else:
-                surface.blit(self.image, (self.rect.x + camera_x_offset, self.rect.y + camera_y_offset - lift))
+                surface.blit(self.image, point)
 
     def flip_walking_side(self):
         self.walking_side=not self.walking_side
@@ -297,7 +300,8 @@ class Character(pygame.sprite.Sprite):
             else:
                 self.change_facing()
         elif self.pixels_remaining>0:
-            self.continue_walking(move_speed)
+            # Switching between walking and running mid-tile must not overshoot a door or wall.
+            self.continue_walking(min(move_speed, self.pixels_remaining))
             # running ~10% faster (user, 2026-12-17): an extra step in the middle of a tile every 10th frame,
             # steps stay a factor of the tile so the walk still lands on it
             if self.fast_walking:

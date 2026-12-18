@@ -288,7 +288,7 @@ PLACES = {
     "IshiharasHouse": "Ishihara's House", "PokemonDomeInterior": "Pokemon Dome",
     "TradingPost": "Trading Post", "ChallengeHall": "Challenge Hall",
     "NeoContinent": "Neo Continent", "AirportNeo": "Neo Airport",
-    "NeoStadium": "Grandmaster Stadium", "GullPier": "Gull Pier", "WanderingImakooky": "Wandering Imakooky?", "OldTemple": "Old Temple", "PlaneCabinNight": "???", "PlaneCabinDay": "Plane", "FfBaseOutside": "FF Base", "FfLounge": "FF Base", "FfMirrorRoom": "FF Base", "FfThroneRoom": "FF Base",
+    "NeoStadium": "Grandmaster Stadium", "GullPier": "Gull Pier", "WanderingImakooky": "Desert", "OldTemple": "Old Temple", "PlaneCabinNight": "???", "PlaneCabinDay": "Plane", "FfBaseOutside": "FF Base", "FfLounge": "FF Base", "FfMirrorRoom": "FF Base", "FfThroneRoom": "FF Base",
 }
 PLACES.update({"Neo%sClub" % k: "%s Club" % k
                for k in ("Flying", "Bug", "Colorless", "Ghost", "Metal", "Ice", "Dark", "Ground")})

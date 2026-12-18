@@ -5,7 +5,7 @@ and turn over one by one; then you can look through them before the next pack.
     # in the event queue:  add_event(o.render, [event_list], persistent_condition=o.active)
 
 packs: a list of packs (each a list of card ids); new_ids: ids the player didn't own before.
-The pack cannot be skipped: rip it open (swipe, tap or A), the cards turn over one by one; then Left/Right/Up/Down pick a card, A goes on to
+Rip the pack open (swipe, tap or A). Press A again during dealing to speed up while preserving the rare reveal. Then Left/Right/Up/Down pick a card; A goes on to
 the next pack (B too); START skips the packs still to open. Taps: a card picks it, anywhere else goes on.
 """
 import random
@@ -180,8 +180,11 @@ class BoosterOpening:
 
     COLS = 3
 
+    def browse_count(self):
+        """The featured rare is revealed once, not repeated in the grid."""
+        return len(self.cards) - int(bool(self.best))
+
     def slot(self, k):
-        """Where card k lies on the table (top-left, screen pixels): a grid on the right."""
         row, col = divmod(k, self.COLS)
         return 344 + col * (THUMB[0] + 8), 52 + row * (THUMB[1] + 12)
 
@@ -207,11 +210,17 @@ class BoosterOpening:
             if not self.torn:
                 self.draw(t)
                 return
+            presses = ()  # the A that tears the pack must not also fast-forward it
         elif not self.torn and t < T_DROP + T_SHAKE:
             self.draw(self.elapsed())          # it can't be skipped: only ripped open (user, 2026-12-16)
             return
         if t < browse:
-            pass
+            if "affirm" in presses:
+                # Jump to the last card's build-up, not over its reveal.
+                target = self.flip_at(len(self.cards) - 1) - T_RARE if self.best else browse
+                if t < target:
+                    self.t0 -= target - t
+                    t = target
         else:
             self.handle(presses, taps)
             if self.done:
@@ -221,10 +230,16 @@ class BoosterOpening:
         self.draw(t)
 
     def handle(self, presses, taps):
-        n = len(self.cards)
+        n = self.browse_count()
         per_row = self.COLS
         sel = self.sel
         for b in presses:
+            if b in ("affirm", "cancel", "start"):
+                audio.sfx("select" if b == "affirm" else "back")
+                self.start_pack(self.pack_i + 1)
+                return
+            if not n:
+                continue
             if b == "left":
                 sel = max(0, sel - 1)
             elif b == "right":
@@ -233,10 +248,6 @@ class BoosterOpening:
                 sel -= per_row
             elif b == "down" and sel + per_row < n:
                 sel += per_row
-            elif b in ("affirm", "cancel", "start"):
-                audio.sfx("select" if b == "affirm" else "back")
-                self.start_pack(self.pack_i + 1)
-                return
         for pos in taps:
             hit = None
             for k in range(n):
@@ -329,14 +340,16 @@ class BoosterOpening:
                     s.blit(flash, (0, 0))
 
         # the cards: out of the pack to their places, face down, then turned over
-        for k, cid in enumerate(self.cards):
+        rare_showcase = self.best and self.rare_window()[0] <= t < self.rare_window()[1]
+        thumb_w, _ = THUMB
+        for k, cid in enumerate(self.cards[:self.browse_count()]):
             t_out = deal + k * T_DEAL
             if t < t_out:
                 continue
             tx, ty = self.slot(k)
             f = min(1, (t - t_out) / 260)
             e = 1 - (1 - f) ** 2
-            x = cx - THUMB[0] // 2 + (tx - cx + THUMB[0] // 2) * e
+            x = cx - thumb_w // 2 + (tx - cx + thumb_w // 2) * e
             y = cy - 60 + (ty - cy + 60) * e - 60 * (4 * f * (1 - f))
             t_flip = self.flip_at(k)
             if t < t_flip:
@@ -345,7 +358,7 @@ class BoosterOpening:
                 g = min(1, (t - t_flip) / T_FLIP)
                 face = None if g < 0.5 else CARDS[cid]
                 w = abs(1 - 2 * g)
-            self.draw_thumb(s, cid, face, int(x), int(y), max(0.08, w), t, k, t >= browse)
+            self.draw_thumb(s, cid, face, int(x), int(y), max(0.08, w), t, k, t >= browse, allow_hd=not rare_showcase)
 
         if self.best:
             self.draw_rare(s, t)
@@ -375,13 +388,17 @@ class BoosterOpening:
                     pygame.draw.rect(s, col, (x + d * PX, y - 28 - d * PX + 12, PX, PX))
                     pygame.draw.rect(s, col, (x + d * PX, y - 28 + d * PX + 12, PX, PX))
 
+    def rare_window(self):
+        at = self.flip_at(len(self.cards) - 1)
+        return at - T_RARE, at + 1300
+
     def draw_rare(self, s, t):
         """The best card of the pack: it comes to the middle face down and glows, shakes harder and
         harder, then turns over with a flash, rays and its rarity: RARE, HOLO RARE or ULTRA RARE."""
         import math
         k = len(self.cards) - 1
         at = self.flip_at(k)
-        start, end = at - T_RARE, at + 1300
+        start, end = self.rare_window()
         if not start <= t < end:
             return
         cid = self.cards[k]
@@ -390,7 +407,8 @@ class BoosterOpening:
         shade = pygame.Surface((640, 576), pygame.SRCALPHA)
         shade.fill((8, 8, 24, int(170 * fade * min(1, (t - start) / 250))))
         s.blit(shade, (0, 0))
-        cx, cy = 320, 270
+        # Use the left display panel so nothing in the right grid overlaps the rare card.
+        cx, cy = 168, 220
         w, h = BIG
         if t < at:
             g = (t - start) / T_RARE
@@ -419,7 +437,10 @@ class BoosterOpening:
         img = U.card_image(CARDS[cid] if flip >= 0.25 else None, BIG)
         if width != w:
             img = pygame.transform.scale(img, (width, h))
-        img.set_alpha(int(255 * fade))
+        if fade < 1:
+            # Fade only the showcase, never the cached art used for browsing.
+            img = img.copy()
+            img.set_alpha(int(255 * fade))
         s.blit(img, img.get_rect(center=(cx, cy)))
         if flip >= 1 and fade >= 1:                   # settled: the card in HD (user, 2026-12-16)
             import display
@@ -443,41 +464,42 @@ class BoosterOpening:
         pygame.draw.rect(s, col, box, PX)
         s.blit(word, word.get_rect(center=box.center))
 
-    def draw_thumb(self, s, cid, face, x, y, w, t, k, browsing):
-        width = max(2, int(THUMB[0] * w))
-        img = U.card_image(face, THUMB)
-        if width != THUMB[0]:
-            img = pygame.transform.scale(img, (width, THUMB[1]))
-        x += (THUMB[0] - width) // 2
+    def draw_thumb(self, s, cid, face, x, y, w, t, k, browsing, allow_hd=True):
+        tw, th = THUMB
+        width = max(2, int(tw * w))
+        img = U.card_image(face, (tw, th))
+        if width != tw:
+            img = pygame.transform.scale(img, (width, th))
+        x += (tw - width) // 2
         sel = browsing and k == self.sel
         if sel:
             y -= 6
-        pygame.draw.rect(s, B.GOLD if sel else B.INK, (x - 4, y - 4, width + 8, THUMB[1] + 8))
+        pygame.draw.rect(s, B.GOLD if sel else B.INK, (x - 4, y - 4, width + 8, th + 8))
         if sel:
-            pygame.draw.rect(s, B.INK, (x - 2, y - 2, width + 4, THUMB[1] + 4))
+            pygame.draw.rect(s, B.INK, (x - 2, y - 2, width + 4, th + 4))
         s.blit(img, (x, y))
         if face is None:
             return
-        if width == THUMB[0] and not holo(cid):          # turned over: HD (the shiny ones keep their sweep)
+        if allow_hd and width == tw and not holo(cid):          # turned over: HD (the shiny ones keep their sweep)
             import display
             over = []
             if cid in self.new:
-                tw = U.F24.size("NEW")[0]
-                over = [pygame.Rect(x + width - tw - 10, y - 12, tw + 8, 22).inflate(4, 4)]
-            display.hd_card(face, pygame.Rect(x, y, width, THUMB[1]), surf=s, over=over)
+                tag_w = U.F24.size("NEW")[0]
+                over = [pygame.Rect(x + width - tag_w - 10, y - 12, tag_w + 8, 22).inflate(4, 4)]
+            display.hd_card(face, pygame.Rect(x, y, width, th), surf=s, over=over)
         if holo(cid):
             # a band of light that sweeps across the rare cards
             p = ((t // 16) + k * 23) % 160 - 40
-            band = pygame.Surface((width, THUMB[1]), pygame.SRCALPHA)
+            band = pygame.Surface((width, th), pygame.SRCALPHA)
             for i in range(-12, 12):
                 a = int(90 * (1 - abs(i) / 12))
-                pygame.draw.line(band, (255, 255, 255, a), (p + i, 0), (p + i - 40, THUMB[1]))
+                pygame.draw.line(band, (255, 255, 255, a), (p + i, 0), (p + i - 40, th))
             s.blit(band, (x, y))
             if (t // 120 + k) % 4 == 0:
-                for sx, sy in ((x + 10, y + 14), (x + width - 16, y + THUMB[1] - 30)):
+                for sx, sy in ((x + 10, y + 14), (x + width - 16, y + th - 30)):
                     pygame.draw.line(s, (255, 255, 224), (sx - 5, sy), (sx + 5, sy), 2)
                     pygame.draw.line(s, (255, 255, 224), (sx, sy - 5), (sx, sy + 5), 2)
-        if cid in self.new and width > THUMB[0] * 0.7:
+        if cid in self.new and width > tw * 0.7:
             tag = U.F24.render("NEW", False, B.INK)
             r = pygame.Rect(x + width - tag.get_width() - 10, y - 12, tag.get_width() + 8, 22)
             pygame.draw.rect(s, B.INK, r.inflate(4, 4))
@@ -485,6 +507,10 @@ class BoosterOpening:
             s.blit(tag, (r.x + 4, r.y - 1))
 
     def draw_browse(self, s, t):
+        count = self.browse_count()
+        if not count:
+            B.text(s, "A: Continue", (160, 240), B.WHITE, shadow=B.INK, center=True)
+            return
         cid = self.cards[self.sel]
         c = CARDS[cid]
         # the chosen card, big, where the pack was; it rises in when the cards are all out
@@ -510,10 +536,12 @@ class BoosterOpening:
             what = "Trainer"
         else:
             what = "Energy"
-        B.game_box(s, (2, 228, 316, 58))
-        s.blit(B.FONT.render(c.name, False, (24, 24, 40)), (22, 468))
-        s.blit(B.FONT.render(what, False, (64, 64, 112)), (22, 504))
-        hint = U.F24.render("%d/%d" % (self.sel + 1, len(self.cards)), False, (72, 72, 120))
+        # Keep the info under the enlarged card, outside the thumbnail grid.
+        B.game_box(s, (2, 228, 156, 58))
+        for label, y, colour in ((c.name, 468, (24, 24, 40)), (what, 504, (64, 64, 112))):
+            font = next((f for f in (B.FONT, B.MID_FONT, B.SMALL_FONT) if f.size(label)[0] <= 284), B.SMALL_FONT)
+            s.blit(font.render(label, False, colour), (22, y))
+        hint = U.F24.render("%d/%d" % (self.sel + 1, count), False, (72, 72, 120))
         s.blit(hint, (616 - hint.get_width(), 538))
 
 

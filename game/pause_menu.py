@@ -426,7 +426,11 @@ class PauseMenu:
     ROW_Y0 = 40          # board units
 
     def option_row_rect(self, i):
-        return pygame.Rect(14 * 2, (self.ROW_Y0 + i * self.ROW_H) * 2 - 6, 292 * 2, self.ROW_H * 2 - 4)
+        # Board text is anchored at the top; the visible font ink is centered 18 px lower.
+        y = (self.ROW_Y0 + i * self.ROW_H) * 2
+        row = pygame.Rect(14 * 2, 0, 292 * 2, self.ROW_H * 2 - 2)
+        row.centery = y + 18
+        return row
 
     def close_options(self):
         import audio
@@ -505,6 +509,13 @@ class PauseMenu:
                 B.text(s, name, (160, y), B.WHITE if sel else B.LABEL, shadow=B.INK, center=True)
                 continue
             B.text(s, name, (22, y), B.WHITE if sel else B.LABEL, shadow=B.INK)
+            if key == "difficulty":
+                # Difficulty belongs to this save, not to the global settings.
+                import difficulty
+                can_lower = difficulty.current(self.pd) != difficulty.ORDER[0]
+                B.text(s, "<", (160, y), B.WHITE if can_lower else (72, 72, 110))
+                B.text(s, difficulty.name(self.pd), (229, y), B.WHITE, shadow=B.INK, center=True)
+                continue
             v = options.VALUES[key]
             lo, hi = 0, options.top(key)
             arrow_l = B.WHITE if v > lo else (72, 72, 110)
@@ -516,10 +527,11 @@ class PauseMenu:
                 for k in range(options.VOLUME_STEPS):
                     on = k < v
                     x = 174 + k * 11
-                    h = 4 + k
-                    B.fill(s, (x, y + 18 - h, 8, h), B.GOLD if on else (48, 48, 88))
+                    h = 2 + k
+                    bar_y = y + 14 - h
+                    B.fill(s, (x, bar_y, 8, h), B.GOLD if on else (48, 48, 88))
                     if on:
-                        B.fill(s, (x, y + 18 - h, 8, 1), (255, 240, 160))
+                        B.fill(s, (x, bar_y, 8, 1), (255, 240, 160))
             else:
                 B.text(s, options.label(key), (229, y), B.WHITE, shadow=B.INK, center=True)
         key = self.OPTIONS[self.option_index][0]

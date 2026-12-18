@@ -126,7 +126,10 @@ def quit_to_title():
 async def main():
 
     running = True
+    elapsed_ms = None
+    previous_phase = None
     while running:
+        phase_at_start = phase_handler.game_phase
         event_list=display.handle(controls.handle(display.unrotate(pygame.event.get())))
         for event in event_list:
             if event.type == pygame.QUIT:
@@ -147,7 +150,7 @@ async def main():
         elif phase_handler.game_phase == "quit_title":
             quit_to_title()
         elif phase_handler.game_phase == "overworld":
-            overworld_context.update(event_list)
+            overworld_context.update(event_list, elapsed_ms=elapsed_ms if previous_phase == "overworld" else None)
         elif phase_handler.game_phase == "duel":
             duel_context.update(event_list)
         elif phase_handler.game_phase == "paddlewar":
@@ -161,7 +164,8 @@ async def main():
         display.set_canvas(duel_context.canvas if phase_handler.game_phase == "duel" else want)
 
         display.present()
-        clock.tick(60)
+        elapsed_ms = clock.tick(60)
+        previous_phase = phase_at_start
         await asyncio.sleep(0)
 
     pygame.quit()

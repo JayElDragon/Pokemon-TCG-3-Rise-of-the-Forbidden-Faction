@@ -61,7 +61,7 @@ ROOMS = {
     ('Grass', 'Lobby'): [
         '####..####',
         '####..####',
-        '####..####',
+        '###....###',  # clear floor next to the planters on both sides
         '#........#',
         '.........#',
         '#........#',
@@ -227,3 +227,22 @@ ROOMS = {
         '################',
     ],
 }
+
+# Missing stool art in the source scans: seat x, source y, target y, floor
+# sample x, and the first/exclusive-last seat rows to transfer.
+_LOUNGE_STOOL_PATCHES = {
+    "Fighting": ((64, 168, 144, 48, 2, 15), (112, 168, 144, 128, 2, 15)),
+    "Grass": ((112, 144, 144, 48, 2, 16),),
+}
+
+
+def restore_lounge_stools(image, club):
+    for dst_x, src_y, dst_y, floor_x, start_y, end_y in _LOUNGE_STOOL_PATCHES.get(club, ()):
+        src_x = 64 if club == "Grass" else dst_x
+        for y in range(start_y, end_y):
+            for x in range(3, 14):
+                pixel = image.get_at((src_x + x, src_y + y))
+                if pixel != image.get_at((floor_x + x, src_y + y)):
+                    image.set_at((dst_x + x, dst_y + y), pixel)
+    return image
+

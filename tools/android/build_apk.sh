@@ -36,6 +36,7 @@ fi
 rm -rf $W/p4a/dists/tcggb3
 [ "$CLEAN_PYGAME" = 1 ] && rm -rf $W/p4a/build/other_builds/pygame* $W/p4a/build/python-installs/tcggb3/*/pygame*
 rm -rf $W/app && cp -r "$PROJECT/dist/stage" $W/app
+python "$HERE/pack_card_art.py" "$W/app"
 ICON="$PROJECT/dist/android_icon.png"
 SPLASH="$PROJECT/dist/android_splash.png"
 
@@ -49,7 +50,7 @@ sed -i 's/schedule(removalTask, 5000)/schedule(removalTask, 200)/' "$PA"
 grep -q "schedule(removalTask, 200)" "$PA" || { echo "could not shorten the loading screen"; exit 1; }
 # Gradle compresses ~85 MB of assets: the default 512 MB heap runs out ("Java heap space")
 mkdir -p ~/.gradle && grep -q "^org.gradle.jvmargs" ~/.gradle/gradle.properties 2>/dev/null || echo "org.gradle.jvmargs=-Xmx4g" >> ~/.gradle/gradle.properties
-p4a apk --private $W/app --dist_name tcggb3 --package org.jayeldragon.tcggb3 --name "Pokemon TCG GB3" \
+p4a apk --private $W/app --dist_name tcggb3 --package org.jayeldragon.tcggb3 --name "Pokemon TCG 3" \
   --version $VERSION --bootstrap sdl2 --requirements python3,pygame,numpy --arch arm64-v8a \
   --orientation landscape --orientation landscape-reverse \
   --icon "$ICON" --presplash "$SPLASH" --presplash-color "#000000" \

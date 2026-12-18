@@ -1,40 +1,59 @@
-"""A short fade between rooms (user, 2026-12-16: going through a door must not be so abrupt).
-
-map_helpers.reload_map calls start() with the screen as it was just before the map changed; the overworld
-calls draw() after it has drawn the new room. The old room darkens for OUT ms, then the new one comes up out
-of black for IN ms. The game keeps running underneath, so nothing waits.
-"""
+"""One short map transition across the entire game view (including wide sides)."""
 import pygame
 
-OUT, IN = 140, 220
-_state = {"t0": None, "snap": None}
+OUT, IN = 84, 134
+_old = None
+_old_wide = None
+_t0 = None
 
 
-def start(screen):
-    _state["t0"] = pygame.time.get_ticks()
-    _state["snap"] = screen.copy()
+def reset():
+    global _old, _old_wide, _t0
+    _old = _old_wide = _t0 = None
+
+
+def start(screen, wide=None):
+    """Capture the outgoing views before synchronous room/texture loading."""
+    global _old, _old_wide, _t0
+    _old = screen.copy()
+    _old_wide = wide.copy() if wide is not None else None
+    _t0 = None  # count visible time from the first frame drawn, not from room loading
 
 
 def active():
-    return _state["t0"] is not None
+    return _old is not None
 
 
-def draw(screen):
-    t0 = _state["t0"]
-    if t0 is None:
+def _ease(x):
+    return x * x * (3 - 2 * x)
+
+
+def draw(screen, wide=None):
+    global _t0
+    if not active():
         return
-    dt = pygame.time.get_ticks() - t0
+    if (screen.get_size() != _old.get_size()
+            or (wide is None) != (_old_wide is None)
+            or (wide is not None and wide.get_size() != _old_wide.get_size())):
+        reset()  # rotating/resizing must not draw pieces of two different views
+        return
+    now = pygame.time.get_ticks()
+    if _t0 is None:
+        _t0 = now
+    dt = now - _t0
     if dt >= OUT + IN:
-        _state["t0"] = _state["snap"] = None
+        reset()
         return
-    shade = pygame.Surface(screen.get_size())
-    shade.fill((0, 0, 0))
     if dt < OUT:
-        snap = _state["snap"]
-        if snap is not None and snap.get_size() == screen.get_size():
-            screen.blit(snap, (0, 0))
-        a = int(255 * dt / OUT)
+        screen.blit(_old, (0, 0))
+        if wide is not None:
+            wide.blit(_old_wide, (0, 0))
+        level = round(255 * (1 - _ease(dt / OUT)))
     else:
-        a = int(255 * (1 - (dt - OUT) / IN))
-    shade.set_alpha(max(0, min(255, a)))
-    screen.blit(shade, (0, 0))
+        level = round(255 * _ease((dt - OUT) / IN))
+    shade = (level, level, level)
+    screen.fill(shade, special_flags=pygame.BLEND_RGB_MULT)
+    if wide is not None:
+        wide.fill(shade, special_flags=pygame.BLEND_RGB_MULT)
+        # The presenter compares these edges when dimming later overlays.
+        wide.blit(screen, ((wide.get_width() - screen.get_width()) // 2, 0))

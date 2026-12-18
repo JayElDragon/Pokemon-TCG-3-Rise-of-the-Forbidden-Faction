@@ -611,7 +611,8 @@ class LightningClubExit(BaseExitClass):
 
 class PsychicClub:
     def __init__(self):
-        self.bg_image=pygame.image.load(os.path.join("assets", "maps", "psychic club.png"))
+        # The Psychic PNG is fully opaque. Match the game surface once, not at every blit.
+        self.bg_image=pygame.image.load(os.path.join("assets", "maps", "psychic club.png")).convert()
         self.bg_image=pygame.transform.scale(self.bg_image, (self.bg_image.get_width() * 4, self.bg_image.get_height() * 4))
 
         self.obstacles=[
@@ -1023,7 +1024,7 @@ class DomeGate(BaseExitClass):
         pc.map_exit_change_facing()
         guard = next((n for n in inner_context.current_npcs.current_npcs if n.name == "Dome Guard"), None)
         if guard is not None:
-            tournaments.dome_guard(guard, inner_context)
+            tournaments.dome_guard(guard, inner_context, stopping=True)
 
 
 class RivalAmbush:
@@ -1170,9 +1171,56 @@ def neo_open(inner_context):
     return bool(inner_context.player_data.event_flags.get("midpoint"))
 
 
+NEO_GULL_PIER_TILE = (0, 7)
+NEO_GULL_PIER_ICON_POS = (8, 116)  # original-scale pixels on the grassy point
+
+
+def _move_gull_pier_icon(image):
+    """Place the original blue-roof icon on the southwest grassy point."""
+    src = image.subsurface((0, 113, 17, 14)).copy()
+    house = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+    terrain = {(72, 24, 248), (64, 208, 0), (8, 120, 0)}
+    for y in range(src.get_height()):
+        for x in range(src.get_width()):
+            color = src.get_at((x, y))[:3]
+            if color not in terrain:
+                house.set_at((x, y), (*color, 255))
+    # Rejoin the shore behind the old icon. A short staircase matches its two original ends.
+    for dy, edge in enumerate((15, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, 9, 9, 8, 8)):
+        y = 112 + dy
+        image.fill((72, 24, 248), (0, y, edge - 1, 1))
+        image.set_at((edge - 1, y), (248, 248, 248))
+        image.set_at((edge, y), (8, 0, 40))
+        image.fill((64, 208, 0), (edge + 1, y, 16 - edge, 1))
+    image.blit(house, NEO_GULL_PIER_ICON_POS)
+
+
 class NeoContinent:
+    # The door is shifted within its road tile. Align the player's feet to the icon,
+    # while keeping collisions, exit placement and route lookup on the tile grid.
+    road_draw_offsets = {NEO_GULL_PIER_TILE: (
+        4 * (NEO_GULL_PIER_ICON_POS[0] - 16 * NEO_GULL_PIER_TILE[0]),
+        4 * (NEO_GULL_PIER_ICON_POS[1] + 14 - 16 * (NEO_GULL_PIER_TILE[1] + 1)),
+    )}
+
     def __init__(self):
         self.bg_image=pygame.image.load(os.path.join("assets", "maps", "neo continent.png"))
+        _move_gull_pier_icon(self.bg_image)
+        # Desert (3, 6): use the plain neighboring sand tile instead of the old tent icon.
+        sand = self.bg_image.subsurface((64, 96, 16, 16)).copy()
+        self.bg_image.blit(sand, (48, 96))
+        # The north shoreline of the FF peninsula: connect its two original ends.
+        pygame.draw.line(self.bg_image, (248, 248, 248), (113, 95), (134, 95))
+        pygame.draw.line(self.bg_image, (8, 0, 40), (114, 96), (134, 96))
+        # Clear leftover white marks in the interior Desert sand, not the coast or buildings.
+        for y in range(96, 113):
+            for x in range(43, 75):
+                if self.bg_image.get_at((x, y))[:3] == (248, 248, 248):
+                    self.bg_image.set_at((x, y), (200, 144, 48))
+        # Bridge over cell (6, 7): repeat the Lakeside Hall plank art, at the original pixel scale.
+        planks = self.bg_image.subsurface((144, 70, 8, 5)).copy()
+        self.bg_image.blit(planks, (97, 118))
+        self.bg_image.blit(planks, (105, 118))
         self.bg_image=pygame.transform.scale(self.bg_image, (self.bg_image.get_width() * 4, self.bg_image.get_height() * 4))
         self.obstacles=[
             pygame.Rect(0, 0, 192, 64),
@@ -1186,8 +1234,7 @@ class NeoContinent:
             pygame.Rect(448, 256, 64, 64),
             pygame.Rect(448, 320, 128, 64),
             pygame.Rect(0, 384, 64, 64),
-            pygame.Rect(384, 384, 64, 64),      # the thin lake strip: the dark land is reached by the east shore
-            pygame.Rect(384, 448, 64, 64),
+            pygame.Rect(384, 384, 64, 64),      # the lake north of the new Dark Club bridge
             pygame.Rect(576, 448, 64, 64),
             pygame.Rect(0, 512, 256, 64),
             pygame.Rect(384, 512, 256, 64),
@@ -1238,8 +1285,11 @@ class NeoStadiumEntrance(BaseOverworldClubClass):
 
 class NeoGullPierEntrance(BaseOverworldClubClass):
     """Gull Pier: neo_places.py has the room, Fisher Ned and Sailor Bea."""
+    enter_on_road_arrival = True
+
     def __init__(self):
-        self.rect=pygame.Rect(0 * 64, 7 * 64, 64, 64)
+        x, y = NEO_GULL_PIER_TILE
+        self.rect=pygame.Rect(x * 64, y * 64, 64, 64)
         self.club_text="Gull Pier"
 
     def interact_self(self, inner_context):
@@ -1259,10 +1309,10 @@ class NeoTradingPostEntrance(BaseOverworldClubClass):
 
 
 class NeoImakookyEntrance(BaseOverworldClubClass):
-    """The tent: neo_places.py has the desert and Imakooky?."""
+    """The unmarked Desert entrance; Imakooky is still inside."""
     def __init__(self):
         self.rect=pygame.Rect(3 * 64, 6 * 64, 64, 64)
-        self.club_text="Wandering Imakooky?"
+        self.club_text="Desert"
 
     def step_on(self, inner_context):
         import postgame
@@ -1542,6 +1592,10 @@ def _make_lounge(club):
 
     def picture(kind):
         img = pygame.image.load(os.path.join("assets", "maps", "%s %s.png" % (kind, club.lower())))
+        if kind == "lounge":
+            club_rooms.restore_lounge_stools(img, club)
+        if club == "Psychic":                  # both Psychic side-room pictures are opaque
+            img = img.convert()
         return pygame.transform.scale(img, (img.get_width() * 4, img.get_height() * 4))
 
     holder = {}

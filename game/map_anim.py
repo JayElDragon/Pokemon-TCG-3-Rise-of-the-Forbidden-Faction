@@ -33,12 +33,11 @@ ROD = [(248, 216, 32), (248, 240, 104)]
 
 EFFECTS = {
     "TcgIsland": [("wave", SEA, None)],
-    "NeoContinent": [("wave", SEA, None)],
+    "NeoContinent": [("neo_sea",)],
     "WaterClub": [("wave", POOL, (16, 32, 144, 100))],     # below the pipes along the top (user, 2026-12-16)
     "CutsceneWaterClub": [("wave", POOL, None)],
-    # the fountain: its blues take turns and the spray sparkles (a sideways wave tore the drawing apart)
-    "GrassClub": [("cycle", [(192, 240, 248), (0, 96, 248), (248, 248, 248)], (88, 64, 64, 60), 6),   # the jet's rings ripple
-                  ("twinkle", (248, 248, 248), (64, 80, 24, 42), 7), ("twinkle", (248, 248, 248), (152, 80, 24, 42), 8)],
+    # The strands flow down the jet; the rim, pool, and grass don't pulse.
+    "GrassClub": [("fountain_fall", (99, 81, 26, 35), 4)],
     # the dais: two big braziers, two small flame stands each side; the banners' flame emblems
     "FireClub": [("flame", (64, 16, 16, 64), 5), ("flame", (144, 16, 16, 64), 6),
                  ("flame", (80, 26, 16, 54), 6), ("flame", (128, 26, 16, 54), 5),
@@ -69,7 +68,7 @@ def _add(name, *effects):
     EFFECTS[name] = list(EFFECTS[name]) + list(effects)
 
 
-for _club in ("Fighting", "Fire", "Grass", "Lightning", "Psychic", "Rock", "Science", "Water"):
+for _club in ("Fighting", "Fire", "Grass", "Lightning", "Psychic", "Rock", "Water"):
     _add(_club + "ClubLounge", LOUNGE_SCREEN)
     if _club != "Lightning":                                  # its lobby already glows round the emblem
         _add(_club + "ClubLobby", LOBBY_EMBLEM)
@@ -79,25 +78,19 @@ _add("FightingClub", ("glow", (64, 0, 96, 16), 16, 45), ("glow", (32, 16, 16, 16
      ("glow", (144, 16, 16, 16), 15, 50))                       # the calligraphy banner and the two trophies
 _add("FightingClubLobby", ("glow", (64, 32, 32, 32), 13, 60), ("glow", (160, 32, 32, 32), 14, 60),
      ("glow", (64, 80, 32, 32), 15, 60), ("glow", (160, 80, 32, 32), 12, 60))   # the kanji boards
-_add("GrassClub", ("twinkle", (248, 248, 248), (32, 32, 32, 176), 10), ("twinkle", (248, 248, 248), (160, 32, 32, 176), 11))
 _add("GrassClubLobby", ("glow", (32, 16, 32, 16), 12, 50), ("glow", (128, 16, 32, 16), 13, 50))   # the flower beds
 _add("GrassClubLounge", ("glow", (224, 64, 16, 32), 12, 45), ("glow", (224, 128, 16, 48), 13, 45))
-_add("PsychicClub", *[("glow", r, t, 80) for r, t in (((80, 32, 16, 48), 9), ((128, 32, 16, 48), 10),
-                                                      ((32, 48, 16, 48), 11), ((176, 48, 16, 48), 9),
-                                                      ((32, 112, 16, 48), 10), ((176, 112, 16, 48), 11),
-                                                      ((80, 128, 16, 48), 9), ((128, 128, 16, 48), 10))],
-     ("glow", (64, 80, 96, 48), 18, 35))                         # the crystal orbs, and the eye breathing
-_add("PsychicClubLobby", ("glow", (48, 0, 16, 32), 9, 80), ("glow", (96, 0, 16, 32), 10, 80))
-_add("PsychicClubLounge", ("glow", (224, 64, 16, 32), 9, 80), ("glow", (224, 112, 16, 32), 10, 80))
+# Exact bounds of the crystal heads (in the source maps' pixels), not the tall pedestal.
+_add("PsychicClub", *[("glow", (x, y, 12, 10), t, 110) for x, y, t in (
+    (82, 33, 9), (130, 33, 10), (34, 49, 11), (178, 49, 9),
+    (34, 113, 10), (178, 113, 11), (82, 129, 9), (130, 129, 10),
+)], ("glow", (64, 80, 96, 48), 18, 35))                    # keep the eye breathing
+_add("PsychicClubLobby", ("glow", (50, 9, 13, 10), 9, 110), ("glow", (98, 9, 13, 10), 10, 110))
+_add("PsychicClubLounge", ("glow", (227, 81, 12, 9), 9, 110), ("glow", (227, 129, 12, 9), 10, 110))
 _add("RockClub", ("glow", (48, 32, 32, 32), 20, 30), ("glow", (144, 32, 32, 32), 21, 30),
      ("glow", (16, 144, 48, 32), 22, 30), ("glow", (144, 96, 48, 32), 19, 30))      # the raked rings round the rocks
-_add("ScienceClub", ("glow", (64, 8, 64, 24), 7, 60), ("glow", (144, 8, 64, 24), 8, 60),   # the two big screens
-     ("glow", (16, 64, 32, 32), 11, 50), ("glow", (32, 144, 64, 32), 13, 40), ("glow", (112, 144, 96, 32), 12, 40))
-_add("ScienceClubLobby", ("glow", (16, 0, 32, 32), 11, 50), ("glow", (112, 0, 32, 32), 7, 60))
-_add("ScienceClubLounge", ("glow", (192, 144, 48, 32), 11, 50))
 
 # Neo Continent: one room each
-_add("NeoFlyingClub", ("glow", (16, 16, 192, 32), 16, 40))                                   # the long window
 _add("NeoBugClub", ("glow", (160, 32, 32, 32), 13, 45), ("glow", (48, 96, 32, 32), 14, 45),
      ("glow", (128, 128, 32, 32), 12, 45))                                                    # the pools
 _add("NeoColorlessClub", ("glow", (32, 16, 16, 16), 10, 60), ("glow", (176, 16, 16, 16), 11, 60),
@@ -196,14 +189,81 @@ def _back(small):
     return max(set(edge), key=edge.count)
 
 
+NEO_SEA_TICKS = 9
+_NEO_FOAM = ((3, 5), (11, 13))   # The Neo map's authored pattern, on its 16 px tile grid.
+_NEO_SPECK = (64, 208, 0)
+_neo_border = []
+
+
+def _foam_points(x, y, shift=0):
+    return (((x + 1 + shift) % 16, y),) + tuple(((x + i + shift) % 16, y + 1) for i in range(3))
+
+
+def _neo_wave_frame(tile, waves, phase):
+    frame = tile.copy()
+    for x, y in waves:
+        for px, py in _foam_points(x, y):
+            frame.set_at((px, py), SEA[0])
+    for x, y in waves:
+        for px, py in _foam_points(x, y, -phase):
+            if tuple(frame.get_at((px, py)))[:3] == SEA[0]:  # leave droplets and edges alone
+                frame.set_at((px, py), SEA[1])
+    return pygame.transform.scale(frame, (16 * S, 16 * S))
+
+
+def neo_sea_border_tile():
+    """Off-map water uses the same pattern, speed, and phase as the visible water."""
+    if not _neo_border:
+        base = pygame.Surface((16, 16)).convert()
+        base.fill(SEA[0])
+        for x, y in ((10, 6), (2, 14)):
+            base.set_at((x, y), _NEO_SPECK)
+        for x, y in _NEO_FOAM:
+            for pt in _foam_points(x, y):
+                base.set_at(pt, SEA[1])
+        _neo_border.extend(_neo_wave_frame(base, _NEO_FOAM, step) for step in range(16))
+    return _neo_border[(_tick[0] // NEO_SEA_TICKS) % len(_neo_border)]
+
+
+def _neo_sea_parts(bg):
+    step = 16 * S
+    out, patterns = [], {}
+    for top in range(0, bg.get_height() - step + 1, step):
+        for left in range(0, bg.get_width() - step + 1, step):
+            r = pygame.Rect(left, top, step, step)
+            tile = pygame.transform.scale(bg.subsurface(r), (16, 16)).convert()
+            waves = []
+            for x, y in _NEO_FOAM:
+                foam = set(_foam_points(x, y))
+                # Match an isolated original crest, not white pixels attached to the coast.
+                # Leftward waves can now reach the shore; the frame clips just the pixels on land.
+                around = {(px + dx, py + dy) for px, py in foam
+                          for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))} - foam
+                if all(tuple(tile.get_at(p))[:3] == SEA[1] for p in foam) and all(
+                    tuple(tile.get_at(p))[:3] in (SEA[0], _NEO_SPECK) for p in around
+                ):
+                    waves.append((x, y))
+            if not waves:
+                continue
+            key = pygame.image.tobytes(tile, "RGB")
+            if key not in patterns:
+                patterns[key] = [_neo_wave_frame(tile, waves, phase) for phase in range(16)]
+            out.append((r, patterns[key], NEO_SEA_TICKS, 0))
+    return out
+
+
 def _glow_frames(bg, rect, strength):
     """A light, not a lit rectangle (user, 2026-12-16: "change the rectangles to LIGHTS"): a round pool of light
     centred on the lamp, brightest in the middle and fading to nothing at the edge of the ellipse inside the
     rect, so its corners and sides never show. It breathes in and out. Drawn at the map's own pixel size."""
     r = _region(bg, rect)
-    small_bg = _cache.get("glow_bg")
-    if small_bg is None or small_bg.get_size() != (bg.get_width() // S, bg.get_height() // S):
-        small_bg = _cache["glow_bg"] = pygame.transform.scale(bg, (bg.get_width() // S, bg.get_height() // S))
+    # Equal-sized rooms can have different tiles: cache this exact background.
+    cached = _cache.get("glow_bg")
+    if cached is None or cached[0] is not bg:
+        small_bg = pygame.transform.scale(bg, (bg.get_width() // S, bg.get_height() // S))
+        _cache["glow_bg"] = (bg, small_bg)
+    else:
+        small_bg = cached[1]
     x0, y0, w, h = r.x // S, r.y // S, r.width // S, r.height // S
     small = small_bg.subsurface((x0, y0, w, h)).copy()
     cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
@@ -224,6 +284,50 @@ def _glow_frames(bg, rect, strength):
             f.set_at((x, y), (min(255, int(c[0] + (255 - c[0]) * aa)), min(255, int(c[1] + (248 - c[1]) * aa)),
                               min(255, int(c[2] + (220 - c[2]) * aa * 0.9))))
         frames.append(pygame.transform.scale(f, r.size))
+    return r, frames
+
+
+def _fountain_fall(bg, rect):
+    """Move soft blue highlights down the painted jet without moving its silhouette."""
+    from math import cos, tau
+
+    r = _region(bg, rect)
+    base = pygame.transform.scale(bg.subsurface(r), (r.w // S, r.h // S)).convert()
+    water = {(0, 192, 248), (0, 96, 248), (192, 240, 248)}
+    left, top = r.x // S, r.y // S
+    w, h = base.get_size()
+    spots = {}
+    # x at the source and at the landing, start/end y, phase offset, strength.
+    for x0, x1, y0, y1, offset, strength in (
+        (109, 102, 84, 109, 0, 44), (112, 108, 86, 112, 4, 38),
+        (115, 116, 86, 112, 7, 42), (119, 122, 85, 110, 2, 38),
+    ):
+        for y in range(y0, y1 + 1):
+            t = (y - y0) / (y1 - y0)
+            x = round(x0 + (x1 - x0) * t)
+            # Fade the strands into the source and splash instead of popping on/off.
+            taper = min(1.0, (y - y0 + 1) / 4, (y1 - y + 1) / 5)
+            for dx, gain in ((0, 1.0), (1, 0.44)):
+                px, py = x + dx - left, y - top
+                if 0 <= px < w and 0 <= py < h:
+                    c = tuple(base.get_at((px, py)))[:3]
+                    if c in water:
+                        spots[px, py] = (c, offset, strength * gain * taper)
+    frames = []
+    period = 12
+    for phase in range(period):
+        frame = base.copy()
+        for (x, y), (c, offset, gain) in spots.items():
+            # Subtracting phase makes each crest move to a larger y every frame.
+            crest = (1.0 + cos(tau * (y - phase + offset) / period)) * 0.5
+            tint = round(gain * crest * crest)
+            if c[0] == 192:
+                shade = (192 - tint // 2, 240 - tint // 5, 248)
+            else:
+                shade = (tint, c[1] + tint // 2, 248)
+            if tint:
+                frame.set_at((x, y), shade)
+        frames.append(pygame.transform.scale(frame, r.size))
     return r, frames
 
 
@@ -250,7 +354,9 @@ def _build(bg, effects):
     parts = []        # (rect on the map, [frames], ticks per frame)
     for e in effects:
         kind = e[0]
-        if kind == "wave":
+        if kind == "neo_sea":
+            parts.extend(_neo_sea_parts(bg))
+        elif kind == "wave":
             cols = set(tuple(c) for c in e[1])
             r = _region(bg, e[2])
             T = 16 * S
@@ -301,6 +407,9 @@ def _build(bg, effects):
         elif kind == "glow":
             got = _glow_frames(bg, e[1], e[3] if len(e) > 3 else 70)
             parts.append((got[0], got[1], e[2], 0))
+        elif kind == "fountain_fall":
+            r, frames = _fountain_fall(bg, e[1])
+            parts.append((r, frames, e[2], 0))
         elif kind == "twinkle":
             got = _twinkle_frames(bg, e[1], e[2])
             if got:

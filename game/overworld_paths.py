@@ -55,8 +55,8 @@ ROADS = {
         "Imakooky":        {"up": "GhostClub", "left": "GullPier", "right": "OldTemple"},
         "FFBase":          {"up": "LakesideHall", "left": "DarkClub", "down": "DarkClub"},
         "GullPier":        {"up": "MetalClub", "right": "Imakooky"},
-        "OldTemple":       {"up": "GroundClub", "left": "Imakooky"},
-        "DarkClub":        {"up": "FFBase", "right": "FFBase"},
+        "OldTemple":       {"up": "GroundClub", "left": "Imakooky", "right": "DarkClub"},
+        "DarkClub":        {"up": "FFBase", "right": "FFBase", "left": "OldTemple"},
     }),
 }
 
@@ -75,9 +75,14 @@ class Graph:
         walls = {(x // 64, y // 64) for r in m.obstacles
                  for x in range(r.x, r.right, 64) for y in range(r.y, r.bottom, 64)}
         self.places = {}            # name -> cell
+        self.auto_doors = {}
         for t in m.step_triggers:
-            r = t().rect
-            self.places[_name(t)] = (r.x // 64, r.y // 64)
+            door = t()
+            r = door.rect
+            cell = (r.x // 64, r.y // 64)
+            self.places[_name(t)] = cell
+            if getattr(door, "enter_on_road_arrival", False):
+                self.auto_doors[cell] = t
         self.at = {c: n for n, c in self.places.items()}
         self.roads = {}                 # (place, direction) -> (other, [cells after the start])
         routes = {}
@@ -132,6 +137,18 @@ def _cell(pc):
     return (round(pc.rect.x / 64), round(pc.rect.y / 64))
 
 
+def draw_player(surface, ox, oy, inner_context):
+    pc = inner_context.player_character
+    room = inner_context.map_holder.current_map
+    for (x, y), (dx, dy) in getattr(room, "road_draw_offsets", {}).items():
+        # Ease the visual shift over the last tile, and reverse it on departure.
+        distance = abs(pc.rect.x - x * 64) + abs(pc.rect.y - y * 64)
+        if distance < 64:
+            ox += round(dx * (64 - distance) / 64)
+            oy += round(dy * (64 - distance) / 64)
+    pc.draw(surface, ox, oy, inner_context)
+
+
 def _command(pc, direction):
     pc.up_command = direction == "up"
     pc.down_command = direction == "down"
@@ -161,7 +178,14 @@ def update(inner_context, keys):
         pc.move_character(True)
         return
     inner_context.road = None
-    pc.move = 4
+    pc.move = characters.WALK_SPEED
+    # An exhausted road means the player just walked onto the tile. Standing
+    # here after leaving the room or loading a save must not reopen the door.
+    door = g.auto_doors.get(here) if road == [] else None
+    if door:
+        _command(pc, None)
+        door().interact_self(inner_context)
+        return
     if here not in g.at:
         # off the roads (an old save, a cutscene): back to the nearest place
         cell = min(g.places.values(), key=lambda c: (c[0] - here[0]) ** 2 + (c[1] - here[1]) ** 2)

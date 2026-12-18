@@ -47,13 +47,18 @@ def gen_word():
             return word
 
 
-def reload_map(inner_context,replacement_map):
+def reload_map(inner_context,replacement_map, *, transition=True):
     import audio
-    leaving = type(inner_context.map_holder.current_map).__name__
-    if not (replacement_map.__name__.startswith("Cutscene") or leaving.startswith("Cutscene")):
-        audio.sfx("door")       # no door sound when a cutscene cuts in or out of its scene (user, 2026-12-16)
+    import display
     import room_fade
-    room_fade.start(inner_context.screen)      # a short fade instead of a hard cut
+    leaving = type(inner_context.map_holder.current_map).__name__
+    cinematic = replacement_map.__name__.startswith("Cutscene") or leaving.startswith("Cutscene")
+    if not cinematic:
+        audio.sfx("door")       # no door sound when entering or leaving a cutscene map
+    if transition and not cinematic:
+        room_fade.start(inner_context.screen, display.wide_frame())
+    else:
+        room_fade.reset()
     inner_context.map_holder.__init__(replacement_map)
     if inner_context.player_data.currently_greyscale:
         inner_context.map_holder.current_map.bg_image.blit(inner_context.perceptual_greyscale(inner_context.map_holder.current_map.bg_image),(0,0))

@@ -66,7 +66,6 @@ QUIET_LOG = {"log.bench", "log.energy", "log.evolve", "log.drew", "log.drewCard"
              "log.mulligan", "log.mulliganDraw", "log.win", "log.ko", "log.promote", "log.retreat", "log.damage"}
 CALLOUT_SECS = 1.5
 DRAW_SECS = 0.75      # a drawn card's flight from the deck to the hand
-DRAW_GAP = 0.55       # between two drawn cards
 ENERGY_SECS = 1.3     # attaching an Energy (user, 2026-12-16: it was too quick to see)
 INTRO_MS = 2100            # the VS screen when a duel starts
 OUTRO_MS = 520            # the fade out when it ends
@@ -261,7 +260,8 @@ class Context:
         self.intro = None
         self.outro = None
         self.arriving = {}       # hand cards still flying in from the deck: hidden in the hand until they land
-        self.seen_piles = None
+        self.next_draw_at = 0
+        self.draw_sfx = []
         self.boosts = []
         self.result_t0 = 0
 
@@ -310,6 +310,7 @@ class Context:
             "on_trainer": self.on_trainer, "on_ko": self.on_ko, "on_prize": self.on_prize, "on_evolve": self.on_evolve,
             "on_attach": self.on_attach, "on_bench": self.on_bench, "on_turn": self.on_turn, "on_mulligan": self.on_mulligan,
             "on_game_over": self.on_game_over, "on_retreat": self.on_retreat,
+            "on_draw": self.on_draw,
         }
         self.game = Game([player_deck, opponent_deck], [HumanController(self), ai], hooks)
         # 6 Prize cards only against the big duellists (club leaders, Neo leaders, Grand Masters, Malinda...);
@@ -387,10 +388,10 @@ class Context:
 
     # ------------------------------------------------------------ engine hooks
     def on_log(self, key, params, kind, pl):
-        snd = {"log.drewCard": "draw", "log.drew": "draw", "log.status": "status", "log.heal": "heal",
+        snd = {"log.status": "status", "log.heal": "heal",
                "log.cured": "heal"}.get(key)
         if snd and SPEED > 0:
-            audio.sfx(snd, 0.6 if key == "log.drew" else 1.0)
+            audio.sfx(snd)
         s = T.t(key, params)
         if not s or key.startswith("rule."):
             return
@@ -401,40 +402,29 @@ class Context:
         if key not in QUIET_LOG and SPEED > 0:
             self.callouts.append({"text": T.clean(s), "t0": None})
 
-    def draw_card_anim(self, side, card, delay=0):
-        """A card leaves the top of the deck, turns over on the way (yours) and lands in the hand."""
-        deck = B.pile_rects(YOU_PILES if side == 0 else OPP_PILES)[0]
-        self.anim("fly", DRAW_SECS, card=card if side == 0 else None, flip=side == 0, start=B.P(*deck.center),
-                  end=DA.HAND[side], size=(66, 92) if side == 0 else (28, 40), lift=70, land=side == 0)
-        if delay and self.anims:
-            self.anims[-1]["t0"] += delay
-        if side == 0 and card is not None:
-            self.arriving[id(card)] = pygame.time.get_ticks() + delay + int(DRAW_SECS * 1000 * SPEED)
-        # each card its own draw sound, as it leaves the deck
-        self.draw_sfx = [t for t in getattr(self, "draw_sfx", []) if t > pygame.time.get_ticks() - 2000]
-        self.draw_sfx.append(pygame.time.get_ticks() + delay)
-
-    def watch_draws(self):
-        """Every card that goes from a deck to a hand (the turn's draw, Bill, Professor Oak...) flies there,
-        one after another (user, 2026-12-16)."""
-        g = self.game
-        if g is None or SPEED <= 0:
+    def on_draw(self, p, cards):
+        """Queue each actual deck draw, even when an effect also spends or resets the hand."""
+        if SPEED <= 0 or self.game.phase == "setup":
             return
-        seen = getattr(self, "seen_piles", None)
-        now_piles = [(len(p.deck), len(p.hand)) for p in g.players]
-        if seen is not None:
-            for side, ((d0, h0), (d1, h1)) in enumerate(zip(seen, now_piles)):
-                n = min(d0 - d1, h1 - h0)
-                if 0 < n <= 10:
-                    new = g.players[side].hand[-n:]
-                    # one at a time: the next card leaves the deck as the one before lands (user, 2026-12-16)
-                    gap = int(DRAW_GAP * 1000 * SPEED)
-                    for j, c in enumerate(new):
-                        self.draw_card_anim(side, c, delay=j * gap)
-        self.seen_piles = now_piles
+        side = p.idx
+        deck = B.pile_rects(YOU_PILES if side == 0 else OPP_PILES)[0]
         now = pygame.time.get_ticks()
-        due = [t for t in getattr(self, "draw_sfx", []) if t <= now]
-        if due:
+        duration = max(1, math.ceil(DRAW_SECS * 1000 * SPEED))
+        start = max(now, self.next_draw_at)
+        for c in cards:
+            self.anim("fly", DRAW_SECS, card=c if side == 0 else None, flip=side == 0,
+                      start=B.P(*deck.center), end=DA.HAND[side],
+                      size=(66, 92) if side == 0 else (28, 40), lift=70, land=side == 0)
+            self.anims[-1]["t0"] = start
+            if side == 0:
+                self.arriving[id(c)] = start + duration
+            self.draw_sfx.append(start)
+            start += duration
+        self.next_draw_at = start
+
+    def play_draw_sounds(self):
+        now = pygame.time.get_ticks()
+        if self.draw_sfx and self.draw_sfx[0] <= now:
             audio.sfx("draw")
             self.draw_sfx = [t for t in self.draw_sfx if t > now]
 
@@ -854,6 +844,7 @@ class Context:
 
     # ------------------------------------------------------------ touch: drag a card from the hand
     DRAG_START = 14         # screen pixels before a press on a card becomes a drag
+    HAND_HOLD_MS = 450      # a stationary press previews the card without playing it
 
     def can_drag(self):
         return (self.mode == "turn" and not self.stack and not self.notice and not self.coin
@@ -861,7 +852,7 @@ class Context:
 
     def drag_events(self, event_list):
         """A finger (or the mouse) can pick up a card in the hand and drop it on a Pokemon or on the
-        Bench to play it. A press that does not move is still a tap. Returns the events left over."""
+        Bench to play it. A short tap plays it; a stationary hold opens its card info."""
         drag = getattr(self, "drag", None)
         if not self.can_drag():
             self.drag = None
@@ -880,7 +871,8 @@ class Context:
                         hit = i
                         break
                 if hit is not None:
-                    drag = self.drag = {"i": hit, "card": me.hand[hit], "start": e.pos, "pos": e.pos, "moved": False}
+                    drag = self.drag = {"i": hit, "card": me.hand[hit], "start": e.pos, "pos": e.pos,
+                                        "moved": False, "t0": pygame.time.get_ticks()}
                     self.cursor = ("hand", hit)
                     continue
             elif e.type == pygame.MOUSEMOTION and drag is not None:
@@ -890,13 +882,28 @@ class Context:
                 continue
             elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and drag is not None:
                 self.drag = None
+                card = drag["card"]
+                hand = self.game.players[0].hand
+                if not any(c is card for c in hand):
+                    drag = None
+                    continue
                 if drag["moved"]:
-                    self.drop(drag["card"], e.pos)
+                    self.drop(card, e.pos)
+                elif pygame.time.get_ticks() - drag["t0"] >= self.HAND_HOLD_MS:
+                    self.view_hand_card(card)
+                    return []
                 else:
-                    self.use_target(("hand", drag["i"]))
+                    i = next(i for i, c in enumerate(hand) if c is card)
+                    self.use_target(("hand", i))
+                if not self.can_drag():
+                    return []
                 drag = None
                 continue
             out.append(e)
+        if drag and not drag["moved"] and pygame.time.get_ticks() - drag["t0"] >= self.HAND_HOLD_MS:
+            self.drag = None                 # releasing now cannot play the previewed card
+            self.view_hand_card(drag["card"])
+            return []
         return out
 
     def drop_targets(self, card):
@@ -1263,11 +1270,15 @@ class Context:
             if any(plays(a, c) for a in acts):
                 audio.sfx("select")
                 self.play_card(c)
+            elif c.kind == "energy" and me.flags.energy:
+                # Reject the extra attachment without opening the card-preview renderer.
+                audio.sfx("error")
+                message = self.why_not(c).strip().strip("()")
+                if not any(box["text"] == message for box in self.callouts):
+                    self.callouts.append({"text": message, "t0": None})
             else:
                 audio.sfx("error")
-                cards = [(h, None, ("" if any(plays(a, h) for a in acts) else self.why_not(h))
-                          + card_help(h), self.hand_rect(i, len(me.hand))) for i, h in enumerate(me.hand)]
-                self.view_card(card=c, cards=cards)
+                self.view_hand_card(c)
         elif kind == "mon":
             m = self.find_mon(key[1])
             if m is not None:
@@ -1288,6 +1299,15 @@ class Context:
             ents = [U.Entry(T.label(x.label), x, card=g.stadium.card, help=card_help(g.stadium.card)) for x in sa]
             ents.append(U.Entry("Check card", ("card", g.stadium.card), card=g.stadium.card, help=card_help(g.stadium.card)))
             self.push("monact", U.ListMenu(ents, T.clean("Stadium: " + g.stadium.card.name)))
+
+    def view_hand_card(self, card):
+        hand = self.game.players[0].hand
+        if not any(c is card for c in hand):
+            return
+        acts = self.req.get("actions", [])
+        cards = [(c, None, ("" if any(plays(a, c) for a in acts) else self.why_not(c))
+                  + card_help(c), self.hand_rect(i, len(hand))) for i, c in enumerate(hand)]
+        self.view_card(card=card, cards=cards)
 
     def board_cards(self):
         """Every face-up card on the board, in reading order: [(card, mon, help, board rect)]."""
@@ -1460,7 +1480,7 @@ class Context:
 
     def draw_board(self):
         g = self.game
-        self.watch_draws()
+        self.play_draw_sounds()
         s = self.screen
         me, op = g.players
         rects = {}
