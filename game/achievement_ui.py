@@ -88,9 +88,10 @@ ICONS = {
     'jester': ('..kk.kk.', '.krkckck', 'krrrccck', '.kwwwwk.', '.kwkkwk.', '.kwwwwk.', '..kkkk..'),
     'pink': ('..kkkk..', '.krrrrk.', 'krrwrrrk', 'kwkkkkwk', 'krrrrrrk', '.krrrrk.', '..kkkk..'),
     'ultimate': ('...kk...', '..kyyk..', 'kkkyykkk', 'kyywwyyk', '.kywwyk.', '..kyyk..', '..k..k..'),
+    'completionist': ('kyyyyyyk', 'kykyykyk', '.kkyykk.', '..kyyk..', '...yk...', '..kyyk..', '.kkkkkk.'),
     'queen': ('k.k..k.k', 'kckkckck', 'kccrycck', '.kccck..', '..kwwk..', '..kcck..', '.kkkkkk.'),
 }
-SPECIAL_ICONS = {21: 'prized', 22: 'box', 27: 'temple', 29: 'oasis', 42: 'gobi', 43: 'jumbo', 44: 'fish', 45: 'mirror', 46: 'heart', 48: 'crown', 89: 'queen', 90: 'jester', 99: 'pink', 100: 'ultimate', 101: 'heart'}
+SPECIAL_ICONS = {21: 'prized', 22: 'box', 27: 'temple', 29: 'oasis', 42: 'gobi', 43: 'jumbo', 44: 'fish', 45: 'mirror', 46: 'heart', 48: 'crown', 89: 'queen', 90: 'jester', 99: 'pink', 100: 'ultimate', 101: 'heart', 102: 'completionist'}
 BADGES={"COMMON":(136,151,184),"UNCOMMON":(82,171,101),"RARE":(66,122,213),
         "EPIC":(143,103,183),"LEGENDARY":(215,149,42),"MYTHICAL":(200,60,85)}
 PALE=(255,237,182)
@@ -270,6 +271,8 @@ class Ledger:
                 arrow(s,8,y+8,True,P.GOLD_L)
             badge(s,15,y+1,self.art(a,hide),active)
             prog=A.run(self.pd)["progress"].get(key)
+            if key == str(A.COMPLETIONIST) and not done:
+                prog = (sum(have == total for have, total in A.completionist_progress()), 3)
             state="Done" if done else "Secret" if hide else (
                 f"{prog[0]}/{prog[1]}" if prog and prog[1]>1 else "Locked")
             state_c=P.GOLD_L if active else DONE if done else P.GREY_D if hide else P.NAVY
@@ -290,6 +293,8 @@ class Ledger:
             requirement=a["requirement"].replace("Pokémon","Pokemon")
             lines=P.wrap(requirement,w-35)
             prog=A.run(self.pd)["progress"].get(key)
+            if key == str(A.COMPLETIONIST) and not done:
+                prog = (sum(have == total for have, total in A.completionist_progress()), 3)
             visible=lines[:3]
             if len(lines)>3:
                 visible[-1]=P.fit(visible[-1]+"...",w-35)

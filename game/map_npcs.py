@@ -491,7 +491,12 @@ class JayIshiharaGuest(ClubDuellist):
         if not flags.get(self.greeted_flag):
             say("Hey! I'm Jay. I made this game.")
             say("That world you're living in? Yeah, I built that too.", self.smile)
-            say("Come back with four medals. I've got a pretty cool card for you.")
+            if left_island and not (flags.get(self.four_flag) or flags.get(self.eight_flag)):
+                say("Two exclusive cards and a shiny trophy.", self.smile)
+                say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt)
+                say("Guess someone isn't getting that trophy", self.tongue)
+            else:
+                say("Come back with four medals. I've got a pretty cool card for you.")
             g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
         elif medals >= 4 and not flags.get(self.four_flag):
             say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile)
@@ -832,8 +837,8 @@ Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
 # Ishihara's house (the owner is away; Tammy looks after his card library)
 Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3")
 Kit = club_duellist("Kit", 12, None, (8, 10), "left", [
-    "Shh! I'm reading. ...It's a book about Bug Pokemon. They're the best, you know.",
-    "Caterpie today, Butterfree tomorrow! Wanna duel? Just keep it quiet."],
+    "I asked Jay for a duel. He said, 'Nah, I'd win.' Then he turned the music back up.",
+    "Anyway, my Bug Pokemon are up for a duel. Wanna play? Just keep it quiet."],
     won="Aww... my bugs need to grow up a little more.",
     lost="See? Bugs are the best! Told you!", sheet="GB3")
 

@@ -806,5 +806,13 @@
     "category": "Collection",
     "secret": false,
     "requirement": "Get both gift cards from Jay at Ishihara's house. Claim the second with eight medals before flying to Neo Continent."
+  },
+  {
+    "id": 102,
+    "name": "Completionist",
+    "rarity": "ULTIMATE",
+    "category": "Deck & Difficulty",
+    "secret": false,
+    "requirement": "Beat all duelists. Collect all cards. Earn all other trophies."
   }
 ]

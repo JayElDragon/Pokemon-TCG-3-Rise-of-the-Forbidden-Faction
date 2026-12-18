@@ -87,6 +87,7 @@ def librarian(npc, ic):
         pd.event_flags["met_tamsin"] = True
         say("Oh! A visitor. Welcome to Ishihara's house. He's travelling abroad, collecting cards, "
             "so I look after his library while he's gone.")
+        say("That's Jay over there. He said he'd stay for one song. That was three days ago.")
         say("He asked me to help young duellists. Bring me a new club medal and I'll give you "
             "a booster from his spares for each one.")
     if n > given:

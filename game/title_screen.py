@@ -197,6 +197,19 @@ class Context:
         m = difficulty.marks()
         self.star = m.get("veryhard")                 # finished on Very Hard (or harder): a gold star by the logo
         self.kooky = imakooky_credit() if m.get("imakooky") else None   # finished on Imakooky?: he takes over
+        self.kooky_badge = None
+        if self.kooky is not None:
+            face = imakooky_face()
+            self.kooky_badge = pygame.Surface((face.get_width() + 2, face.get_height() + 2), pygame.SRCALPHA)
+            outline = pygame.mask.from_surface(face).to_surface(setcolor=(248, 230, 255, 255), unsetcolor=(0, 0, 0, 0))
+            for x, y in ((0, 1), (1, 0), (2, 1), (1, 2)):
+                self.kooky_badge.blit(outline, (x, y))
+            self.kooky_badge.blit(face, (1, 1))
+        import achievements
+        self.completionist_badge = None
+        if achievements.completionist_title_mark():
+            from pause_art import trophy_icon
+            self.completionist_badge = trophy_icon()
         self.border = _load("bg_border")             # fills the sides on wide or tall screens
         self.border_on = False
         self.energy = {d: [_load("energy_%s_%d" % (t, d)) for t in TYPES] for d in (16, 14, 12)}
@@ -345,6 +358,10 @@ class Context:
                 self.wide_veils[key] = _dither_veil(level, width)
             c.blit(self.wide_veils[key], (0, 0))
         c.blit(self.canvas, ((width - W) // 2, 0))
+        self.draw_corner_marks(c, t)
+        if level and t >= T_FAN:
+            corner = pygame.Rect(width - 24, 0, 24, 54)
+            c.blit(self.wide_veils[(width, level)], corner.topleft, corner)
         pygame.transform.scale(c, self.wide.get_size(), self.wide)
         self.wide_stamp = (width, stamp)
         return self.wide
@@ -439,18 +456,8 @@ class Context:
                 img.blit(veil, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
                 c.blit(img, ((W - img.get_width()) // 2, FAN_Y))
 
-        if self.star and t >= T_FAN:                  # the Very Hard star, top right, twinkling now and then
-            sx, sy = 148, 4
-            pygame.draw.polygon(c, (24, 24, 40), [(sx, sy - 1), (sx + 3, sy + 4), (sx + 9, sy + 4), (sx + 4, sy + 8),
-                                                  (sx + 6, sy + 14), (sx, sy + 10), (sx - 6, sy + 14), (sx - 4, sy + 8),
-                                                  (sx - 9, sy + 4), (sx - 3, sy + 4)])
-            pygame.draw.polygon(c, (248, 200, 48), [(sx, sy + 1), (sx + 2, sy + 5), (sx + 7, sy + 5), (sx + 3, sy + 8),
-                                                    (sx + 5, sy + 12), (sx, sy + 9), (sx - 5, sy + 12), (sx - 3, sy + 8),
-                                                    (sx - 7, sy + 5), (sx - 2, sy + 5)])
-            pygame.draw.rect(c, (255, 248, 200), (sx - 1, sy + 4, 2, 2))
-            f = int(t * 8) % 24
-            if f < 3:
-                c.blit(self.spark["gold"][f], (sx + 2, sy - 4))
+        if self.frame_width == W:
+            self.draw_corner_marks(c, t)
 
         if t >= T_READY:
             idle = t - T_READY
@@ -463,6 +470,27 @@ class Context:
             k = (time.time() - self.leaving - 0.35) / 0.45
             if k > 0:
                 c.blit(self.veils[min(16, int(k * 16) + 1)], (0, 0))
+
+    def draw_corner_marks(self, c, t):
+        """Measure from the active title canvas edge, rather than from the logo."""
+        anchor = c.get_width() - 13
+        if self.star and t >= T_FAN:                  # the Very Hard star, top right, twinkling now and then
+            sx, sy = anchor, 7
+            pygame.draw.polygon(c, (24, 24, 40), [(sx, sy - 1), (sx + 3, sy + 4), (sx + 9, sy + 4), (sx + 4, sy + 8),
+                                                  (sx + 6, sy + 14), (sx, sy + 10), (sx - 6, sy + 14), (sx - 4, sy + 8),
+                                                  (sx - 9, sy + 4), (sx - 3, sy + 4)])
+            pygame.draw.polygon(c, (248, 200, 48), [(sx, sy + 1), (sx + 2, sy + 5), (sx + 7, sy + 5), (sx + 3, sy + 8),
+                                                    (sx + 5, sy + 12), (sx, sy + 9), (sx - 5, sy + 12), (sx - 3, sy + 8),
+                                                    (sx - 7, sy + 5), (sx - 2, sy + 5)])
+            pygame.draw.rect(c, (255, 248, 200), (sx - 1, sy + 4, 2, 2))
+            f = int(t * 8) % 24
+            if f < 3:
+                c.blit(self.spark["gold"][f], (sx + 2, sy - 4))
+        if self.kooky_badge is not None and t >= T_FAN:
+            c.blit(self.kooky_badge, (anchor - self.kooky_badge.get_width() // 2, 23))
+
+        if self.completionist_badge is not None and t >= T_FAN:
+            c.blit(self.completionist_badge, (anchor - self.completionist_badge.get_width() // 2, 41))
 
     def idle_glints(self, idle):
         """Small and rare, on a fixed schedule so the loop never jumps: a glint over the

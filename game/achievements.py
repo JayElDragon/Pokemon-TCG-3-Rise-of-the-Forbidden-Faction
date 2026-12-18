@@ -19,6 +19,7 @@ UNAVAILABLE = {}  # reserved for goals whose gameplay is not yet present
 DIFFICULTIES = ("easy", "normal", "hard", "veryhard", "imakooky")
 NEO_SETS = ("neo1", "neo2", "neo3", "neo4")
 TROPHY_FILE = ".pokemon_tcg_gb3_achievements.json"
+COMPLETIONIST = 102
 STATE = None
 PATH = None
 PENDING = []
@@ -77,6 +78,70 @@ def count():
     return sum(str(n) in earned() for n in CATALOG)
 
 
+@lru_cache(maxsize=1)
+def completionist_requirements():
+    import tcg_decks as D
+    # Malinda is one duelist with several different decks.
+    duelists = {name for name in D.NPC_DECKS if not name.startswith("Malinda (")}
+    duelists.update(("Rolando", "Reflection", "Mason"))
+    return frozenset(duelists), frozenset(CARDS), frozenset(
+        str(n) for n in CATALOG if n != COMPLETIONIST and n not in UNAVAILABLE)
+
+
+def remember_completionist(wins, pool, flags):
+    """Archive actual victories and card printings at the profile level."""
+    global DIRTY
+    duelists, cards, _ = completionist_requirements()
+    found = {name for name, count in wins.items() if count > 0}
+    if flags.get("ff_mirror"):
+        found.add("Reflection")
+    if flags.get("m_beaten"):
+        found.add("Mason")
+    if flags.get("malinda_beaten") or flags.get("malinda_rematch"):
+        found.add("Malinda")
+    seen = profile().setdefault("completionist", {})
+    for key, values in (("duelists", found & duelists),
+                        ("cards", {cid for cid, copies in pool.items() if copies > 0 and cid in cards})):
+        old = set(seen.get(key, ()))
+        if values - old:
+            seen[key] = sorted(old | values)
+            DIRTY = True
+
+
+def completionist_progress():
+    duelists, cards, trophies = completionist_requirements()
+    seen = profile().get("completionist", {})
+    progress = (len(duelists.intersection(seen.get("duelists", ()))),
+                len(cards.intersection(seen.get("cards", ()))),
+                len(trophies.intersection(earned())))
+    return tuple(zip(progress, (len(duelists), len(cards), len(trophies))))
+
+
+def check_completionist(notify=True):
+    if str(COMPLETIONIST) not in earned():
+        earn(COMPLETIONIST, notify)
+
+
+def completionist_title_mark():
+    """Pick up prior save slots on the first visit to the title, without loading a campaign."""
+    global DIRTY
+    data = profile()
+    if not data.get("completionist_backfilled"):
+        import player
+        for i in range(player.SLOTS):
+            try:
+                save = json.loads(player.read_save(i) or "{}")
+            except (OSError, ValueError, TypeError):
+                continue
+            if isinstance(save, dict):
+                remember_completionist(save.get("beaten") or {}, save.get("pool") or {}, save.get("flags") or {})
+        data["completionist_backfilled"] = True
+        DIRTY = True
+    check_completionist(notify=False)
+    flush()
+    return str(COMPLETIONIST) in earned()
+
+
 def clear_notifications():
     global ACTIVE
     ACTIVE = None
@@ -87,14 +152,20 @@ def earn(n, notify=True):
     global DIRTY
     if n not in CATALOG or n in UNAVAILABLE or str(n) in earned():
         return False
+    if n == COMPLETIONIST and any(have < total for have, total in completionist_progress()):
+        return False
     earned()[str(n)] = int(time.time())
     DIRTY = True
     if notify:
         import options
         if options.trophy_alerts_enabled():
             PENDING.append(n)
-    if n != 100 and all(str(i) in earned() for i in range(1, 100)):
+    if n not in (100, COMPLETIONIST) and all(str(i) in earned() for i in range(1, 100)):
         earn(100, notify)
+    if n != COMPLETIONIST and str(COMPLETIONIST) not in earned():
+        _, _, trophies = completionist_requirements()
+        if trophies <= earned().keys():
+            check_completionist(notify)
     return True
 
 
@@ -331,11 +402,14 @@ def sync(pd, notify=True):
     if pd is None:
         return
     from tcg.cards import JAY_GIFTS
+    if str(COMPLETIONIST) not in earned():
+        remember_completionist(pd.beaten, pd.card_pool, pd.event_flags)
     check_story(pd,notify)
     collection(pd,notify)
     set_progress(pd, 101, sum(bool(pd.event_flags.get(flag)) for flag in JAY_GIFTS.values()),
                  len(JAY_GIFTS), notify)
     charity_progress(pd, notify=notify)
+    check_completionist(notify)
     flush()
 
 
