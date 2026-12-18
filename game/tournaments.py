@@ -277,5 +277,8 @@ def dome_herald(npc, ic):
             steps += dome_midpoint.malinda_steps(g2, ic)
         g2.insert(steps)
 
-    g.steps.append(("choice", "Begin the Grand Masters challenge?", [("Begin!", True), ("Not yet", False)], answer))
+    if champ:
+        g.steps.append(("choice", "Begin the Grand Masters challenge?", [("Begin!", True), ("Not yet", False)], answer))
+    else:
+        g.steps.append(("call", lambda gt: answer(gt, True)))
     g.start(npc)

@@ -292,7 +292,8 @@ class Context:
         club = tcg_decks.CLUB_OF.get(self.opp_name)
         self.opp_title = club.upper() if club else d.get("title", "")
         self.prize_lines = list(d.get("prize_lines") or [])
-        self.talker = None if self.prize_lines else duel_talk.who(d.get("opponent_name"))
+        self.talker = (None if self.prize_lines else
+                       d.get("speech_profile") or duel_talk.who(d.get("opponent_name")))
         self.said = set()       # each moment once per duel (lost_mon/took_mon up to twice)
         self.speech = None
         self.prizes_taken = 0
@@ -568,13 +569,13 @@ class Context:
         await self.talk("lost_mon" if p.idx == 1 else "took_mon")
 
     async def talk(self, moment):
-        """A leader, Grand Master or Malinda says something (a speech bubble by their name plate)."""
+        """An important opponent says something (a speech bubble by their name plate)."""
         if not self.talker or SPEED <= 0:
             return
         n = sum(1 for k in self.said if k[0] == moment)
         if n >= (2 if moment in ("lost_mon", "took_mon") else 1):
             return
-        text = duel_talk.line(self.talker, moment)
+        text = duel_talk.line(self.talker, moment, occurrence=n)
         if not text:
             return
         self.said.add((moment, n))
@@ -583,27 +584,45 @@ class Context:
         await asyncio.sleep(max(1.6, 0.045 * len(text) + 1.0))
         self.speech = None
 
+    def speech_panel(self, text):
+        """A crisp, portrait-led dialogue box, composed once per spoken line."""
+        import ui
+        name = ui.render_dialogue_line(T.clean(self.opp_name), ui.white)
+        face = B.native_portrait(self.portrait)
+        pad, portrait_size, gap = 12, 96, 14
+        tx = pad + (portrait_size + gap if face is not None else 0)
+        max_w = self.mid.get_width() - 32
+        lines = U.wrap(text, ui.font, min(450, max_w - tx - pad))
+        ink = [ui.render_dialogue_line(t) for t in lines]
+        line_h = ui.font_height
+        header_h = ui.font.get_height()
+        ty = pad + header_h + 4
+        body_h = line_h * max(len(ink) - 1, 0) + ui.font.get_height()
+        w = max(312, tx + max(name.get_width() + 16, *(t.get_width() for t in ink)) + pad)
+        h = max(portrait_size + 2 * pad if face is not None else 0, ty + body_h + pad)
+        w, h = (w + 1) & ~1, (h + 1) & ~1
+        surf = pygame.Surface((w + 6, h + 6), pygame.SRCALPHA)
+        pygame.draw.rect(surf, (12, 18, 44, 176), (6, 6, w, h))
+        B.game_box(surf, (0, 0, w // 2, h // 2))
+        pygame.draw.rect(surf, (30, 30, 225), (tx, pad, w - tx - pad, header_h))
+        surf.blit(name, (tx + 8, pad))
+        if face is not None:
+            fy = (h - portrait_size) // 2
+            pygame.draw.rect(surf, (29, 46, 106), (pad - 2, fy - 2, portrait_size + 4, portrait_size + 4))
+            surf.blit(pygame.transform.scale(face, (portrait_size, portrait_size)), (pad, fy))
+        for i, line in enumerate(ink):
+            surf.blit(line, (tx, ty + i * line_h))
+        return surf
+
     def draw_speech(self, now):
-        s = self.mid
         sp = self.speech
-        dt = now - sp["t0"]
-        pop = DZ.ease_back(min(1.0, dt / 220.0))
-        lines = U.wrap(sp["text"], U.F24, 400)[:3]
-        w = max(U.F24.size(x)[0] for x in lines) + 36
-        h = 22 + 28 * len(lines)
-        r = pygame.Rect(196, 18, w, h)
-        surf = pygame.Surface((w + 20, h + 20), pygame.SRCALPHA)
-        rr = pygame.Rect(16, 0, w, h)
-        pygame.draw.rect(surf, (8, 16, 32), rr.inflate(6, 6), border_radius=14)
-        pygame.draw.rect(surf, (248, 248, 240), rr, border_radius=12)
-        pygame.draw.polygon(surf, (8, 16, 32), [(0, 20), (19, 10), (19, 34)])
-        pygame.draw.polygon(surf, (248, 248, 240), [(5, 21), (19, 14), (19, 30)])
-        for i, line in enumerate(lines):
-            shown = line
-            U.text(surf, shown, (rr.x + 18, rr.y + 11 + i * 28), U.F24, (20, 20, 50))
-        if pop < 1:
-            surf = pygame.transform.smoothscale(surf, (max(1, int(surf.get_width() * pop)), max(1, int(surf.get_height() * pop))))
-        s.blit(surf, (r.x - 16, r.y))
+        panel = sp.get("panel")
+        if panel is None:
+            panel = sp["panel"] = self.speech_panel(sp["text"])
+        # Translate instead of scaling: the text and portrait stay pixel-sharp.
+        progress = min(1.0, max(0.0, (now - sp["t0"]) / 160.0))
+        dy = int(10 * (1.0 - progress) ** 2)
+        self.mid.blit(panel, ((self.mid.get_width() - panel.get_width()) // 2, 10 - dy))
 
     async def on_prize(self, p, card):
         audio.sfx("prize")
@@ -670,15 +689,15 @@ class Context:
 
     async def on_turn(self, p):
         g = self.game
+        await self.flush_callouts()     # finish any previous effect before speech or the next turn banner
         if self.talker and g:
             me, op = g.players
-            if "start" not in {k[0] for k in self.said}:
+            if ("start", 0) not in self.said:
                 await self.talk("start")
-            elif len(op.prizes) == 1:
+            elif len(op.prizes) == 1 and ("near_win", 0) not in self.said:
                 await self.talk("near_win")
-            elif len(me.prizes) == 1:
+            elif len(me.prizes) == 1 and ("near_loss", 0) not in self.said:
                 await self.talk("near_loss")
-        await self.flush_callouts()     # the last effect's box first: the banner sat on top of it (user, 2026-12-17)
         audio.sfx("turn" if p.idx == 0 else "opp_turn")
         await self.show_banner("Your turn!" if p.idx == 0 else "%s's turn" % self.opp_name, 0.8)
 

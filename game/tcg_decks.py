@@ -439,14 +439,14 @@ FF_BASE = {
     "Malinda": ("hard", {
         "Hitmonchan": 4, "Electabuzz": 4, "Scyther": 3, "Rocket's Hitmonchan": 1,
         "Computer Search": 2, "Professor Oak": 2, "Bill": 4, "Gust of Wind": 3, "Energy Removal": 4,
-        "Super Energy Removal": 2, "PlusPower": 4, "Pokémon-ex": 4,
-        "Double Colorless Energy": 4, "Fighting Energy": 10, "Lightning Energy": 9}),
+        "Super Energy Removal": 2, "PlusPower": 3, "Pokémon-ex": 4,
+        "Double Colorless Energy": 4, "Fighting Energy": 10, "Lightning Energy": 8, "The Rocket's Training Gym": 2}),
     # her first duel, in the Pokemon Dome (dome_midpoint.py)
     "Malinda (Dome)": ("hard", {
         "Zapdos": 2, "Mewtwo": 2, "Electabuzz": 4, "Hitmonchan": 3, "Scyther": 2, "Rocket's Zapdos": 1,
         "Computer Search": 2, "Professor Oak": 2, "Bill": 4, "Gust of Wind": 3, "Energy Removal": 3,
-        "Super Energy Removal": 2, "PlusPower": 4, "Switch": 1,
-        "Double Colorless Energy": 4, "Lightning Energy": 12, "Fighting Energy": 6, "Psychic Energy": 3}),
+        "Super Energy Removal": 2, "PlusPower": 3, "Switch": 1,
+        "Double Colorless Energy": 4, "Lightning Energy": 11, "Fighting Energy": 6, "Psychic Energy": 3, "Resistance Gym": 2}),
 }
 # the Trading Post's Jumbo Stevo (trading_post.py): Black Star Promos only, by card id
 NPC_DECKS["Jumbo Stevo"] = _neo("standard", {
@@ -494,8 +494,8 @@ BOSS_TITLE["Malinda"] = "FF LEADER"
 NPC_DECKS["Malinda (Teacher)"] = ("hard", {
     "Hitmonchan": 4, "Electabuzz": 4, "Scyther": 3, "Rocket's Hitmonchan": 1,
     "Computer Search": 3, "Professor Oak": 2, "Bill": 3, "Gust of Wind": 4, "Energy Removal": 4,
-    "Super Energy Removal": 3, "PlusPower": 3, "Pokémon-ex": 4,
-    "Double Colorless Energy": 4, "Fighting Energy": 10, "Lightning Energy": 8})
+    "Super Energy Removal": 2, "PlusPower": 2, "Pokémon-ex": 4,
+    "Double Colorless Energy": 4, "Fighting Energy": 10, "Lightning Energy": 8, "Sprout Tower": 1, "Narrow Gym": 1})
 BOSSES |= {"Malinda (Teacher)"}
 # The Troopers in the Lakeside Hall: no limit on forbidden cards.
 NPC_DECKS.update({

@@ -128,44 +128,96 @@ LOUNGE = [
     "######EE######",
 ]
 
-# name, GB3 sprite row, portrait (assets/duellists/ff), cell, facing, lines, win line
+# name, GB3 sprite row, portrait, cell, facing, greeting, player-win line, player-loss line
 FF_MEMBERS = [
     ("FF Fire", 4, "fire", (3, 4), "right",
-     ["I swear, I told him a million times not to microwave fish. It stinks up the room all day."],
-     "Ugh. Now I need a snack. Not fish, though."),
+     ["Malinda calls this a break room. The alarm's gone off twice since I sat down.", "I've got time for one duel before the next one."],
+     "Fair. I was already listening for the alarm.",
+     "That's one thing today that went according to plan."),
     ("FF Water", 5, "water", (6, 4), "left",
-     ["Give me all the energy cards that aren't in your deck! Gimme, gimme! Gimme all of 'em!",
-      "Hah! No, I'm just kidding. Could you imagine?"],
-     "Fine, keep your energy cards. I was kidding anyway!"),
+     ["Half the base floods when the pumps stop. They call me because I run a Water deck.", "If anyone asks, you didn't see me."],
+     "Nice work. I'd ask for a rematch, but I can hear the pipes.",
+     "I'd stay for another, but I should check those pumps."),
     ("FF Flying", 8, "flying", (4, 2), "down",
-     ["It would never work out; she's a Grass type and I'm a Fire type."],
-     "Lost a duel AND my love life is doomed. Great day."),
+     ["I joined to see the world. So far I've seen this room and the back of the same guard."],
+     "You make getting out of here look easy.",
+     "At least something different happened today."),
     ("FF Psychic", 9, "psychic", (5, 6), "up",
-     ["The game is Texas Hold 'Em, one-eyed jacks are wild, and no betting limit. Also, I don't actually know how "
-      "to play poker, so let's play Pokemon instead."],
-     "So that's what a royal flush feels like. From the other side."),
+     ["Don't shuffle yet. I like seeing what people do before they think the duel's started."],
+     "You let me think I was ahead. Well played.",
+     "You had a plan. I just wish you'd stuck to it."),
     ("FF Normal", 10, "normal", (11, 4), "down",
-     ["This is where we take our legally mandated breaks. Malinda may be evil, but her health plan is awesome."],
-     "Good thing I'm on my break. Losing on the clock would cost me."),
+     ["We used to get fifteen minutes. Now it's 'until Malinda notices.' Have a seat."],
+     "Keep that to yourself. I have to write the others' performance reviews.",
+     "A win on my break. Finally, something they can't put on my timesheet."),
     ("Sarah", 3, "lightning", (7, 9), "right",
-     ["I'm not gonna Raichu a love song, 'cuz you ask Furret."],
-     "Guess I'll Raichu a sad song instead."),
+     ["Everyone remembers the chorus. Nobody remembers who stayed up writing it."],
+     "Good ending. I wish I'd written it.",
+     "Strong opening. The rest could use a rewrite."),
     ("Shar", 2, "grass", (10, 9), "left",
-     ["Do you Bayleef in life after love?"],
-     "I Bayleef I need a minute."),
+     ["They asked for something loud. I wrote something quiet enough they'd have to listen."],
+     "You knew when to stop pushing. Most people don't.",
+     "Don't rush the next one. Take a breath between turns."),
     ("Cam", 6, "fighting", (8, 7), "down",
-     ["They patrollin' and tryin' to catch me Rhydon dirty."],
-     "Caught me Rhydon dirty. Fair enough."),
+     ["You can hear the rhythm in a duel. People give it away the moment they get nervous."],
+     "I was counting beats. You changed the tempo.",
+     "I heard you rush that last turn before I saw the card."),
     ("Phil", 7, "poison", (9, 7), "down",
-     ["The boys Arbok in town! The boys Arbok in town!"],
-     "The boys Arbok... home. See ya."),
+     ["I used to play for people coming off the ferry. Down here, we mostly play for ourselves."],
+     "Good. I was getting tired of playing the same ending.",
+     "Come back for another round. The second set's usually better."),
 ]
 
 
-def _member(name, row, portrait, cell, facing, lines, won):
-    return type("Ff" + "".join(c for c in name if c.isalnum()), (map_npcs.ClubDuellist,), dict(
+# The school replaces the throne room after the credits, not just after winning the duel.
+FF_LOUNGE_AFTER_CREDITS = {
+    "FF Fire": [
+        "The alarm finally stopped. Now we've got a school bell.",
+        "First time it rang, I ran to my post. The kids just went to lunch.",
+    ],
+    "FF Water": [
+        "I fixed a leak by the old throne room. Can't have the kids wading to class.",
+    ],
+    "FF Flying": [
+        "I thought this place would empty out. Now I hear kids reciting card rules through the wall.",
+    ],
+    "FF Psychic": [
+        "Malinda asked me to explain odds to her class.",
+        "One kid asked what the odds were I'd let him skip homework. I said ask Malinda.",
+    ],
+    "FF Normal": [
+        "I crossed 'throne room' off the duty roster. The new entry just says 'do not interrupt class.'",
+    ],
+    "Sarah": [
+        "They asked me to write a school song. I asked if it could be about getting out early.",
+    ],
+    "Shar": [
+        "I used to lower my voice when Malinda walked past. Now I do it because class is in session.",
+    ],
+    "Cam": [
+        "The rhythm's different now. You hear the bell, then a stampede of kids out of class.",
+    ],
+    "Phil": [
+        "We used to play to guards. The other day, a few kids stayed after class just to listen.",
+    ],
+}
+
+
+class LoungeMember(map_npcs.ClubDuellist):
+    def interact_object(self, inner_context):
+        pd = inner_context.player_data
+        cleared = pd.event_flags.get("credits_done")
+        lines = FF_LOUNGE_AFTER_CREDITS[self.name] if cleared else self.text
+        required = not cleared and self.name in tcg_decks.FF_TABLE_TWO and self.name not in pd.beaten
+        map_helpers.dialogue_duel(self, inner_context, lines, name_text=self.name,
+                                  profile_image=self.portrait, player_won_text=self.won,
+                                  player_lost_text=self.lost, mandatory=required)
+
+
+def _member(name, row, portrait, cell, facing, lines, won, lost):
+    return type("Ff" + "".join(c for c in name if c.isalnum()), (LoungeMember,), dict(
         name=name, sprite_sheet="gb3", sprite_row=row, portrait_file="ff/%s.png" % portrait, tile=cell,
-        facing=facing, text=lines, won=won, lost="Back to my break, then. Come again!", __module__=__name__))
+        facing=facing, text=lines, won=won, lost=lost, __module__=__name__))
 
 
 FF_NPCS = [_member(*m) for m in FF_MEMBERS]
@@ -347,11 +399,7 @@ def mirror_duel(inner_context):
         else:
             gt.insert([gt.say("I knew every move you'd make. They're my moves too, after all.", name, face)])
 
-    def answer(gt, yes):
-        if yes:
-            gt.insert([("duel", dict(name=name, deck=dict(pd.deck), difficulty="hard", portrait=face, after=after))])
-
-    g.steps.append(("choice", "Duel %s?" % name, [("Duel!", True), ("Not now", False)], answer))
+    g.steps.append(("duel", dict(name=name, deck=dict(pd.deck), difficulty="hard", portrait=face, after=after)))
     g.start()
 
 
@@ -427,6 +475,8 @@ class FfThroneRoom:
         self.step_triggers = [FfThroneToMirror]
         import ending
         self.npcs = ending.room_npcs() if flag("malinda_beaten") else [Malinda]
+        if not flag("malinda_beaten") and flag("rolando_throne_arrived"):
+            self.npcs.append(ending.ThroneRolando)
         if flag("credits_done"):                        # the post-game: Malinda's school
             import postgame
             postgame.classroom(self)
@@ -468,6 +518,9 @@ def malinda_duel(inner_context, npc):
     pd = inner_context.player_data
     face = npc.portrait
     g = Gauntlet(inner_context)
+    import ending
+    # A save opened directly inside the room may not have crossed the mirror entrance.
+    g.steps += ending.throne_rolando_steps(g, inner_context)
     if not pd.event_flags.get("malinda_talked"):
         pd.event_flags["malinda_talked"] = True
         g.steps.append(g.say("So you've finally arrived. I've been expecting you.", "Malinda", face))
@@ -509,13 +562,10 @@ def malinda_duel(inner_context, npc):
                   + ([("call", lambda g2: __import__("ending").start_after_malinda(g2, inner_context))]
                      if pd.event_flags.get("ex_all") else []))
 
-    def answer(gt, yes):
-        if yes:
-            duel_face = characters.load_portrait_file("neo/malinda_throne.png")   # her duel portrait
-            gt.insert([("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
-                                     after=after, achievement_encounter="malinda_final"))])
-
-    g.steps.append(("choice", "Duel Malinda?", [("Duel!", True), ("Not now", False)], answer))
+    # The story confrontation is mandatory once the player speaks to her.
+    duel_face = characters.load_portrait_file("neo/malinda_throne.png")
+    g.steps.append(("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
+                                 after=after, achievement_encounter="malinda_final")))
     g.start(npc)
 
 
@@ -535,7 +585,12 @@ FfOutsideToNeo = _exit("FfOutsideToNeo", ((0, 8), (9, 8)), (8, 6), "down", mapin
 FfOutsideToLounge = _exit("FfOutsideToLounge", ((4, 1), (5, 1)), (6, 10), "up", FfLounge)
 FfLoungeToOutside = _exit("FfLoungeToOutside", ((6, 12), (7, 12)), (4, 2), "down", FfBaseOutside)
 FfMirrorToLounge = _exit("FfMirrorToLounge", ((4, 8), (5, 8)), (12, 6), "left", FfLounge)
-FfMirrorToThrone = _exit("FfMirrorToThrone", ((4, 4), (5, 4)), (5, 7), "up", FfThroneRoom)
+class FfMirrorToThrone(_exit("FfMirrorToThroneBase", ((4, 4), (5, 4)), (5, 7), "up", FfThroneRoom)):
+    def step_on(self, inner_context):
+        super().step_on(inner_context)
+        import ending
+        ending.begin_throne_arrival(inner_context)
+
 FfThroneToMirror = _exit("FfThroneToMirror", ((4, 8), (6, 8)), (4, 5), "down", FfMirrorRoom)
 
 ROOMS = [FfBaseOutside, FfLounge, FfMirrorRoom, FfThroneRoom]

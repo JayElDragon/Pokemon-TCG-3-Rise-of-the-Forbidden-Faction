@@ -69,8 +69,6 @@ def reload_map(inner_context,replacement_map, *, transition=True):
     inner_context.temp_exit_list.__init__(inner_context.map_holder,inner_context.player_character)
     inner_context.current_npcs.reset(replacement_map)
     inner_context.collision_manager.__init__(inner_context.map_holder.current_map.bg_image, inner_context.player_character, inner_context.screen, inner_context.current_dialogue, inner_context.event_manager, inner_context.map_input_lock, obstacles=inner_context.map_holder.current_map.obstacles, npcs=inner_context.current_npcs)
-    import neo_flight
-    neo_flight.on_map_change(inner_context)     # counts the jittering stranger's three screens
     import achievements
     achievements.enter_map(inner_context.player_data, replacement_map.__name__)
 
@@ -254,7 +252,7 @@ class LazyReward:
         return self.fx is None or (bool(self.fx) and self.fx.active())
 
 
-def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,duel=True,post_duel_text=None,player_won_text=None,player_lost_text=None,reward=None):
+def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,duel=True,post_duel_text=None,player_won_text=None,player_lost_text=None,reward=None,*,mandatory=False,speech_profile=None):
     import tcg_decks
     em = inner_context.event_manager
     em.add_event(dialogue_facing,[inner_context.player_character,npc_self])
@@ -283,24 +281,30 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
         queue_text(inner_context, "(You don't have a deck yet! Dr. Mason in the lab can lend you one.)")
     elif deck:
         difficulty, opp_deck = deck
-        choice = ui.OverworldChoice(inner_context.screen, [("Duel!", True), ("Not now", False)], "Duel %s?" % name_text, cancel_value=False)
-        em.add_event(choice.reset)
-        em.add_event(choice.render, [inner_context.event_list], persistent_condition=choice.active)
+        choice = None
+        if not mandatory:
+            choice = ui.OverworldChoice(inner_context.screen, [("Duel!", True), ("Not now", False)], "Duel %s?" % name_text, cancel_value=False)
+            em.add_event(choice.reset)
+            em.add_event(choice.render, [inner_context.event_list], persistent_condition=choice.active)
+
+        def accepted():
+            return mandatory or bool(choice.result)
 
         def start_duel():
-            if not choice.result:
+            if not accepted():
                 return
             inner_context.phase_handler.set_duel_data(
                 player_deck=dict(pd.deck), opponent_deck=opp_deck, opponent_name=name_text,
                 portrait=profile_image, difficulty=difficulty, progress=tcg_decks.progress(pd.beaten),
-                achievement_encounter="optional" if not club else "club")
+                achievement_encounter="optional" if not club else "club",
+                **({"speech_profile": speech_profile} if speech_profile else {}))
             inner_context.phase_handler.set_game_phase("duel")
 
         em.add_event(start_duel)
         result_box = {}
 
         def after_duel():
-            if not choice.result:
+            if not accepted():
                 result_box["text"] = None
                 return
             res = inner_context.phase_handler.last_duel_result
@@ -352,7 +356,7 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
         opening = LazyOpening(inner_context, result_box)
         em.add_event(opening.render, [inner_context.event_list], persistent_condition=opening.active)
         if post_duel_text:
-            queue_text(inner_context, lambda: post_duel_text if choice.result else "", kwargs_dict)
+            queue_text(inner_context, lambda: post_duel_text if accepted() else "", kwargs_dict)
 
     em.add_event(inner_context.map_input_lock.unlock)
     inner_context.map_input_lock.lock()

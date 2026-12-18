@@ -1,4 +1,4 @@
-"""The flight to Neo Continent, the Neo Airport and the jittering stranger (Part B, sections 1, 2, 4).
+"""The flight to Neo Continent and the Neo Airport (Part B, sections 1, 2, 4).
 
 Boarding: Nadia at TCG Island Airport, or the plane gate there, once neo_open(). The first flight is
 the nightmare:
@@ -14,14 +14,10 @@ Later flights fade straight to the other airport.
 Neo Airport (the author's mirrored airport): the greeter (blocks the exit once and gives 20 Metal and
 20 Darkness Energy), the Stadium fan, the traveller, Pilot Nadia (next goal, flight back), the statue.
 
-The stranger: after the second Neo medal, for the next three map changes, an original figure stands
-at one spot of the screen and shifts by one pixel every frame. Nobody mentions it.
-
-Flags: nightmare_done, neo_arrived, greeter_gift, stranger (map changes counted, 1-3 visible).
-Pictures: tools/plane_cabin_map.py; the stranger: tools/stranger_sprite.py.
+Flags: nightmare_done, neo_arrived, greeter_gift.
+Pictures: tools/plane_cabin_map.py.
 """
 import os
-import random
 
 import numpy as np
 import pygame
@@ -480,40 +476,7 @@ class GreeterBlock(mapinfo.BaseExitClass):
             greeter(npc, ic)
 
 
-# ---------------------------------------------------------------- the jittering stranger
-STRANGER_SPOT = (384, 192)        # screen pixels: the same spot on every screen
-_stranger = {"img": None}
-
-
-def on_map_change(ic):
-    pd = ic.player_data
-    n = pd.event_flags.get("stranger", 0)
-    if n < 4 and len(tcg_decks.neo_medals(pd.beaten)) >= 2:
-        pd.event_flags["stranger"] = n + 1
-
-
-def stranger_visible(pd):
-    return 1 <= pd.event_flags.get("stranger", 0) <= 3
-
-
-def _stranger_image():
-    if _stranger["img"] is None:
-        img = pygame.image.load(os.path.join("assets", "npc sprites", "neo", "stranger.png")).convert_alpha()
-        frame = img.subsurface(pygame.Rect(18, 1, 16, 16))      # standing, facing down
-        _stranger["img"] = pygame.transform.scale(frame, (64, 64))
-    return _stranger["img"]
-
-
 def draw_world(ctx):
-    """Called by the overworld after the map and the characters, before dialogue boxes."""
-    current = ctx.map_holder.current_map
-    if isinstance(current, PlaneCabinNight):
+    """Draw the cabin-night effect before dialogue boxes."""
+    if isinstance(ctx.map_holder.current_map, PlaneCabinNight):
         _night_frame(ctx)
-    pd = ctx.player_data
-    if stranger_visible(pd):
-        x = STRANGER_SPOT[0] + 4 * random.randint(-1, 1)
-        y = STRANGER_SPOT[1] + 4 * random.randint(-1, 1)
-        import map_fx
-        sprite = _stranger_image()
-        map_fx.apply(ctx.screen, lambda target: target.blit(
-            sprite, (x + (target.get_width() - ctx.screen.get_width()) // 2, y)))

@@ -3,24 +3,12 @@ medals), as you walk into a club lobby he comes out of the club door, walks up t
 duels you on the spot. A loss: he leaves, and waits in the next lobby you walk into.
 """
 import audio
+import duel_talk
 import map_npcs
 import tcg_decks
 from gauntlet import Gauntlet
 
 T = 64
-
-TALK = [
-    ["Hey! Wait up!",
-     "So you're the new kid winning club medals? I'm Rolando. I've been beating every club on this island too.",
-     "Two medals already, huh? Let's see if you're the real deal. Duel me, right here!"],
-    ["You again! I just came out of there with another medal.",
-     "Everyone keeps talking about you, and I'm tired of it. Only one of us gets to be the island's best.",
-     "No holding back this time. Let's go!"],
-]
-WON = ["Hmph... beginner's luck! Next time I'll be ready for you.",
-       "...You really are something. Fine! Go win the rest. But I'll catch up, you'll see!"]
-LOST = "Ha! Told you I'm the better duellist. Come back when you're ready!"
-
 
 def ambush(ic):
     pd = ic.player_data
@@ -50,10 +38,10 @@ def ambush(ic):
     def after(gt, result):
         if result == "win":
             pd.coins += tcg_decks.win_coins("Rolando", rematch=pd.beaten.get("Rolando", 0) > 1, pd=pd)
-            gt.insert([say(WON[due]), ("call", leave)])
+            gt.insert([say(r.WON[due]), ("call", leave)])
         else:
             pd.coins += tcg_decks.loss_coins(pd)
-            gt.insert([say(LOST), ("call", leave)])
+            gt.insert([say(r.LOST[due]), ("call", leave)])
 
     def leave(gt):
         cells = [(px, y) for y in range(py - 2, -1, -1)]
@@ -68,6 +56,8 @@ def ambush(ic):
         gt.insert([("overlay", lambda: ending.WalkCells(r.sprite, cells, gone))])
 
     difficulty, deck = tcg_decks.RIVAL_DECKS[due]
-    g.steps = [("call", come_out)] + [say(t) for t in TALK[due]] + [
-        ("duel", dict(name="Rolando", deck=deck, difficulty=difficulty, portrait=face, after=after))]
+    greeting = ["Hey! Wait up. I'm Rolando."] if due == 0 else []
+    g.steps = [("call", come_out)] + [say(t) for t in greeting + r.TALK[due]] + [
+        ("duel", dict(name="Rolando", deck=deck, difficulty=difficulty, portrait=face, after=after,
+                      extra=dict(speech_profile=duel_talk.rival_profile(due))))]
     g.start()

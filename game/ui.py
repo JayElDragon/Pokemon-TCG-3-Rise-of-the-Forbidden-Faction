@@ -120,6 +120,11 @@ def small_portrait(img):
     return _small_portraits[key][1]
 
 
+def render_dialogue_line(text, color=black):
+    """Render with the standard dialogue font and its normal antialiasing."""
+    return font.render(text, True, color)
+
+
 class Dialogue:
     '''
     Note: "dialogue" here refers to both dialogue boxes and non-dialogue
@@ -210,7 +215,7 @@ class Dialogue:
             # a name with U+0337 in it (the ending's "M̷áson"): the mark is not drawn as a letter;
             # the letter before it is broken up like a glitch instead
             name_text = self.name_text.replace("̷", "")
-            name_surface = font.render(name_text, True, white)
+            name_surface = render_dialogue_line(name_text, white)
             if "̷" in self.name_text:
                 k = self.name_text.index("̷") - 1
                 name_surface = glitch_letter(name_surface, font.size(name_text[:k])[0], font.size(name_text[k])[0])
@@ -242,7 +247,7 @@ class Dialogue:
                 if left <= 0:
                     break
                 line, left = line[:left], left - len(line) - 1
-            text_surface = font.render(line, True, black)
+            text_surface = render_dialogue_line(line)
             text_x = box_x + hor_margin
             text_y = box_y + vert_margin + i * font_height
             self.screen.blit(text_surface, (text_x, text_y))

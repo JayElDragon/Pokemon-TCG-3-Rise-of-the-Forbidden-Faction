@@ -168,7 +168,7 @@ async def main(sets):
     for sid in sets:
         while sh.set_id != sid:
             await press("up" if order.index(sh.set_id) > order.index(sid) else "down", 1)
-        pd.coins = tcg_decks.BOX_PRICE
+        pd.coins = tcg_decks.box_price("base1")
         frames = []
         await record(1.2, frames)
         await press("affirm", 2)                      # the set: items

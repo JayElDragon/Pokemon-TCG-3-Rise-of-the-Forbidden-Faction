@@ -218,11 +218,11 @@ async def main():
     # coins from a duel
     coins = pd.coins
     await talk_to("Rowan", "right", "rowan")
-    won = tcg_decks.WIN_COINS[tcg_decks.NPC_DECKS["Rowan"][0]]
+    won = tcg_decks.win_coins("Rowan", pd=pd)
     check(pd.coins == coins + won, "duel coins: %d -> %d, expected +%d" % (coins, pd.coins, won))
     coins = pd.coins
     await talk_to("Rowan", "right", "rowan_lost", result="lose")
-    check(pd.coins == coins + tcg_decks.LOSS_COINS, "no coins for a lost duel")
+    check(pd.coins == coins + tcg_decks.loss_coins(pd), "no coins for a lost duel")
 
     # the two travellers duel with Gym decks
     for name, side in (("Juno", "below"), ("Cyrus", "left")):

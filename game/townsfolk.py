@@ -77,12 +77,44 @@ def pilot(npc, ic):
 
 # ---------------------------------------------------------------- Ishihara's house
 def librarian(npc, ic):
-    """Tammy gives a booster for every medal the player has earned since the last visit."""
+    """Tammy gives one pack per new medal, or just one secret pack on Imakooky."""
     pd = ic.player_data
     n = len(tcg_decks.medals(pd.beaten))
     given = pd.event_flags.get("tamsin_gifts", 0)
     g = Gauntlet(ic)
     say = lambda text: g.steps.append(g.say(text, npc.name, npc.portrait))
+    import difficulty
+    if difficulty.imakooky(pd):
+        flags = pd.event_flags
+        if given:
+            if flags.get("neo_arrived") or flags.get("nightmare_done"):
+                say("Back from Neo? Tell me everything. Well, not all at once. This is still a library.")
+            elif flags.get("jay_eight_medal_gift"):
+                say("Jay gave you both cards? Don't tell him I said this, but he likes helping, too.")
+            elif n >= 8:
+                say("Eight medals! Before you catch that flight, go see Jay. He still has a card for you.")
+            elif n >= 4:
+                say("Look at those medals! Kit's been practicing. His bugs are banned from the bookshelves.")
+            else:
+                say("Another pack? What pack? I don't know what you're talking about.")
+                say("But the rule books are free. Jay hasn't found a way to put those on hard mode.")
+        else:
+            say("Oh, you're back! Jay told me not to give you any more booster packs this time.")
+            say("But I saved you one. Just one, okay? Don't tell Jay!")
+            say("Open it when the music gets loud. He won't hear the wrapper.")
+
+            def secret_gift(g2):
+                if not pd.event_flags.get("tamsin_gifts", 0):
+                    steps = tournaments.booster_steps(g2, ic, 1)
+                    pd.event_flags["tamsin_gifts"] = 1
+                    pd.event_flags["met_tamsin"] = True
+                    audio.jingle("booster")
+                    g2.insert(steps)
+                    __import__("map_helpers").autosave(ic)
+
+            g.steps.append(("call", secret_gift))
+        g.start(npc)
+        return
     if not pd.event_flags.get("met_tamsin"):
         pd.event_flags["met_tamsin"] = True
         say("Oh! A visitor. Welcome to Ishihara's house. He's travelling abroad, collecting cards, "

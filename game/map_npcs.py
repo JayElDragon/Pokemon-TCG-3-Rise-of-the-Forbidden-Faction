@@ -346,11 +346,13 @@ class Amanda():
         self.loaded_sprites=characters.load_sprites_from_sheet(characters.spritesheet_tcg2,23)
         self.sprite=characters.NPC(10*64,10*64, self.loaded_sprites,"left")
         self.rect=self.sprite.rect
-        self.text="""I love Pokemon cards, but I love making puns more. Let's do some CARD-io! :D"""
+        self.text = "Everyone here talks about going with the flow. I prefer making you swim against it."
         self.portrait=characters.load_portrait_from_sheet(characters.portrait_sheet_GB2,2,5)
     
     def interact_object(self,inner_context):
-        map_helpers.dialogue_duel(self,inner_context,self.text,name_text="Amanda",profile_image=self.portrait)
+        map_helpers.dialogue_duel(self, inner_context, self.text, name_text="Amanda", profile_image=self.portrait,
+                                  player_won_text="You waited for the right turn. I didn't.",
+                                  player_lost_text="You don't have to take every opening I give you.")
 
 
 class Amy():
@@ -477,7 +479,9 @@ class JayIshiharaGuest(ClubDuellist):
         medals = len(tcg_decks.medals(pd.beaten))
         left_island = flags.get("neo_arrived") or flags.get("nightmare_done")
 
-        def say(text, face=None):
+        def say(text, face=None, *, kooky=None):
+            if imakooky and kooky is not None:
+                text = kooky
             g.steps.append(g.say(text, self.name, face if face is not None else self.talking))
 
         def give(flag, card):
@@ -488,39 +492,51 @@ class JayIshiharaGuest(ClubDuellist):
             g.steps.append(("call", grant))
             g.steps.append(g.say("You received " + CARDS[card].name + "!"))
 
+        import difficulty
+        imakooky = difficulty.imakooky(pd)
+        if imakooky and not flags.get("jay_imakooky_greeted"):
+            say("Oh, you're back! On Imakooky this time?", self.smile)
+            say("You reallly like a good challenge huh?", self.tongue)
+            g.steps.append(("call", lambda _g: flags.update({"jay_imakooky_greeted": True})))
+
         if not flags.get(self.greeted_flag):
-            say("Hey! I'm Jay. I made this game.")
-            say("That world you're living in? Yeah, I built that too.", self.smile)
+            if not imakooky:
+                say("Hey! I'm Jay. I made this game.")
+                say("That world you're living in? Yeah, I built that too.", self.smile)
             if left_island and not (flags.get(self.four_flag) or flags.get(self.eight_flag)):
-                say("Two exclusive cards and a shiny trophy.", self.smile)
-                say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt)
-                say("Guess someone isn't getting that trophy", self.tongue)
+                say("Two exclusive cards and a shiny trophy.", self.smile, kooky="Two exclusive cards and a shiny trophy. Sound familiar?")
+                say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt, kooky="You had to talk to me BEFORE flying to Neo. Imakooky doesn't get a do-over.")
+                say("Guess someone isn't getting that trophy", self.tongue, kooky="Guess someone still isn't getting that trophy.")
             else:
-                say("Come back with four medals. I've got a pretty cool card for you.")
+                say("Come back with four medals. I've got a pretty cool card for you.", kooky="Bring me four club medals. I've got something that might help.")
             g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
         elif medals >= 4 and not flags.get(self.four_flag):
-            say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile)
-            say("Here, you've earned this.")
+            say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile, kooky="Four medals on Imakooky? Look at you, Mr. Main Character.")
+            say("Here, you've earned this.", kooky="Here. No, this doesn't mean I'm going easy on you.")
             give(self.four_flag, self.four_card)
             if left_island:
-                say("The second gift? You caught that flight before coming to see me.", self.doubt)
+                say("The second gift? You caught that flight before coming to see me.", self.doubt, kooky="You already flew to Neo. The second card was a before-you-leave kinda deal.")
             else:
-                say("Come back with eight medals, and I've got something special for you.")
-                say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue)
+                say("Come back with eight medals, and I've got something special for you.", kooky="Bring me eight medals and I'll give you the other card.")
+                say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue, kooky="Talk to me BEFORE you fly to Neo. No do-overs, even on Imakooky.")
         elif flags.get(self.eight_flag):
-            say("I don't even know who Ishihara is.", self.doubt)
-            say("I just like the song that plays when we enter his house.", self.smile)
+            say("I don't even know who Ishihara is.", self.doubt, kooky="I still don't know who Ishihara is.")
+            say("I just like the song that plays when we enter his house.", self.smile, kooky="The music's good. That's all the backstory I need.")
+            if imakooky:
+                say("I told Tammy no freebies this time. She got awfully quiet. That's never a good sign.", self.tongue)
+            else:
+                say("Tammy's so sweet. The booster packs were her idea. Hey, lucky you, right?", self.tongue)
         elif medals >= 8:
             if left_island:
-                say("You took that flight without me! I warned you about the special card.", self.doubt)
+                say("You took that flight without me! I warned you about the special card.", self.doubt, kooky="You flew to Neo without stopping by. Told you that second card had a deadline.")
             else:
-                say("Eight medals and you still remembered me? Okay, you've earned this.", self.smile)
+                say("Eight medals and you still remembered me? Okay, you've earned this.", self.smile, kooky="Eight medals on Imakooky? Okay, I'm actually impressed.")
                 give(self.eight_flag, self.eight_card)
-                say("Well, that's all I'm gonna give you.")
-                say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile)
+                say("Well, that's all I'm gonna give you.", kooky="That's both cards. Don't ask me for a third.")
+                say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile, kooky="I'm staying here. Even Imakooky can't make me turn this song off.")
         else:
-            say("You wanna duel me?", self.doubt)
-            say("Nah, I'd win.", self.tongue)
+            say("You wanna duel me?", self.doubt, kooky="You wanna duel me on Imakooky, too?")
+            say("Nah, I'd win.", self.tongue, kooky="Nah, I'd still win.")
         g.start(self)
 
 
@@ -835,7 +851,7 @@ NeoNadia = type("NeoNadia", (story_npc("Nadia", 78, None, (4, 8), "up", "neo_fli
 Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
 
 # Ishihara's house (the owner is away; Tammy looks after his card library)
-Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3")
+Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3", portrait_file="neo/tammy_ishihara.png")
 Kit = club_duellist("Kit", 12, None, (8, 10), "left", [
     "I asked Jay for a duel. He said, 'Nah, I'd win.' Then he turned the music back up.",
     "Anyway, my Bug Pokemon are up for a duel. Wanna play? Just keep it quiet."],
@@ -851,12 +867,13 @@ class RivalRolando(ClubDuellist):
     portrait_file = "neo/rolando.png"
     tile = (6, 4)
     facing = "left"
-    TALK = [["Hey! I heard you've been winning medals. Let's see if you're any good. Duel me!"],
-            ["You again! I've been training since last time. This time I won't hold back!"],
-            ["Eight medals... just like me. Before you face the Dome, you face me. One last duel!"]]
-    WON = ["Hmph. Beginner's luck. Next time it'll be different!",
-           "Again?! ...Fine. You're getting strong. But I'm not done yet!",
-           "...You really are the best. Go win the Dome. Don't make me regret losing!"]
+    TALK = [["Everybody's counting medals. I want to see what you do when a duel goes wrong."],
+            ["I replayed our last duel in my head. Turns out the mistake was mine.",
+             "I changed my deck. Show me if I fixed the right thing."]]
+    WON = ["You didn't panic when I took the lead. I should've paid more attention.",
+           "Fair and square. Go win the Dome. I want my next rematch with the Champion."]
+    LOST = ["I got away with a risky play. Next time you know what to look for.",
+            "That was close. You made me use the plan I was saving for the Dome."]
 
     def place(self, player_data):
         import tcg_decks
@@ -869,7 +886,9 @@ class RivalRolando(ClubDuellist):
         due = tcg_decks.rival_due(inner_context.player_data.beaten)
         if due is None:
             return
+        import duel_talk
         tcg_decks.NPC_DECKS["Rolando"] = tcg_decks.RIVAL_DECKS[due]
         map_helpers.dialogue_duel(self, inner_context, self.TALK[due], name_text=self.name,
                                   profile_image=self.portrait, player_won_text=self.WON[due],
-                                  player_lost_text="Ha! Told you I'm the better duellist. Come back when you're ready!")
+                                  player_lost_text=self.LOST[due], mandatory=True,
+                                  speech_profile=duel_talk.rival_profile(due))

@@ -7,11 +7,12 @@ FF Base throne room right after the final Malinda duel:
     3  the glitch duel: he plays the full version of the starter the player said they had brought
        (event_flags["brought_deck"]); every prize the player takes, a nonsense card (duel.py)
     4  he fades out pixel by pixel with a crunchy explosion
-    5  Rolando arrives, the player walks out without a word, white, then the credits (credits.py);
+    5  Rolando checks on the player after witnessing the glitch; the player walks out, then credits.
+       Old clears without his entrance keep the late-arrival fallback.
        afterwards the game saves at the Neo Airport
 
-Saying No, or losing, leaves him standing in the throne room; talking to him again goes straight
-to the choice. A save made halfway through (quit during the scene) picks up from the NPC in the room.
+Losing leaves him standing in the throne room; talking to him again restarts the duel.
+A save made halfway through the scene picks up from the NPC in the room.
 
 Flags: m_met, m_lost, m_beaten, rolando_seen, credits_done (and unlimited, set by the credits).
 MUSIC and GREY are read by audio.wanted_track and overworld.Context.update.
@@ -126,9 +127,10 @@ class Mason(map_npcs.ClubDuellist):
         if not f.get("m_met"):              # a save from halfway through scene 1
             g.steps += arrive_steps(g, inner_context, walk_in=False, npc=self)
         else:
+            g.steps += throne_rolando_steps(g, inner_context)
             line = "Again? How persistent." if f.get("m_lost") else "Back again? Good. I have all the time in the world."
             g.steps.append(g.say(line, M_NAME, m_portrait()))
-            g.steps.append(choice_step(g, inner_context, self))
+            g.steps += duel_steps(g, inner_context, self)
         g.start(self)
 
 
@@ -146,14 +148,69 @@ class Rolando(map_npcs.ClubDuellist):
         g.start(self)
 
 
+class ThroneRolando(Rolando):
+    """The witness stays clear of the central aisle and survives room reloads."""
+    tile = (8, 4)
+    facing = "left"
+
+    def interact_object(self, inner_context):
+        if _flags(inner_context).get("m_beaten"):
+            return super().interact_object(inner_context)
+        g = Gauntlet(inner_context)
+        g.steps.append(g.say("Don't mind me. I'm not getting between you two.", self.name, rolando_portrait()))
+        g.start(self)
+
+
+def throne_rolando(ic):
+    return next((npc for npc in ic.current_npcs.current_npcs if isinstance(npc, ThroneRolando)), None)
+
+
+def throne_rolando_steps(g, ic):
+    """One entrance per run, from the open right side of the double door."""
+    flags = _flags(ic)
+    if flags.get("rolando_throne_arrived") or flags.get("credits_done") or flags.get("m_beaten"):
+        return []
+
+    def enter(gt):
+        r = ThroneRolando()
+        r.sprite.change_location(6 * T, 7 * T, "up")
+        _add(ic, r)
+        flags["rolando_throne_arrived"] = True
+        audio.sfx("door")
+
+        def face():
+            r.sprite.facing_direction = "left"
+            r.sprite.map_exit_change_facing()
+
+        gt.insert([("overlay", lambda: WalkCells(r.sprite, [(6, 6), (7, 6), (8, 6), (8, 5), r.tile], face))])
+
+    if flags.get("malinda_beaten"):
+        line = "What did I miss? I heard voices from the hall."
+    elif ic.player_data.beaten.get("Rolando"):
+        line = "You got here first again. Go on. I'm not stealing your duel."
+    else:
+        line = "Name's Rolando. I was following the Faction. Looks like you got here first."
+    return [("call", enter),
+            g.say(line, "Rolando", rolando_portrait()),
+            g.say("I'll stay out of the way. I want to see how this ends.", "Rolando", rolando_portrait())]
+
+
+def begin_throne_arrival(ic):
+    g = Gauntlet(ic)
+    g.steps += throne_rolando_steps(g, ic)
+    if g.steps:
+        g.start()
+
+
 def room_npcs():
     """Who stands in the throne room after Malinda (ff_base.FfThroneRoom)."""
     import ff_base
     if not ff_base.flag("ex_all") or ff_base.flag("credits_done"):
         return []
+    witness = ff_base.flag("rolando_throne_arrived")
     if not ff_base.flag("m_beaten"):
-        return [Mason]
-    return [Rolando]
+        return [Mason, ThroneRolando] if witness else [Mason]
+    return [ThroneRolando] if witness else [Rolando]
 
 
 # ---------------------------------------------------------------- small overlays
@@ -476,7 +533,8 @@ def arrive_steps(g, ic, walk_in=True, npc=None):
         g2.insert(steps)
 
     face = mason_portrait()
-    steps = [("call", come_in)] if walk_in else [("call", met)]
+    steps = throne_rolando_steps(g, ic)
+    steps += [("call", come_in)] if walk_in else [("call", met)]
     steps += [
         g.say("Hello, %s. I'm glad to see you've obtained all 8 Pokemon-ex cards." % name, "Dr. Máson", face),
         g.say("Now, hand them over to me, that I might reunite with my true self and be freed from that cursed "
@@ -488,36 +546,31 @@ def arrive_steps(g, ic, walk_in=True, npc=None):
         g.say("Regardless, I'm not the real Dr. Mason. He went on vacation before you arrived at TCG Island.",
               "Dr. Máson", face),
     ]
+    def react(g2):
+        if throne_rolando(ic) is not None:
+            g2.insert([g2.say("His face just changed. That wasn't only me seeing things, was it?",
+                              "Rolando", rolando_portrait())])
+
+    steps.append(("call", react))
     steps += flashback_steps(g, ic)
     steps += [
         g.say("I'm just a fragment of an entity older than time itself, one who wishes very dearly to be freed "
               "from its cage. I'm not even here; not really.", M_NAME, m_portrait()),
         g.say("If you won't give me the Pokemon-ex cards I need, I'll just have to take them by force.",
               M_NAME, m_portrait()),
-        ("call", lambda g2: g2.insert([choice_step(g2, ic, who["npc"])])),
+        ("call", lambda g2: g2.insert(duel_steps(g2, ic, who["npc"]))),
     ]
     return steps
 
 
-def choice_step(g, ic, npc):
-    def answer(g2, yes):
-        if not yes:
-            g2.insert([g2.say("That's fine. I am timeless and ageless. I was impossibly old when this planet was a "
-                              "gigantic ball of lava, and I will be around long after everything on this planet has "
-                              "turned to dust.", M_NAME, m_portrait()),
-                       g2.say("In other words, take your time. I'm not going anywhere.", M_NAME, m_portrait())])
-            return
-        g2.insert(duel_steps(g2, ic, npc))
-    return ("choice", "Duel %s?" % M_NAME.replace("̷", ""), [("Duel!", True), ("Not now", False)], answer)
-
-
 # ---------------------------------------------------------------- scenes 3 and 4
+# The glitch is only dialogue: these statements never change the board.
 PRIZE_LINES = [
-    "M̷áson played Level Drain. {name} lost a level. AGI -2, STR -1.",
-    "M̷áson played Heavy Stork. All Spell and Trap Cards on the field are destroyed.",
-    "M̷áson played Slidshocking Krow. Target creature gains tromple and mointainspalk.",
-    "YOU SHOULD JUST GIVE UP.",
-    "ENOUGH. THE DUEL IS OVER. YOU LOST. ACCEPT IT.",
+    "I shuffled the ceiling. Your next turn is a spoon.",
+    "I play Heavy Stork. The discard pile is now legally a bird.",
+    "Your Bench evolved into a hallway. Flip three Thursdays.",
+    "THE COIN LANDED IN MAY. GO BACK TO YESTERDAY.",
+    "I WON THE TABLE. THE TABLE DOES NOT SPEAK YOUR LANGUAGE.",
 ]
 
 
@@ -533,14 +586,14 @@ def duel_info(ic, after):
     lines = [t.format(name=pd.player_name or "You").replace("̷", "") for t in PRIZE_LINES]
     return dict(name=M_DUEL, deck=deck, difficulty="hard", portrait=m_portrait(), after=after,
                 achievement_encounter="mason_story",
-                extra=dict(prize_lines=lines, glitch=True, title="???"))
+                extra=dict(prize_lines=list(PRIZE_LINES), glitch=True, title="???"))
 
 
 def trophy_rematch(ic):
     """Replay the same duel without repeating the ending or awarding campaign wins."""
     def after(gt, result):
-        line = ("Some memories are better left in the past." if result == "win"
-                else "You can revisit that duel whenever you like.")
+        line = ("Good work. Which turn would you play differently next time?" if result == "win"
+                else "Take a breath. When you're ready, we can go over it again.")
         gt.insert([gt.say(line, "Malinda")])
 
     info = duel_info(ic, after)
@@ -551,6 +604,8 @@ def trophy_rematch(ic):
 
 def duel_steps(g, ic, npc):
     pd = ic.player_data
+    if not pd.deck:
+        return [g.say("(You don't have a deck yet!)")]
     title = tcg_decks.MASON_DECKS[brought(pd)][0]
 
     def after(g2, result):
@@ -580,6 +635,9 @@ def duel_steps(g, ic, npc):
 def rolando_steps(g, ic, walk_in=True, npc=None):
     pd = ic.player_data
     name = pd.player_name or "You"
+    witness = throne_rolando(ic)
+    if witness is not None:
+        npc, walk_in = witness, False
     who = {"npc": npc}
     pc = ic.player_character
 
@@ -630,6 +688,23 @@ def rolando_steps(g, ic, walk_in=True, npc=None):
         """Round Rolando and to the door, without a word (row 7: the exit below would change rooms)."""
         r = who["npc"]
         px, py = _cell(pc)
+        if witness is not None:
+            # Walk around the witness rather than passing through him.
+            from collections import deque
+            start = (px, py)
+            pending = deque([(start, [])])
+            visited = {start}
+            while pending:
+                (x, y), path = pending.popleft()
+                if (x, y) == DOOR:
+                    g2.insert([("overlay", lambda: WalkCells(pc, path))])
+                    return
+                for dx, dy in ((0, 1), (-1, 0), (1, 0), (0, -1)):
+                    cell = (x + dx, y + dy)
+                    if cell not in visited and not _blocked(ic, cell):
+                        visited.add(cell)
+                        pending.append((cell, path + [cell]))
+            return
         skip = (r.sprite.rect,) if r else ()
         side = px + 1 if not _blocked(ic, (px + 1, py), skip=skip) else px - 1
         cells = [(side, py)]
@@ -647,12 +722,19 @@ def rolando_steps(g, ic, walk_in=True, npc=None):
     if walk_in:
         steps += [look("left"), ("overlay", lambda: Frames(30)), look("right"), ("overlay", lambda: Frames(30)),
                   ("call", come_in)]
+    steps.append(("call", seen))
+    if witness is not None:
+        steps += [g.say("I was ready to back you up. Then Mason did... whatever that was.",
+                        "Rolando", rolando_portrait()),
+                  g.say("You okay, Champ?", "Rolando", rolando_portrait())]
+    else:
+        steps += [g.say("You got here first again. I had a whole speech ready, too."
+                        if pd.beaten.get("Rolando") else
+                        "Remember me, %s? It's me, Rolando! Your rival from the last two games!" % name,
+                        "Rolando", rolando_portrait()),
+                  g.say("I came to help take down the Forbidden Faction. Looks like I'm a little late.",
+                        "Rolando", rolando_portrait())]
     steps += [
-        ("call", seen),
-        g.say("Remember me, %s? It's me, Rolando! Your rival from the last two games!" % name, "Rolando",
-              rolando_portrait()),
-        g.say("Now that I've finally arrived, I can help you defeat the Forbidden Faction once and for all!",
-              "Rolando", rolando_portrait()),
         ("overlay", lambda: Frames(30)),
         ("call", walk_out),
         ("overlay", lambda: Fill(ic.screen, (248, 248, 248), 50, 20)),

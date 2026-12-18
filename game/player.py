@@ -195,6 +195,10 @@ def find_map_class(name, default):
     import importlib
     if not name:
         return default
+    if name == "TradingPost":
+        # Saves store just the class name; skip mapinfo's abandoned room prototype.
+        from trading_post import TradingPost
+        return TradingPost
     for m in ROOM_MODULES:
         try:
             cls = getattr(importlib.import_module(m), name, None)

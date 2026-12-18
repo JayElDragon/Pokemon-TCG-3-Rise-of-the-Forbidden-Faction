@@ -314,7 +314,7 @@ class Context:
         self._draw_wide(player_offset)
 
         import neo_flight
-        neo_flight.draw_world(self)      # the nightmare's dark and the jittering stranger
+        neo_flight.draw_world(self)      # the nightmare's cabin effect
         import display
         import room_fade
         room_fade.draw(self.screen, display.wide_frame())

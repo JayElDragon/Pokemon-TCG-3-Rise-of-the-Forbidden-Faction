@@ -836,7 +836,7 @@ class Bot:
         sets = [e.value for e in s.sets.entries]
         todo = [i for i, sid in enumerate(sets) if sid not in bought]
         if s.mode == "sets":
-            if self.ow.player_data.coins < shop.D.PACK_PRICE and getattr(self, "shop_poor_tries", 0) > 3:
+            if self.ow.player_data.coins < shop.D.pack_price("base1") and getattr(self, "shop_poor_tries", 0) > 3:
                 self.shop_poor_tries = 0
                 return self.press("cancel")
             target = todo[0] if todo else r.randrange(len(sets))
@@ -846,7 +846,7 @@ class Bot:
                 return self.press("up")
             return self.press("affirm")
         if s.mode == "items":
-            if self.ow.player_data.coins < shop.D.PACK_PRICE:
+            if self.ow.player_data.coins < shop.D.pack_price("base1"):
                 self.shop_poor_tries = getattr(self, "shop_poor_tries", 0) + 1
                 if self.shop_poor_tries > 3:
                     return self.press("cancel")
@@ -915,7 +915,7 @@ class Bot:
 
     def give_coins(self):
         self.ow.player_data.coins = max(self.ow.player_data.coins,
-                                        shop.D.BOX_PRICE + shop.D.PACK_PRICE * (len(shop.SHOP_SETS) + 1))
+                                        shop.D.box_price("base1") + shop.D.pack_price("base1") * (len(shop.SHOP_SETS) + 1))
 
     def tour_shop(self):
         """Penny's shop (bot shortcut: coins to spend), until the coins run out."""

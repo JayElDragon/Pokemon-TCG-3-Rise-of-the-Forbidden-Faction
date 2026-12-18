@@ -91,8 +91,8 @@ def teacher_duel(inner_context, npc):
     face = npc.portrait
     g = Gauntlet(inner_context)
     say = lambda t, who="Malinda", p=face: g.say(t, who, p)
-    g.steps.append(say("Class is on break. Don't tell the kids I still build forbidden decks. Are we going to "
-                       "duel or not?"))
+    g.steps += [say("You're just in time. The class has heard my side of our last duel."),
+                say("Care to show them yours?")]
     if not pd.deck:
         g.steps.append(g.say("(You don't have a deck yet!)"))
         g.start(npc)
@@ -103,19 +103,19 @@ def teacher_duel(inner_context, npc):
         import tournaments
         if result != "win":
             pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("And that, class, is why we read our cards before we play them.", "Malinda", face),
+            gt.insert([gt.say("Class, that match turned on a single turn. Let's see if you can spot it.", "Malinda", face),
                        gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
         import economy
         first = not pd.event_flags.get("malinda_rematch")
         coins = tcg_decks.win_coins(TEACHER, rematch=not first, pd=pd, role="secret")
         pd.coins += coins
-        steps = [gt.say("Hmph. Fine. Extra homework for everyone. Including you, Vanillicci.", "Malinda", face),
+        steps = [gt.say("Well played. Class, tell me where I went wrong. Be specific.", "Malinda", face),
                  gt.say("You received %d coins!" % coins)]
         if first:
             pd.event_flags["malinda_rematch"] = True
             steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS["teacher"])
-            steps += [gt.say("Ooh! Ooh! Teacher! The new kid beat you! Does that mean we get a day off?",
+            steps += [gt.say("I spotted it! The part where you lost. Do we get the rest of the day off?",
                              "King Vanillicci", None),
                       gt.say("No.", "Malinda", face)]
         gt.insert(steps)
@@ -123,12 +123,13 @@ def teacher_duel(inner_context, npc):
     def answer(gt, choice):
         if choice == "memory":
             import ending
-            gt.insert([say("Close your eyes. Remember what stood where this classroom is now."),
+            gt.insert([say("We can go over that duel again. One condition: don't let Máson take a single Prize."),
                        ending.trophy_rematch(inner_context)])
         elif choice:
-            gt.insert([gt.say("Today's lesson: how to lose gracefully. You'll be the example.", "Malinda", face),
+            gt.insert([gt.say("Eyes on the board, class. I'll explain my mistakes after the match.", "Malinda", face),
                        ("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=face, after=after,
-                                     achievement_encounter="malinda_teacher", extra=dict(title="TEACHER")))])
+                                     achievement_encounter="malinda_teacher",
+                                     extra=dict(title="TEACHER", speech_profile="malinda_teacher")))])
 
     choices = [("Duel!", True)]
     if pd.event_flags.get("m_beaten"):
@@ -147,21 +148,21 @@ RANGER_ROW = 86                  # stand-in: the hooded figure of the TCG2 sheet
 HALL_DOOR = (8, 4)                # on the Neo map
 HALL_ARRIVE = (4, 12)
 HALL_ENTRY = (4, 13)              # where the Rangers walk in
-SPOTS = {"Red": (4, 4), "Blue": (2, 4), "Yellow": (6, 4), "God": (5, 2)}
-# the way in for Blue and Yellow: up the middle, then round the rocks (clear of the player, who
-# stands below the Ranger they just beat)
+# The three regular Troopers stay off the central aisle and the stairs to Pink.
+SPOTS = {"Red": (2, 8), "Blue": (2, 5), "Yellow": (7, 5), "God": (5, 2)}
+RANGER_FACING = {"Red": "right", "Blue": "right", "Yellow": "left"}
 UP = [(4, y) for y in range(12, 5, -1)]
-PATHS = {"Blue": UP + [(3, 6), (2, 6), (1, 6), (1, 5), (1, 4), (2, 4)],
-         "Yellow": UP + [(5, 6), (6, 6), (7, 6), (8, 6), (8, 5), (8, 4), (7, 4), (6, 4)]}
+PATHS = {"Blue": UP + [(3, 6), (2, 6), SPOTS["Blue"]],
+         "Yellow": UP + [(5, 6), (6, 6), (7, 6), SPOTS["Yellow"]]}
 HALL = [
     "##########",
     "#........#",
     "#........#",
-    "####..####",
+    "###....###",
     "#........#",
-    "#.#...##.#",
     "#........#",
-    "#.#..###.#",
+    "#........#",
+    "#.#....#.#",
     "#........#",
     "####..####",
     "...#..#...",
@@ -169,6 +170,8 @@ HALL = [
     "..........",
     "....EE....",
 ]
+# Interior rock tiles on the original room art; the perimeter and statues stay.
+HALL_CLEARED_ROCKS = {3: (3, 6), 5: (2, 5, 6, 7), 7: (5, 6)}
 _tints = {}
 
 
@@ -222,16 +225,22 @@ RANGERS = {
                 again=["Being the Red Trooper is all about guts! Passion! Leaping into battle! "
                        "Unfortunately, I don't have any of that. Care for a card game instead?"]),
     "Blue": dict(name="Blue Trooper", flag="ranger_blue",
-                 talk=["I am the most intelligent Trooper! And also the most handsome."],
-                 again=["I am the most intelligent Trooper! And also the most handsome. Again?"]),
+                 talk=["I keep the team's duel records. Red asked me to stop underlining his losses."],
+                 again=["I reviewed our last duel.",
+                        "I've prepared a twenty-slide explanation of why it doesn't count."],
+                 win="I'll put that in the record. Pencil, obviously.",
+                 loss="That one counts. I've already written it in ink."),
     "Yellow": dict(name="Yellow Trooper", flag="ranger_yellow",
                    talk=["Today I'm the happy-go-lucky Trooper! Next week I get to trade places with Blue."],
                    again=["Still happy-go-lucky! One more, for luck?"]),
     # "God" and its flag are kept from when he was God Imakooky?, so old saves still know he was beaten
     "God": dict(name="Pink Trooper", flag="god_imakooky",
-                talk=["I am the Pink Trooper! I have all the powers of the other three Troopers! And also all of "
-                      "their weaknesses. Oh no, my back!"],
-                again=["All the powers of the Troopers! Oh no, my back! Again!"]),
+                talk=["They call me in when the other three lose. I see the procedure hasn't changed.",
+                      "Three styles, one deck. Getting down those stairs was the hard part."],
+                again=["You're back. Good. I finally came up with a better opener.",
+                       "For my deck, I mean. I'm still working on the entrance."],
+                win="You figured out all three styles. Next time, I'll bring one of my own.",
+                loss="There. Now I just have to get back up those stairs."),
 }
 ORDER = ["Red", "Blue", "Yellow", "God"]
 
@@ -252,6 +261,7 @@ class Ranger(map_npcs.ClubDuellist):
 
     def __init__(self):
         self.tile = SPOTS[self.kind]
+        self.facing = RANGER_FACING.get(self.kind, "down")
         self.name = RANGERS[self.kind]["name"]
         self.loaded_sprites = ranger_frames(self.kind)
         self.sprite = characters.NPC(self.tile[0] * T, self.tile[1] * T, self.loaded_sprites, self.facing)
@@ -269,6 +279,11 @@ class LakesideHall:
     def __init__(self):
         import ff_base
         img = pygame.image.load(os.path.join("assets", "maps", "normal club.png"))
+        # Extend the matching plank tiles across the vacated spots before scaling.
+        for y, columns in HALL_CLEARED_ROCKS.items():
+            plank = img.subsurface((4 * 16, y * 16, 16, 16)).copy()
+            for x in columns:
+                img.blit(plank, (x * 16, y * 16))
         self.bg_image = pygame.transform.scale(img, (img.get_width() * 4, img.get_height() * 4))
         self.obstacles = [pygame.Rect(x * T, y * T, T, T) for y, row in enumerate(HALL) for x, c in enumerate(row)
                           if c == "#"]
@@ -316,7 +331,7 @@ def _walk_in(ic, kind):
     audio.sfx("door")
 
     def arrive():
-        npc.sprite.facing_direction = "down"
+        npc.sprite.facing_direction = npc.facing
         npc.sprite.map_exit_change_facing()
     return [("overlay", lambda: ending.WalkCells(npc.sprite, PATHS[kind], arrive))]
 
@@ -339,7 +354,8 @@ def ranger_duel(inner_context, npc):
         import tournaments
         if result != "win":
             pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("Ha! The Troopers are victorious! ...That never happens.", info["name"], face),
+            line = info.get("loss", "Ha! The Troopers are victorious! ...That never happens.")
+            gt.insert([gt.say(line, info["name"], face),
                        gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
             return
         first = not pd.event_flags.get(info["flag"])
@@ -353,6 +369,8 @@ def ranger_duel(inner_context, npc):
             steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS[kind])
         if npc.kind == "Red":
             steps.insert(0, gt.say(RANGERS["Red"]["again"][0], info["name"], face))
+        elif info.get("win"):
+            steps.insert(0, gt.say(info["win"], info["name"], face))
         if first and npc.kind != "God":
             nxt = ORDER[ORDER.index(npc.kind) + 1]
             steps += [("call", lambda g2, k=nxt: g2.insert(_walk_in(inner_context, k)))]
