@@ -18,8 +18,9 @@ DUELLIST_MULTIPLIER = {
     "champion": (300, 200),
     "secret": (250, 150),
 }
-BOX_PACKS = 36  # keep the existing box size; apply 10% off to the full box
-BOX_PERCENT = 90
+BOX_PACKS = 36
+# Target about 2 / 6 / 9 / 10 / 13 first NPC wins after the starting purse.
+BOX_PRICES = {"easy": 1000, "normal": 1350, "hard": 1600, "veryhard": 2000, "imakooky": 2500}
 TOURNAMENTS = {
     "cup": (("standard", "standard", "champion"), 2),
     "dome": (("grand_master",) * 4 + ("champion",), 3),
@@ -44,7 +45,9 @@ def pack_price(pd=None):
 
 
 def box_price(pd=None, packs=BOX_PACKS):
-    return (pack_price(pd) * packs * BOX_PERCENT + 50) // 100
+    import difficulty
+    price = BOX_PRICES[difficulty.current(pd)]
+    return (price * packs + BOX_PACKS // 2) // BOX_PACKS
 
 
 def victory(role="standard", rematch=False, pd=None):

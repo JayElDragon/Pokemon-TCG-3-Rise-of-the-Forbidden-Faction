@@ -253,10 +253,14 @@ class Context:
         bg = self.collision_manager.background_image
         import overworld_paths
         if overworld_paths.handles(self.inner_context):
-            # Extend the sea outside the map; Neo uses a clean tile in sync with its in-map waves.
-            if type(self.map_holder.current_map).__name__ == "NeoContinent":
+            # Keep the wide-view sea in sync with the animation inside the map.
+            map_name = type(self.map_holder.current_map).__name__
+            if map_name == "NeoContinent":
                 import map_anim
                 tile = map_anim.neo_sea_border_tile()
+            elif map_name == "TcgIsland" and not self.player_data.currently_greyscale:
+                import map_anim
+                tile = map_anim.island_sea_border_tile(bg)
             else:
                 tile = bg.subsurface((0, 0, 64, 64))
             for y in range((oy % 64) - 64, display.H, 64):

@@ -32,7 +32,7 @@ GLOW = [(248, 248, 120), (248, 216, 32)]
 ROD = [(248, 216, 32), (248, 240, 104)]
 
 EFFECTS = {
-    "TcgIsland": [("wave", SEA, None)],
+    "TcgIsland": [("island_sea",)],
     "NeoContinent": [("neo_sea",)],
     "WaterClub": [("wave", POOL, (16, 32, 144, 100))],     # below the pipes along the top (user, 2026-12-16)
     "CutsceneWaterClub": [("wave", POOL, None)],
@@ -252,6 +252,75 @@ def _neo_sea_parts(bg):
     return out
 
 
+# TCG Island's little white caps are animated separately from its painted shoreline.
+# Looking at the full map keeps a crest next to a tile boundary from being torn in half.
+def _island_foam(tile, full, left, top):
+    crests = set()
+    w, h = full.get_size()
+    def colour(x, y):
+        if 0 <= x < w and 0 <= y < h:
+            return tuple(full.get_at((x, y)))[:3]
+        return SEA[0]
+    for y in (5, 13):
+        for x in range(1, 15):
+            if tuple(tile.get_at((x, y)))[:3] != SEA[1]:
+                continue
+            run = {(i, y + 1) for i in range(x-1, x+2)
+                   if tuple(tile.get_at((i, y+1)))[:3] == SEA[1]}
+            if len(run) not in (2, 3) or (x, y + 1) not in run:
+                continue
+            cap = run | {(x, y)}
+            around = {(a+dx, b+dy) for a, b in cap
+                      for dx, dy in ((1,0),(-1,0),(0,1),(0,-1))} - cap
+            if all(colour(left+a, top+b) in (SEA[0], _NEO_SPECK) for a, b in around):
+                crests.update(cap)
+    return crests
+
+
+def _island_frames(tile, crests):
+    backdrop = tile.copy()
+    for p in crests:
+        backdrop.set_at(p, SEA[0])
+    frames = []
+    for step in range(8):
+        frame = backdrop.copy()
+        for x, y in crests:
+            q = ((x - 2 * step) % 16, y)
+            if tuple(backdrop.get_at(q))[:3] == SEA[0]:
+                frame.set_at(q, SEA[1])
+        frames.append(pygame.transform.scale(frame, (16 * S, 16 * S)))
+    return frames
+
+
+def _island_sea_parts(bg):
+    full = pygame.transform.scale(bg, (bg.get_width() // S, bg.get_height() // S))
+    patterns, parts = {}, []
+    for top in range(0, full.get_height() - 15, 16):
+        for left in range(0, full.get_width() - 15, 16):
+            tile = full.subsurface((left, top, 16, 16))
+            crests = _island_foam(tile, full, left, top)
+            if not crests:
+                continue
+            key = (pygame.image.tobytes(tile, "RGB"), tuple(sorted(crests)))
+            if key not in patterns:
+                patterns[key] = _island_frames(tile, crests)
+            frames = patterns[key]
+            if (left, top) == (0, 0):
+                _cache["island_border"] = (bg, frames)
+            r = pygame.Rect(left * S, top * S, 16 * S, 16 * S)
+            parts.append((r, frames, WAVE_TICKS, 0))
+    return parts
+
+
+def island_sea_border_tile(bg):
+    """Use the in-map wave phase for the wide view beyond the western edge."""
+    cached = _cache.get("island_border")
+    if cached is not None and cached[0] is bg:
+        frames = cached[1]
+        return frames[(_tick[0] // WAVE_TICKS) % len(frames)]
+    return bg.subsurface((0, 0, 16 * S, 16 * S))
+
+
 def _glow_frames(bg, rect, strength):
     """A light, not a lit rectangle (user, 2026-12-16: "change the rectangles to LIGHTS"): a round pool of light
     centred on the lamp, brightest in the middle and fading to nothing at the edge of the ellipse inside the
@@ -356,6 +425,8 @@ def _build(bg, effects):
         kind = e[0]
         if kind == "neo_sea":
             parts.extend(_neo_sea_parts(bg))
+        elif kind == "island_sea":
+            parts.extend(_island_sea_parts(bg))
         elif kind == "wave":
             cols = set(tuple(c) for c in e[1])
             r = _region(bg, e[2])

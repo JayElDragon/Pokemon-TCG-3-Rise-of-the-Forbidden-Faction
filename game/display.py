@@ -12,6 +12,7 @@ Under pygbag (sys.platform "emscripten") it is a passthrough.
 """
 import os
 import sys
+from time import perf_counter
 
 import pygame
 
@@ -765,11 +766,52 @@ def _sync_android_page(real):
         pass
 
 
+# Sample actual presented frames, including Android's frame pacing, not simulation ticks.
+_fps = {"on": False, "start": None, "frames": 0, "text": None, "key": None, "font": None, "font_size": None, "rate": None}
+
+
+def set_fps_counter(enabled):
+    enabled = bool(enabled)
+    if enabled != _fps["on"]:
+        _fps.update(on=enabled, start=None, frames=0, rate=None, key=None, text=None)
+
+
+def _fps_overlay(surface):
+    if not _fps["on"] or surface is None:
+        return
+    now = perf_counter()
+    start = _fps["start"]
+    if start is None or now - start > 1.5:
+        _fps.update(start=now, frames=0, rate=None)
+    else:
+        _fps["frames"] += 1
+        if now - start >= 0.5:
+            _fps["rate"] = round(_fps["frames"] / (now - start))
+            _fps.update(start=now, frames=0)
+    size = max(15, min(38, round(min(surface.get_size()) / 27)))
+    key = (size, _fps["rate"])
+    if _fps["key"] != key:
+        if _fps["font_size"] != size:
+            if not pygame.font.get_init():
+                pygame.font.init()
+            _fps["font"] = pygame.font.Font(None, size)
+            _fps["font_size"] = size
+        label = "FPS %d" % _fps["rate"] if _fps["rate"] is not None else "FPS ..."
+        _fps.update(text=_fps["font"].render(label, True, (252, 246, 220)), key=key)
+    text = _fps["text"]
+    pad = max(3, size // 5)
+    rect = text.get_rect(topright=(surface.get_width() - 2 * pad, 2 * pad))
+    pygame.draw.rect(surface, (20, 17, 31), rect.inflate(2 * pad, pad), border_radius=pad)
+    surface.blit(text, rect)
+
+
 def _flip():
     _state["hd"] = []                  # HD cards are asked for frame by frame
     if _ROT["angle"]:
         real = pygame.display.get_surface()
         real.blit(pygame.transform.rotate(_state["window"], _ROT["angle"]), (0, 0))
+    if _fps["on"]:
+        _fps_overlay(pygame.display.get_surface())
     pygame.display.flip()
 
 
@@ -812,6 +854,8 @@ def present(notification=None):
     if WEB:
         if notification:
             notification(_state["surface"], _state["surface"].get_rect())
+        if _fps["on"]:
+            _fps_overlay(_state["surface"])
         pygame.display.flip()
         return
     real = pygame.display.get_surface()
