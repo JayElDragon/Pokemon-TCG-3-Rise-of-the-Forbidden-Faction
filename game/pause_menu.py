@@ -431,10 +431,10 @@ class PauseMenu:
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
-                  "Game Boy Color picture alone. Turn your phone upright to play it like a Game Boy.",
+                  "Game Boy Color picture alone. Use View to switch the layout on Android.",
         "hdcards": "HD: sharp card pictures in duels, the deck editor, packs and the album. Normal: lighter, "
                    "for a smoother game on slower phones.",
-        "orient": "How you hold the phone. Horizontal: sideways. Vertical: upright, like a Game Boy.",
+        "orient": "Lock the Android view. Horizontal stays sideways. Vertical stays upright.",
         "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
                  "Off: never.",
         "touchedit": "Move the buttons on the screen, change their size and how see-through they are.",
@@ -558,7 +558,7 @@ class PauseMenu:
         key = self.OPTIONS[self.option_index][0]
         import options
         import display
-        if key == "orient" and options.VALUES["orient"] != display.VIEW_AT_START:
-            U.gbc_help(s, "View mode will change on the next restart", (4, 456, 632, 116))
+        if key == "orient" and display.ANDROID and options.VALUES["orient"] != display.VIEW:
+            U.gbc_help(s, "Save Options to lock this view.", (4, 456, 632, 116))
         else:
             U.gbc_help(s, self.OPTION_HELP[key], (4, 456, 632, 116))

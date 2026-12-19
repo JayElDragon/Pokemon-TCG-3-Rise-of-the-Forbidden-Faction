@@ -161,6 +161,24 @@ class Row:
         self.tag, self.tag_col = "", (255, 255, 255)     # "Weakness! x2" / "Resistance: -30"
 
 
+def power_notice(card, mon=None):
+    """Name and activation hint for the power printed on the selected card."""
+    power = getattr(card, "power", None)
+    if not power or not power.name:
+        return None
+    import tcg.text as T
+    from tcg.engine import ACTIVE_POWERS, XP
+    kind = getattr(card, "powerKind", None)
+    if kind in ACTIVE_POWERS or kind in XP.ACTIVE:
+        state = "Manual"
+    elif kind == "energyBurn" and mon and (mon.status.asleep or mon.status.confused
+                                            or mon.status.paralyzed or mon.effects.noPower):
+        state = "Blocked"
+    else:
+        state = "Automatic"
+    return T.clean(power.name), state
+
+
 class AttackPicker:
     """Your Active (or a Benched Pokemon with a Power) zoomed in with what it can do."""
     zoomview = True
@@ -298,6 +316,7 @@ class AttackPicker:
                 U.text(s, "Free", (x, rr.centery - 9), U.F24, (200, 220, 230))
                 x += 40
             nx = x + 8 if r.cost or r.kind in ("attack", "retreat") else rr.x + 18
+            label_w = rr.right - nx - (70 if r.right else 12)
             colr = (248, 248, 240) if r.enabled else (170, 170, 176)
             sub = r.note and ("Not enough Energy" if "Energy" in r.note else r.note)
             sub_col = (210, 214, 220)
@@ -305,9 +324,9 @@ class AttackPicker:
                 sub = r.tag + ("  -  " + sub if sub else "")
                 sub_col = r.tag_col
             ny = rr.centery - (26 if sub else 13)
-            italic(s, U.fit(r.label, U.F24, rr.right - nx - 70), (nx, ny), U.F24, colr)
+            italic(s, U.fit(r.label, U.F24, label_w), (nx, ny), U.F24, colr)
             if sub:
-                U.text(s, U.fit(sub, U.F24, rr.right - nx - 70), (nx, ny + 27), U.F24, sub_col)
+                U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + 27), U.F24, sub_col)
             if r.right:
                 dcol = r.tag_col if r.tag else (248, 248, 240)
                 italic(s, r.right, (rr.right - 14 - U.F32.size(r.right)[0], rr.centery - 17), U.F32,
@@ -404,83 +423,192 @@ def italic(s, txt, pos, font, col):
 
 
 class CardView:
-    """A card zoomed to the middle so it can be read. Left/right (or a swipe) flips through `cards`."""
+    """A read-only card sheet: left/right changes card, up/down changes section."""
     zoomview = True
+    card_rect = pygame.Rect(20, 104, 224, 310)
+    panel_rect = pygame.Rect(258, 20, 364, 486)
+    prev_rect = pygame.Rect(20, 435, 68, 42)
+    next_rect = pygame.Rect(176, 435, 68, 42)
+    back_rect = pygame.Rect(244, 520, 152, 38)
 
-    def __init__(self, cards, index, start_rect=None):
-        self.cards = cards            # [(card, mon or None, help text, board rect or None)]
-        self.index = index
+    use_rect = pygame.Rect(453, 520, 169, 38)
+
+    def __init__(self, cards, index, start_rect=None, powers=()):
+        self.cards, self.index = cards, index
+        self.powers = powers
         self.t0 = pygame.time.get_ticks()
         self.start = pygame.Rect(start_rect) if start_rect else None
-        self.card_rect = pygame.Rect(320 - (CARD[0] + 16) // 2, 30, CARD[0] + 16, CARD[1] + 16)
         self.swipe_from = None
+        self.section = self.page = 0
+        self._sections = self.sections()
         audio.sfx("select")
+
+    def sections(self):
+        import tcg.text as T
+        c, mon, help_text, _r = self.cards[self.index]
+        if not c or c.kind != "pokemon":
+            return [("Details", [("", T.clean((c.text if c else "") or help_text), (), "")])]
+        data = [("Stats", [])]
+        if c.attacks:
+            data.append(("Attacks", [(T.clean(a.name), T.clean(a.text or "No extra effect."),
+                                      a.cost or (), T.clean(str(a.damage or ""))) for a in c.attacks]))
+        notice = power_notice(c, mon)
+        if notice:
+            name, state = notice
+            data.append(("Power", [(name, T.clean(c.power.text or "No description available."), (), state)]))
+        if mon is not None:
+            statuses = ", ".join(T.t("st." + st) for st in mon.conditions()) or "None"
+            attached = ", ".join(T.clean(T.card_name(e)) for e in mon.energy) or "None"
+            tools = ", ".join(T.clean(T.card_name(t.card)) for t in mon.tools) or "None"
+            data.append(("In play", [("Status", statuses, (), ""), ("Attached Energy", attached, (), ""),
+                                     ("Tools", tools, (), "")]))
+        return data
+
+    def tabs(self):
+        w = (self.panel_rect.w - 24) // len(self._sections)
+        return [pygame.Rect(270 + i * w, 83, w - 4, 42) for i in range(len(self._sections))]
 
     def flip(self, d):
         if len(self.cards) > 1:
             self.index = (self.index + d) % len(self.cards)
+            current = self._sections[self.section][0]
+            self._sections = self.sections()
+            self.section = next((i for i,s in enumerate(self._sections) if s[0] == current), 0)
+            self.page = 0
             self.start = None
             self.t0 = pygame.time.get_ticks() - 300
             audio.sfx("move")
 
+    def select_section(self, index):
+        if index != self.section:
+            self.section, self.page = index, 0
+            audio.sfx("move")
+
+    def sheet_rows(self):
+        rows = []
+        for heading, text, cost, side in self._sections[self.section][1]:
+            lines = U.wrap(text, U.F24, 316)
+            for off in range(0, max(1, len(lines)), 7):
+                rows.append((heading + (" (cont.)" if off else "") if heading else "",
+                             lines[off:off + 7], cost if not off else (), side if not off else ""))
+        return rows
+
+    def available_power(self):
+        card, mon, _, _ = self.cards[self.index]
+        if self._sections[self.section][0] != "Power" or mon is None:
+            return ()
+        return tuple(a for a in self.powers if a.target is mon and a.pkind == card.powerKind)
+
+    def use_power(self, actions):
+        audio.sfx("select")
+        return ("act", actions[0]) if len(actions) == 1 else ("power_choices", actions)
+
     def handle(self, presses, taps, swipe=None):
         for b in presses:
-            if b in ("left", "up"):
-                self.flip(-1)
-            elif b in ("right", "down"):
-                self.flip(1)
-            elif b in ("affirm", "cancel", "start"):
+            if b in ("left", "right"):
+                self.flip(-1 if b == "left" else 1)
+            elif b in ("up", "down"):
+                self.select_section((self.section + (-1 if b == "up" else 1)) % len(self._sections))
+            elif b in ("cancel", "start"):
                 return ("cancel",)
+            elif b == "affirm":
+                pages = len(self.sheet_rows())
+                actions = self.available_power()
+                if pages > 1 and (not actions or self.page < pages - 1):
+                    self.page = (self.page + 1) % pages
+                elif actions:
+                    return self.use_power(actions)
+                else:
+                    return ("cancel",)
         if swipe:
             self.flip(-1 if swipe > 0 else 1)
             return None
         for pos in taps:
-            if len(self.cards) > 1 and pos[1] < 400 and pos[0] < self.card_rect.x:
+            if self.back_rect.collidepoint(pos):
+                return ("cancel",)
+            actions = self.available_power()
+            if actions and self.use_rect.collidepoint(pos):
+                return self.use_power(actions)
+            if len(self.cards) > 1 and self.prev_rect.collidepoint(pos):
                 self.flip(-1)
-                return None
-            if len(self.cards) > 1 and pos[1] < 400 and pos[0] > self.card_rect.right:
+            elif len(self.cards) > 1 and self.next_rect.collidepoint(pos):
                 self.flip(1)
-                return None
-            return ("cancel",)
+            else:
+                for i, r in enumerate(self.tabs()):
+                    if r.collidepoint(pos):
+                        self.select_section(i)
+                        break
+                else:
+                    pages = len(self.sheet_rows())
+                    if pages > 1 and self.panel_rect.collidepoint(pos) and pos[1] >= 438:
+                        self.page = (self.page + 1) % pages
         return None
 
     def draw(self, s, now):
+        import tcg.text as T
+        dim_picker_backdrop(s, 1.0)
+        c, mon, _help, _r = self.cards[self.index]
         t = (now - self.t0) / 300.0
-        dim_picker_backdrop(s, min(1.0, t * 2))
-        card, mon, help_text, _r = self.cards[self.index]
-        cr = lerp_rect(self.start, self.card_rect, ease_back(t)) if self.start else self.card_rect
-        k = (math.sin(now / 300.0) + 1) / 2
-        glow(s, cr, pal(getattr(card, "type", None))[1], 25,
-             ease_out(t) * (0.72 + 0.20 * k), shape=self.card_rect.size if t >= 1 else None)
-        draw_card(s, card, cr, hd=t >= 2)
-        if 0.5 < t < 2:
-            shine(s, cr, (t - 0.5) / 1.5)
-        # the strip under the card: HP and conditions of a Pokemon in play
-        y = 390
-        if mon is not None:
-            chips = ["%d/%d HP" % (mon.hp_left, mon.max_hp)] + [c.capitalize() for c in mon.conditions()]
-            x = 320 - sum(U.F24.size(c)[0] + 26 for c in chips) // 2
-            for i, c in enumerate(chips):
-                w = U.F24.size(c)[0] + 18
-                pygame.draw.rect(s, (40, 46, 90) if i == 0 else (120, 40, 60), (x, y, w, 30), border_radius=8)
-                U.text(s, c, (x + 9, y + 3), U.F24, (248, 248, 240))
-                x += w + 8
-            if mon.energy_types:
-                ex = 320 - len(mon.energy_types[:12]) * 11
-                for typ in mon.energy_types[:12]:
-                    s.blit(U.energy_icon(typ, 20), (ex, y + 36))
-                    ex += 22
-        if len(self.cards) > 1:                  # arrows: there are more cards to flip to
-            bob = int(abs(math.sin(now / 200.0)) * 4)
-            for side, x in ((-1, self.card_rect.x - 30 - bob), (1, self.card_rect.right + 14 + bob)):
-                cy = self.card_rect.centery
-                pts = [(x + (16 if side < 0 else 0), cy - 14), (x + (0 if side < 0 else 16), cy),
-                       (x + (16 if side < 0 else 0), cy + 14)]
-                pygame.draw.polygon(s, (248, 200, 48), pts)
-                pygame.draw.polygon(s, (8, 16, 32), pts, 2)
-            U.text(s, "%d/%d" % (self.index + 1, len(self.cards)), (self.card_rect.right + 4, 8), U.F24,
-                   (200, 200, 220), right=True)
-        info_panel(s, help_text or "", mon)
+        cr = lerp_rect(self.start, self.card_rect, ease_out(t)) if self.start else self.card_rect
+        color = pal(getattr(c, "type", None))[1]
+        glow(s, cr, color, 16, min(0.7, ease_out(t)), shape=self.card_rect.size if t >= 1 else None)
+        draw_card(s, c, cr, hd=t >= 1)
+        gold, paper, muted = (244, 212, 115), (244, 244, 250), (174, 194, 222)
+        if len(self.cards) > 1:
+            for r, txt in ((self.prev_rect, "<"), (self.next_rect, ">")):
+                pill(s, r, (28, 35, 70), gold)
+                U.text(s, txt, (r.centerx, r.y + 3), U.F32, paper, center=True)
+            U.text(s, "%d/%d" % (self.index + 1, len(self.cards)), (132, 443), U.F24, muted, center=True)
+        pill(s, self.panel_rect, (17, 22, 43), gold, 3)
+        name = T.clean(T.card_name(c)) if c else "Card"
+        U.text(s, U.fit(name, U.F40, 296), (274, 29), U.F40, paper)
+        if c and c.kind == "pokemon":
+            s.blit(U.energy_icon(c.type, 32), (578, 36))
+        for i, r in enumerate(self.tabs()):
+            selected = i == self.section
+            pill(s, r, (52, 62, 132) if selected else (26, 32, 59), gold if selected else (73, 89, 125))
+            U.text(s, U.fit(self._sections[i][0], U.F24, r.w - 8), (r.centerx, r.y + 8),
+                   U.F24, paper if selected else muted, center=True)
+        if self._sections[self.section][0] == "Stats":
+            stage = ("Basic", "Stage 1", "Stage 2")[max(0, min(2, c.stage or 0))]
+            hp = ("%d/%d" % (mon.hp_left, mon.max_hp)) if mon else str(c.hp)
+            rc = len(c.retreat) if isinstance(c.retreat, (tuple, list)) else c.retreat or 0
+            stats = [("Type", c.type, c.type), ("Stage", stage, None), ("HP", hp, None),
+                     ("Weakness", c.weakness or "None", c.weakness), ("Resistance", c.resistance or "None", c.resistance),
+                     ("Retreat", str(rc) if rc else "Free", "Colorless" if rc else None)]
+            for i, (key,value,typ) in enumerate(stats):
+                r = pygame.Rect(273 + (i%2)*170, 142 + (i//2)*90, 160, 78)
+                pill(s, r, (27, 35, 64), (70, 85, 122))
+                U.text(s, key, (r.x + 10, r.y + 8), U.F24, muted)
+                if typ:
+                    s.blit(U.energy_icon(typ, 24), (r.x + 10, r.y + 44))
+                vx = r.x + (40 if typ else 10)
+                U.text(s, U.fit(value, U.F32, r.right-vx-6), (vx, r.y + 39), U.F32, paper)
+            if c.evolvesFrom:
+                U.text(s, U.fit("Evolves from " + T.clean(c.evolvesFrom), U.F24, 328), (277, 423), U.F24, gold)
+        else:
+            rows = self.sheet_rows()
+            if rows:
+                heading, lines, cost, side = rows[self.page]
+                if heading:
+                    U.text(s, U.fit(heading, U.F32, 322), (277, 146), U.F32, gold)
+                x = 277
+                for typ in cost:
+                    s.blit(U.energy_icon(typ, 24), (x, 190))
+                    x += 29
+                if side:
+                    U.text(s, side, (595, 188), U.F24, muted, right=True)
+                for i, line in enumerate(lines):
+                    U.text(s, line, (277, 228 + i * 29), U.F24, paper)
+                if len(rows) > 1:
+                    r = pygame.Rect(276, 440, 330, 43)
+                    pill(s, r, (42, 54, 105), gold)
+                    U.text(s, "Next  %d/%d" % (self.page + 1, len(rows)), (r.centerx, 450), U.F24, paper, center=True)
+        pill(s, self.back_rect, (39, 70, 156), gold)
+        U.text(s, "Back", (self.back_rect.centerx, self.back_rect.y + 4), U.F24, paper, center=True)
+        if self.available_power():
+            pill(s, self.use_rect, (32, 98, 59), gold)
+            U.text(s, "Use Power", (self.use_rect.centerx, self.use_rect.y + 4), U.F24, paper, center=True)
 
 
 class Hero:
@@ -709,9 +837,9 @@ class SetupPicker:
     def __init__(self, cards, ids, bench=False, picked=None):
         self.cards, self.ids, self.bench = cards, ids, bench
         self.picked = set(picked or ())
-        self.index = 0
-        self.t0 = pygame.time.get_ticks()
         n = len(cards)
+        self.index = n if bench else 0   # confirm the preselected Bench with one press
+        self.t0 = pygame.time.get_ticks()
         gap = min(124, (600 - self.W) // max(1, n - 1)) if n > 1 else 0
         x0 = 320 - (gap * (n - 1) + self.W) // 2
         self.rects = [pygame.Rect(x0 + i * gap, 200, self.W, self.H) for i in range(n)]
@@ -803,6 +931,9 @@ class SetupPicker:
             on = self.index == len(self.cards)
             pill(s, self.done_rect, (40, 120, 60) if on else (24, 60, 36), (248, 220, 120) if on else (120, 200, 140))
             U.text(s, "Done", (self.done_rect.centerx, self.done_rect.y + 8), U.F32, (248, 248, 240), center=True)
+            if on:
+                import board_gbc as B
+                B.pointer(s, (self.done_rect.centerx, self.done_rect.top - 2), down=True, px=2)
         cur = self.cards[self.index] if self.index < len(self.cards) else None
         if cur is not None:
             help_ = T.clean(T.card_name(cur)) + (": tap to put it on or off the Bench." if self.bench else

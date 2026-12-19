@@ -155,52 +155,101 @@ def _canvas_layout():
         _state["crect"] = _pic_fit((cw, ch), (ww, wh))
 
 
-VIEW_AT_START = 0          # the View option as the game started with it: 0 Horizontal, 1 Vertical
+VIEW = 0                  # 0 Horizontal, 1 Vertical. Android does not follow the sensor.
+_SDL_ORIENTATION = ("LandscapeLeft", "Portrait")
+_SDL_HINT = b"SDL_IOS_ORIENTATIONS"   # the SDL2 hint also used by its Android backend
+_android_sdl = None
+_orientation_error = False
 
 
 def _view_hint():
-    """Read the View option straight from the options file (options.py can't load before the window) and tell
-    SDL which ways the screen may turn."""
-    global VIEW_AT_START
+    """Load the saved view before SDL opens the fullscreen window."""
+    global VIEW
     try:
         import json
         d = os.environ.get("ANDROID_PRIVATE") or os.path.expanduser("~")
         with open(os.path.join(d, ".pokemon_tcg_gb3_options.json"), encoding="utf8") as f:
-            VIEW_AT_START = 1 if int(json.load(f).get("orient", 0)) == 1 else 0
-    except Exception:
-        VIEW_AT_START = 0
-    os.environ["SDL_IOS_ORIENTATIONS"] = "LandscapeLeft LandscapeRight"   # the app always stays sideways
+            VIEW = int(json.load(f).get("orient", 0) == 1)
+    except (OSError, ValueError, TypeError, AttributeError):
+        VIEW = 0
+    _apply_android_lock()
 
 
-def set_orientation(portrait):
-    """Lock the Android screen upright or sideways (Activity.setRequestedOrientation through JNI, from ctypes:
-    there is no pyjnius in this build). A failure only leaves the screen free to turn."""
+def _apply_android_lock():
+    """Use the fixed Activity orientation and prevent SDL from enabling sensor rotation."""
+    global _android_sdl, _orientation_error
+    if not ANDROID or WEB:
+        return False
+    hint = _SDL_ORIENTATION[VIEW]
+    os.environ[_SDL_HINT.decode("ascii")] = hint
     try:
         import ctypes
-        sdl = ctypes.CDLL("libSDL2.so")
-        sdl.SDL_AndroidGetJNIEnv.restype = ctypes.c_void_p
-        sdl.SDL_AndroidGetActivity.restype = ctypes.c_void_p
+        P, V, I = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int
+        if _android_sdl is None:
+            sdl = ctypes.CDLL("libSDL2.so")
+            sdl.SDL_SetHintWithPriority.argtypes = (V, V, I)
+            sdl.SDL_SetHintWithPriority.restype = I
+            sdl.SDL_AndroidGetJNIEnv.argtypes = ()
+            sdl.SDL_AndroidGetJNIEnv.restype = P
+            sdl.SDL_AndroidGetActivity.argtypes = ()
+            sdl.SDL_AndroidGetActivity.restype = P
+            _android_sdl = sdl
+        sdl = _android_sdl
+        sdl.SDL_SetHintWithPriority(_SDL_HINT, hint.encode("ascii"), 2)    # SDL_HINT_OVERRIDE
         env = sdl.SDL_AndroidGetJNIEnv()
+        if not env:
+            return False
         act = sdl.SDL_AndroidGetActivity()
-        if not env or not act:
-            return
-        fns = ctypes.cast(ctypes.cast(env, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-        P, V = ctypes.c_void_p, ctypes.c_char_p
+        if not act:
+            return False
+        fns = ctypes.cast(ctypes.cast(env, ctypes.POINTER(P))[0], ctypes.POINTER(P))
 
         def fn(i, res, *args):
             return ctypes.CFUNCTYPE(res, *args)(fns[i])
+
+        ExceptionClear = fn(17, None, P)
+        DeleteLocalRef = fn(23, None, P, P)
         GetObjectClass = fn(31, P, P, P)
         GetMethodID = fn(33, P, P, P, V, V)
         CallVoidMethodA = fn(63, None, P, P, P, P)
-        DeleteLocalRef = fn(23, None, P, P)
-        cls = GetObjectClass(env, act)
-        put = GetMethodID(env, cls, b"setRequestedOrientation", b"(I)V")
-        arg = (ctypes.c_longlong * 1)(7 if portrait else 6)     # SENSOR_PORTRAIT / SENSOR_LANDSCAPE
-        CallVoidMethodA(env, act, put, ctypes.cast(arg, P))
-        DeleteLocalRef(env, cls)
-        DeleteLocalRef(env, act)
+        ExceptionCheck = fn(228, ctypes.c_ubyte, P)
+        cls = None
+        try:
+            cls = GetObjectClass(env, act)
+            put = GetMethodID(env, cls, b"setRequestedOrientation", b"(I)V") if cls else None
+            if not put:
+                if ExceptionCheck(env):
+                    ExceptionClear(env)
+                return False
+            class JValue(ctypes.Union):
+                _fields_ = [("i", I), ("j", ctypes.c_int64)]
+            arg = JValue(i=VIEW)     # ActivityInfo: LANDSCAPE=0, PORTRAIT=1 (not SENSOR_*).
+            CallVoidMethodA(env, act, put, ctypes.cast(ctypes.pointer(arg), P))
+            if ExceptionCheck(env):
+                ExceptionClear(env)
+                return False
+            return True
+        finally:
+            if cls:
+                DeleteLocalRef(env, cls)
+            DeleteLocalRef(env, act)
     except Exception as e:
-        print("orientation:", e)
+        if not _orientation_error:
+            print("orientation:", e)
+            _orientation_error = True
+        return False
+
+
+def set_view(view):
+    """Apply a saved choice live. PC and browser windows remain resizable."""
+    global VIEW
+    if not ANDROID or WEB:
+        return
+    view = int(view == 1)
+    if VIEW != view:
+        VIEW = view
+        _apply_android_lock()
+        _sync_android_page(pygame.display.get_surface())
 
 
 def _logical(ws):
@@ -217,7 +266,7 @@ def _logical(ws):
         hd = 1
     if hd:          # Cards: HD - always the screen's own pixels: switching on each HD screen went black (2026-12-17)
         return (w, h)
-    short = 576 if not VIEW_AT_START else 720     # 576: the 640x576 picture fits 1:1; upright it must fit across
+    short = 576 if not VIEW else 720     # 576: the 640x576 picture fits 1:1; upright it must fit across
     if min(w, h) <= short:
         return (w, h)
     k = short / float(min(w, h))
@@ -249,6 +298,7 @@ def init():
             _view_hint()
             _state["full"] = True
             _state["window"] = _open_android()
+            _apply_android_lock()   # SDL also requests an orientation while creating the window.
 
         else:
             _state["window"] = pygame.display.set_mode((W, H), pygame.RESIZABLE)
@@ -380,8 +430,9 @@ def frame_rect():
 
 
 def eff_mode():
-    """The Screen option as it applies now: a window held upright (any phone, just by turning it) is always the
-    Game Boy layout, 3: the picture at the top, the touch buttons under it (user, 2026-12-16)."""
+    """Horizontal uses Screen; Vertical uses the upright Game Boy layout."""
+    if ANDROID and not WEB:
+        return 3 if VIEW else MODE
     w = _state["window"]
     if w is not None and not WEB:
         ww, wh = w.get_size()
@@ -506,6 +557,9 @@ def handle(events):
         return events
     out = []
     for e in events:
+        if ANDROID and e.type in (getattr(pygame, "APP_DIDENTERFOREGROUND", -1),
+                                  getattr(pygame, "WINDOWRESTORED", -1)):
+            _apply_android_lock()
         if e.type in (pygame.VIDEORESIZE, getattr(pygame, "WINDOWSIZECHANGED", -1),
                       getattr(pygame, "APP_DIDENTERFOREGROUND", -1), getattr(pygame, "WINDOWRESTORED", -1)):
             _layout()
@@ -675,18 +729,40 @@ _ROT = {"angle": 0}
 
 
 def _rotation(real):
-    """0, or the angle to turn the game's page by: when the View option locks the game sideways (or upright) and
-    the phone didn't turn (the lock is only a request to Android: some phones ignore it, user's tester
-    2026-12-16), the game draws the way the option says and turns the whole page itself."""
+    """Keep the selected page orientation even if Android ignores its Activity lock."""
     a = 0
-    if real is not None and ANDROID and VIEW_AT_START:
+    if real is not None and ANDROID and not WEB:
         rw, rh = real.get_size()
-        if VIEW_AT_START == 1 and rw > rh:
-            a = 90                       # Vertical: the page turned, the phone held upright
-        elif VIEW_AT_START == 0 and rh > rw:
+        if VIEW == 1 and rw > rh:
+            a = 90
+        elif VIEW == 0 and rh > rw:
             a = -90
     _ROT["angle"] = a
     return a
+
+
+def _sync_android_page(real):
+    """Make the presentation surface and input layout agree before handling a tap."""
+    if real is None or not ANDROID or WEB:
+        return
+    rot = _rotation(real)
+    rw, rh = real.get_size()
+    old = _state["window"]
+    if rot:
+        if old is None or old is real or old.get_size() != (rh, rw):
+            _state["window"] = pygame.Surface((rh, rw)).convert()
+        elif _state.get("laid_for") == (rh, rw):
+            return
+    elif old is real and _state.get("laid_for") == (rw, rh):
+        return
+    else:
+        _state["window"] = real
+    _layout()
+    try:
+        import controls
+        controls._s["layout_for"] = None
+    except ImportError:
+        pass
 
 
 def _flip():
@@ -699,10 +775,15 @@ def _flip():
 
 def unrotate(events):
     """Touches and clicks on the real screen, turned into the game's turned page (see _rotation)."""
+    if not ANDROID or WEB:
+        return events
+    real = pygame.display.get_surface()
+    if real is None:
+        return events
+    _sync_android_page(real)
     a = _ROT["angle"]
     if not a:
         return events
-    real = pygame.display.get_surface()
     rw, rh = real.get_size()
     out = []
     for e in events:
@@ -743,31 +824,13 @@ def present(notification=None):
             ws = real.get_size()
         if _logical(ws) != real.get_size() and ws[0] > 0 and ws[1] > 0:
             real = _open_android()
-            if _state["window"] is not None and _ROT["angle"] == 0:
-                _state["window"] = real
+            _apply_android_lock()
             _state["laid_for"] = None
-    rot = _rotation(real)
-    if real is not None and rot:
-        # the View option asks for the other way than the phone is: the game draws on a turned page (_rotation)
-        rw, rh = real.get_size()
-        if _state["window"] is real or _state["window"].get_size() != (rh, rw):
-            _state["window"] = pygame.Surface((rh, rw)).convert()
-            _layout()
-            try:
-                import controls
-                controls._s["layout_for"] = None
-            except Exception:
-                pass
+    if ANDROID:
+        _sync_android_page(real)
     elif real is not None and (real is not _state["window"] or real.get_size() != _state.get("laid_for")):
-        # back from Home or turned: Android can hand over a new window without a resize event (and the same
-        # surface object can change size, so the size it was laid out for is kept)
         _state["window"] = real
         _layout()
-        try:
-            import controls
-            controls._s["layout_for"] = None
-        except Exception:
-            pass
     win, surf, r = _state["window"], _state["surface"], _state["rect"]
     c = _state.get("canvas")
     if c is not None:                       # the wide canvas fills the screen

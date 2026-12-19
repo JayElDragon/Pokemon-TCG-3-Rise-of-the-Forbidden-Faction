@@ -852,11 +852,27 @@ Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
 
 # Ishihara's house (the owner is away; Tammy looks after his card library)
 Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3", portrait_file="neo/tammy_ishihara.png")
-Kit = club_duellist("Kit", 12, None, (8, 10), "left", [
-    "I asked Jay for a duel. He said, 'Nah, I'd win.' Then he turned the music back up.",
-    "Anyway, my Bug Pokemon are up for a duel. Wanna play? Just keep it quiet."],
-    won="Aww... my bugs need to grow up a little more.",
-    lost="See? Bugs are the best! Told you!", sheet="GB3")
+
+
+class Kit(ClubDuellist):
+    name = "Kit"
+    tile = (8, 10)
+    facing = "left"
+    sprite_row = 12
+    portrait_sheet = "GB3"
+    portrait_cell = None
+    portrait_file = "neo/kit_ishihara.png"
+    text = [
+        "I asked Jay for a duel. He said, 'Nah, I'd win.' Then he turned the music back up.",
+        "Anyway, my Bug Pokemon are up for a duel. Wanna play? Just keep it quiet.",
+    ]
+    won = "Aww... my bugs need to grow up a little more."
+    lost = "See? Bugs are the best! Told you!"
+
+    def __init__(self):
+        super().__init__()
+        self.sprite.still = True
+
 
 
 class RivalRolando(ClubDuellist):

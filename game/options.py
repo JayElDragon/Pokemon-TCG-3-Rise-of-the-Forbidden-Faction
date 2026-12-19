@@ -19,9 +19,8 @@ DEFAULTS = {"music": 7, "sfx": 8, "text": 1, "duel": 1, "screen": 0, "wide16": 1
             "unlimited": 0, "level": 0, "orient": 0, "hdcards": 1, "trophy_alerts": 1}
 TOUCH = ["On", "Auto", "Off"]                    # controls.TOUCH_MODES
 SCREENS = ["Full", "4:3", "10:9"]          # display.SCREEN_MODES (held upright: Game Boy layout by itself)          # display.SCREEN_MODES
-# the view: Auto turns with the phone, Horizontal / Vertical lock it; read at start-up (display.init), so a change
-# shows on the next restart (user, 2026-12-16)
-VIEWS = ["Horizontal", "Vertical"]       # the app stays sideways; Vertical: the game turns its own page (display)
+# Android view: fixed on startup and reapplied after saving Options.
+VIEWS = ["Horizontal", "Vertical"]
 CARDS = ["Normal", "HD"]                 # HD scans for the big cards (display.hd_card); Normal is lighter
 VALUES = dict(DEFAULTS)
 
@@ -94,6 +93,8 @@ def load():
         print("options:", e)
     clamp()
     apply()
+    import display
+    display.set_view(VALUES["orient"])
 
 
 def save():
@@ -105,6 +106,9 @@ def save():
         else:
             with open(OPTIONS_FILE, "w", encoding="utf8") as f:
                 f.write(s)
+        # Persist first, in case Android recreates the Activity for the new orientation.
+        import display
+        display.set_view(VALUES["orient"])
     except Exception as e:
         print("options:", e)
 

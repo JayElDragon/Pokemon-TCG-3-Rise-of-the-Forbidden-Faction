@@ -253,6 +253,7 @@ class Context:
         self.zoom = None
         self.hero = None
         self.callouts = []
+        self.power_toasts = []
         self.glide = {}          # hand cards: where each one is drawn now, easing to where it belongs
         self.ptr = None          # the pointing hand, easing between targets
         self.fx = None
@@ -313,16 +314,19 @@ class Context:
             self.bg_cache[bg] = img
         self.background = self.bg_cache[bg]
         import tcg_decks as TD
-        player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], d["opponent_deck"],
-                                                               d.get("difficulty", "standard"))
         import difficulty as save_difficulty
         from tcg.ai_profiles import opponent_variant, personality
+        from tcg.npc_difficulty_decks import select
         level = save_difficulty.current()
-        style = personality(self.opp_name, TD.CLUB_OF.get(self.opp_name), opponent_deck)
-        # Preserve scripted mirror/custom battles; only tune known NPC or rival lists.
+        raw = d["opponent_deck"]
         authored = TD.NPC_DECKS.get(self.opp_name)
-        if (authored and d["opponent_deck"] == authored[1]) or (
-                self.opp_name == "Rolando" and any(d["opponent_deck"] == dk for _, dk in TD.RIVAL_DECKS)):
+        candidate, replaced = select(self.opp_name, level, raw, authored)
+        player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], candidate,
+                                                               d.get("difficulty", "standard"))
+        source = (TD.forbidden_sit_out(raw) if TD.unlimited() == 2 else raw) if replaced else opponent_deck
+        style = personality(self.opp_name, TD.CLUB_OF.get(self.opp_name), source)
+        if not replaced and ((authored and raw == authored[1]) or (
+                self.opp_name == "Rolando" and any(raw == dk for _, dk in TD.RIVAL_DECKS))):
             opponent_deck = opponent_variant(opponent_deck, level, style)
         ai = AIController(level, personality=style, veteran=difficulty == "hard")
         ai.on_think = self.ai_think
@@ -646,6 +650,12 @@ class Context:
             t += 0.05
         self.notice = None
 
+    def announce_power(self, p, card):
+        notice = DZ.power_notice(card)
+        if p.idx == 0 and notice:
+            name, how = notice
+            self.power_toasts.append([T.clean(card.name), name, how, None])
+
     async def on_evolve(self, p, m, card):
         audio.sfx("evolve")
         if p.idx == 1:
@@ -657,6 +667,7 @@ class Context:
         if r is not None:
             self.anim("evolve", 1.0, rect=r, card=card)
             await wait(1.0)
+        self.announce_power(p, card)
 
     async def on_attach(self, p, m, card):
         # Tools have their own trainer/boost animation. Only genuine Energy
@@ -680,6 +691,7 @@ class Context:
         self.anim("fly", 0.4, card=card, start=DA.HAND[p.idx], end=DA.bench_slot(p.idx, len(p.bench)), size=(80, 100),
                   lift=30, ease=True)
         await wait(0.4)
+        self.announce_power(p, card)
 
     async def on_retreat(self, p):
         audio.sfx("retreat")
@@ -763,7 +775,7 @@ class Context:
             e.check = c.uid in self.bench_pick   # drawn as a tick box (the pixel font has no brackets)
             entries.append(e)
         entries.append(U.Entry("Done", "done", help="Start the duel with these Pokemon on your Bench."))
-        idx = self.menu.index if self.menu else 0
+        idx = self.menu.index if self.menu else len(entries) - 1
         self.menu = U.ListMenu(entries, "Choose the Basic Pokemon to put on your Bench (up to 5).", cancel=False, index=idx)
 
     def turn_options(self):
@@ -1086,6 +1098,10 @@ class Context:
             elif r[0] == "act":
                 self.pop()
                 self.answer(r[1])
+            elif r[0] == "power_choices":
+                options = [U.Entry(T.label(a.label), a, card=a.target.card, mon=a.target,
+                                   help=card_help(a.target.card)) for a in r[1]]
+                self.push("pick_act", U.ListMenu(options, "Pokemon Power"))
             elif r[0] == "retreat":
                 self.pop()
                 self.open_sub("Retreat")
@@ -1387,7 +1403,9 @@ class Context:
             if (mon is not None and m is mon) or (mon is None and c is card):
                 idx, rect = i, rect or r
                 break
-        self.push("zoom", DZ.CardView(cards, idx, mid_rect(rect) if rect else None))
+        powers = [a for a in self.req.get("actions", []) if a.kind == "power" and a.pkind != "xt.drop"] \
+            if self.mode == "turn" else []
+        self.push("zoom", DZ.CardView(cards, idx, mid_rect(rect) if rect else None, powers=powers))
 
     def attack_row(self, m, foe, i, atk, act):
         """One attack in the picker with the REAL damage against the Defending Pokemon (weakness, resistance
@@ -1455,9 +1473,10 @@ class Context:
                 act = atk_acts.get(i)
                 row, = [self.attack_row(m, foe, i, atk, act)]
                 rows.append(row)
+        # Doll discard is a Trainer action, not the Pokemon Power on a Pokemon card.
         for x in acts:
-            if x.kind == "power" and x.target is m:
-                rows.append(DZ.Row("power", T.label(x.label), x, help=card_help(m.card)))
+            if x.kind == "power" and x.target is m and x.pkind == "xt.drop":
+                rows.append(DZ.Row("discard_doll", T.label(x.label), x, help=card_help(m.card)))
         if m is me.active and any(x.kind == "retreat" for x in acts):
             cost = next(x.cost for x in acts if x.kind == "retreat")
             why = ""
@@ -1787,6 +1806,8 @@ class Context:
             self.hero.draw(self.mid, now)
         if self.callouts and not self.coin and not self.hero and not self.banner:
             self.draw_callout(now)
+        if self.power_toasts and not (self.coin or self.hero or self.banner or self.stack or self.zoom or self.notice):
+            self.draw_power_toast(now)
         if self.speech:
             self.draw_speech(now)
         m = self.mid
@@ -1860,6 +1881,21 @@ class Context:
         if self.notice:
             U.dim(s, 90)
             U.gbc_help(m, self.notice["text"], (40, 196, 560, 150))
+
+    def draw_power_toast(self, now):
+        toast = self.power_toasts[0]
+        if toast[3] is None:
+            toast[3] = now
+        if now - toast[3] >= 2700:
+            self.power_toasts.pop(0)
+            return
+        name, power, how, _ = toast
+        r = pygame.Rect(104, 8, 432, 66)
+        DZ.pill(self.mid, r, (23, 25, 54), (248, 205, 87), 2)
+        U.text(self.mid, U.fit(name + " / Pokemon Power", U.F24, 406),
+               (r.centerx, r.y + 5), U.F24, (248, 205, 87), center=True)
+        U.text(self.mid, U.fit(power + " / " + how, U.F32, 406),
+               (r.centerx, r.y + 29), U.F32, (248, 248, 240), center=True)
 
     def draw_callout(self, now):
         """What an effect just did, in a box over the board: one at a time, each long enough to read."""

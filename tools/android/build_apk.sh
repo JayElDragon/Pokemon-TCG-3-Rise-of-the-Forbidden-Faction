@@ -52,7 +52,7 @@ grep -q "schedule(removalTask, 200)" "$PA" || { echo "could not shorten the load
 mkdir -p ~/.gradle && grep -q "^org.gradle.jvmargs" ~/.gradle/gradle.properties 2>/dev/null || echo "org.gradle.jvmargs=-Xmx4g" >> ~/.gradle/gradle.properties
 p4a apk --private $W/app --dist_name tcggb3 --package org.jayeldragon.tcggb3 --name "Pokemon TCG 3" \
   --version $VERSION --bootstrap sdl2 --requirements python3,pygame,numpy --arch arm64-v8a \
-  --orientation landscape --orientation landscape-reverse \
+  --orientation landscape \
   --icon "$ICON" --presplash "$SPLASH" --presplash-color "#000000" \
   --permission VIBRATE --android-api 34 --ndk-api 24 --sdk-dir $SDK --ndk-dir $NDK \
   --local-recipes "$HERE/recipes" --storage-dir $W/p4a > $W/build.log 2>&1 || { tail -60 $W/build.log; exit 1; }

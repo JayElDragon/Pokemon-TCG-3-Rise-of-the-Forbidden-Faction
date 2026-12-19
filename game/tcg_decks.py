@@ -603,7 +603,7 @@ def forbidden_sit_out(deck):
     """A deck {name or id: copies} with its forbidden cards swapped for basic energy of its main
     type (Unlimited mode: the player's with it off, the CPU's on Asymmetric)."""
     out, gone = {}, 0
-    for k, n in deck.items():
+    for k, n in (deck_list(deck) if isinstance(deck, str) else deck).items():
         c = CARDS.get(k) or CARDS.get(BY_NAME.get(k))
         if c is not None and c.name in FORBIDDEN:
             gone += n

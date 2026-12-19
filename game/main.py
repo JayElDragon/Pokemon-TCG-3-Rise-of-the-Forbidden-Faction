@@ -12,7 +12,7 @@ if os.path.isdir(_here):
 # Android: SDL turns the accelerometer into a joystick by default, and its gravity reads as the
 # stick held down; the game has no use for it
 os.environ.setdefault("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
-os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight Portrait PortraitUpsideDown")   # SDL_HINT_ORIENTATIONS: the screen turns with the phone
+os.environ.setdefault("SDL_IOS_ORIENTATIONS", "LandscapeLeft")  # fixed until display loads the saved view
 
 import pygame
 import numpy as np
