@@ -634,7 +634,7 @@ class Battle:
         for n,yes in {
             1:True,14:six and given==0,15:self.had_comeback,16:self.stadium_used,17:reason=="reason.deckout",
             37:club and self.difficulty>=2,
-            38:club and self.deck in r.get("edited_decks",[]) and all(deck_key(d)!=self.deck for _,d in D.STARTERS.values()),
+            38:club and self.deck in r.get("edited_decks",[]) and all(deck_key(d)!=self.deck for d in D.starter_specs()),
             39:club and len(self.attacks)>=2,45:name=="Mirror Mark" and self.mirror,
             46:reason=="reason.prizes" and self.take_hp==10,47:reason=="reason.prizes" and self.last_two,
             49:len(g.all_mons(self.me))==1 and len(self.me.deck)==1,

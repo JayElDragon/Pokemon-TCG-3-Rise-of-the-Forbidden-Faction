@@ -139,7 +139,8 @@ class DrMason():
 
         def give():
             from tcg.cards import deck_list, BASIC_ENERGY
-            name, spec = tcg_decks.STARTERS[pick.result]
+            # Existing saves without a creation marker keep the original starter.
+            name, spec = tcg_decks.starter_deck(pick.result, pd.event_flags.get("starter_difficulty", "normal"))
             lst = deck_list(spec)
             pd.deck = dict(lst)
             pd.deck_name = name

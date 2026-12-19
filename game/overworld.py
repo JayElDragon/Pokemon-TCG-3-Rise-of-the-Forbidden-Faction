@@ -148,6 +148,7 @@ class Context:
             self.player_data.player_name = hero_name or hero.HEROES[hero_kind]["name"]
         if fresh:                               # the difficulty picked on the start menu
             self.player_data.event_flags["difficulty"] = difficulty or "normal"
+            self.player_data.event_flags["starter_difficulty"] = difficulty or "normal"
             import economy
             self.player_data.coins = economy.starting_coins(self.player_data)
             import achievements

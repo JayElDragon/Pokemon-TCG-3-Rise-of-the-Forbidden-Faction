@@ -37,6 +37,85 @@ STARTERS = {
         "Water Energy": 15, "Lightning Energy": 7, "Double Colorless Energy": 2}),
 }
 
+# New Game starter variants. Easy and Normal use STARTERS unchanged.
+_STARTERS_BY_DIFFICULTY = {
+    "hard": {
+        "fire": {
+            "Charmander": 3, "Charmeleon": 2, "Growlithe": 3, "Ponyta": 3, "Rapidash": 1,
+            "Eevee": 2, "Doduo": 2, "Dodrio": 1, "Spearow": 1, "Dratini": 2,
+            "Bill": 2, "Potion": 3, "Energy Retrieval": 3, "Pok\u00e9 Ball": 1, "Switch": 2,
+            "Defender": 1, "Full Heal": 1, "Super Potion": 1, "Fire Energy": 26,
+        },
+        "grass": {
+            "Bulbasaur": 3, "Ivysaur": 2, "Oddish": 3, "Gloom": 1, "Nidoran\u2642": 2,
+            "Gastly": 2, "Haunter": 1, "Drowzee": 3, "Abra": 2, "Tangela": 1,
+            "Bill": 2, "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2,
+            "Super Potion": 1, "Pok\u00e9 Ball": 1, "Full Heal": 1, "Grass Energy": 17, "Psychic Energy": 9,
+        },
+        "water": {
+            "Squirtle": 3, "Wartortle": 2, "Staryu": 2, "Starmie": 1, "Poliwag": 2,
+            "Poliwhirl": 1, "Pikachu": 2, "Magnemite": 2, "Seel": 1, "Voltorb": 1,
+            "Krabby": 2, "Shellder": 1, "Bill": 2, "Potion": 3, "Energy Retrieval": 2,
+            "Switch": 3, "Pok\u00e9 Ball": 1, "Full Heal": 1, "Defender": 1, "Super Potion": 1,
+            "Water Energy": 17, "Lightning Energy": 9,
+        },
+    },
+    "veryhard": {
+        "fire": {
+            "Charmander": 3, "Charmeleon": 1, "Growlithe": 2, "Ponyta": 2, "Eevee": 2,
+            "Doduo": 3, "Dodrio": 1, "Vulpix": 1, "Pidgey": 2, "Spearow": 2,
+            "Dratini": 2, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
+            "Defender": 2, "Full Heal": 2, "Super Potion": 1, "Fire Energy": 26,
+        },
+        "grass": {
+            "Bulbasaur": 3, "Ivysaur": 1, "Oddish": 3, "Gloom": 1, "Nidoran\u2642": 2,
+            "Gastly": 2, "Drowzee": 3, "Abra": 2, "Tangela": 1, "Paras": 1, "Haunter": 1,
+            "Weedle": 1, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
+            "Defender": 2, "Super Potion": 1, "Full Heal": 2, "Grass Energy": 17, "Psychic Energy": 9,
+        },
+        "water": {
+            "Squirtle": 3, "Wartortle": 1, "Staryu": 2, "Starmie": 1, "Poliwag": 2,
+            "Pikachu": 2, "Magnemite": 2, "Seel": 2, "Voltorb": 2, "Krabby": 2, "Lapras": 1,
+            "Shellder": 1, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 3,
+            "Full Heal": 2, "Defender": 1, "Super Potion": 1, "Water Energy": 17, "Lightning Energy": 9,
+        },
+    },
+    "imakooky": {
+        "fire": {
+            "Charmander": 2, "Charmeleon": 1, "Growlithe": 2, "Ponyta": 1, "Eevee": 2,
+            "Doduo": 3, "Vulpix": 3, "Pidgey": 1, "Spearow": 3, "Dratini": 3,
+            "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2, "Full Heal": 2,
+            "Super Potion": 1, "Fire Energy": 27,
+        },
+        "grass": {
+            "Bulbasaur": 2, "Ivysaur": 1, "Oddish": 2, "Nidoran\u2642": 2, "Gastly": 2,
+            "Drowzee": 3, "Abra": 2, "Tangela": 1, "Paras": 2, "Weedle": 2,
+            "Caterpie": 2, "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2,
+            "Super Potion": 1, "Full Heal": 2, "Grass Energy": 18, "Psychic Energy": 9,
+        },
+        "water": {
+            "Squirtle": 2, "Wartortle": 1, "Staryu": 1, "Poliwag": 2, "Pikachu": 1,
+            "Magnemite": 2, "Seel": 1, "Voltorb": 3, "Krabby": 3, "Shellder": 2,
+            "Goldeen": 3, "Potion": 3, "Energy Retrieval": 2, "Switch": 3, "Full Heal": 2,
+            "Defender": 1, "Super Potion": 1, "Water Energy": 18, "Lightning Energy": 9,
+        },
+    },
+}
+
+
+def starter_deck(kind, difficulty):
+    """Return a fresh copy of the selected New Game deck spec."""
+    name, original = STARTERS[kind]
+    return name, dict(_STARTERS_BY_DIFFICULTY.get(difficulty, {}).get(kind, original))
+
+
+def starter_specs():
+    """All unmodified starter lists, including New Game difficulty variants."""
+    yield from (spec for _, spec in STARTERS.values())
+    for decks in _STARTERS_BY_DIFFICULTY.values():
+        yield from decks.values()
+
+
 # The full versions of the three decks the player can say they brought (Dr. Mason's first question).
 # The impostor "lost" the player's deck and plays it in the glitch duel of Part C (ending.py).
 MASON_DECKS = {
