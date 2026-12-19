@@ -7,7 +7,7 @@ from time import perf_counter
 import os
 import random
 
-from .engine import can_pay
+from .engine import can_pay, is_basic
 from .ai_profiles import PROFILES
 from .ai_planner import Planner, missing
 
@@ -455,6 +455,25 @@ class AIController:
         finally:
             _decision_cache.reset(token)
 
+    def _needs_opening_bench(self, game, p):
+        """Protect the first turn on hard modes and against veteran NPCs on Normal."""
+        return (1 <= game.turn <= 2 and p.active is not None and not p.bench and
+                (self.profile.horizon >= 2 or (self.difficulty == "normal" and self.veteran)))
+
+    def _opening_bench_action(self, game, p, actions):
+        if not self._needs_opening_bench(game, p):
+            return None
+        bench = [a for a in actions if a.kind == "bench"]
+        if bench:
+            return max(bench, key=lambda a: self.search_quality(game, p, a.card))
+        # Use only legal actions and count the cards available, never peek at their order.
+        trainers = {a.tkind: a for a in actions if a.kind == "trainer"}
+        for kind, minimum in (("bill", 8), ("pokemonTrader", 7), ("masterBall", 7),
+                              ("pokeBall", 7), ("computerSearch", 7), ("professorElm", 9)):
+            if kind in trainers and len(p.deck) >= minimum:
+                return trainers[kind]
+        return None
+
     async def _select(self, game, p, actions):
         deadline = perf_counter() + self.profile.budget_ms / 1000
         current = (id(game), game.turn)
@@ -466,6 +485,9 @@ class AIController:
         for a in actions:
             if self.certain_win(game, p, a):
                 return a
+        opening = self._opening_bench_action(game, p, actions)
+        if opening is not None:
+            return opening
         scores = []
         for i, a in enumerate(actions):
             if i and i % 8 == 0:
@@ -513,7 +535,101 @@ class AIController:
             if alternatives:
                 self._slip_pending = False
                 return actions[self.rng.choice(alternatives)]
-        return actions[winner]
+        return self._focused_energy(game, p, actions, actions[winner])
+
+    @staticmethod
+    def _energy_attack_quality(game, p):
+        """Compare real legal attacks, not raw energy or unattainable costs."""
+        me, foe = p.active, game.opp(p).active
+        best = 0, False
+        for i, atk in game.available_attacks(p):
+            r = attack_outcome(game, p, i)
+            fx = atk.fx
+            if (fx.selfDamage or 0) >= me.hp_left and r["min"] < foe.hp_left:
+                continue
+            effect = 8 if fx.status else 4 if fx.flipStatus or fx.flipStatusEither else 0
+            power = r["avg"] + effect
+            ko = r["min"] >= foe.hp_left
+            best = max(best, (power, ko), key=lambda item: (item[1], item[0]))
+        return best
+
+    def _focused_energy(self, game, p, actions, choice):
+        """Finish one backup only when it doesn't cost the Active a good attack."""
+        active = p.active
+        if self.profile.horizon < 2 or choice.kind != "energy" or not active or not p.bench:
+            return choice
+        if game.turn == 1 or active.status.confused:
+            return choice
+
+        def plain(a):
+            return a.kind == "energy" and not a.card2 and (
+                not a.card.special or a.card.name == "Double Colorless Energy")
+
+        if not plain(choice):
+            return choice
+        cur, ko = self._energy_attack_quality(game, p)
+
+        def quality(a=None, slot=None):
+            # Temporarily project a legal single attachment and, for a benched
+            # Pokemon, its position after promotion. No hooks or draws run.
+            if slot is not None:
+                p.active, p.bench[slot] = p.bench[slot], active
+            flags_energy = p.flags.energy
+            hand_index = None
+            if a is not None:
+                hand_index = p.hand.index(a.card)
+                p.hand.pop(hand_index)
+                a.target.energy.append(a.card)
+                p.flags.energy = True
+            token = _decision_cache.set(None)
+            try:
+                return self._energy_attack_quality(game, p)
+            finally:
+                _decision_cache.reset(token)
+                if a is not None:
+                    a.target.energy.pop()
+                    p.hand.insert(hand_index, a.card)
+                    p.flags.energy = flags_energy
+                if slot is not None:
+                    p.bench[slot], p.active = p.active, active
+
+        eligible = [a for a in actions if plain(a)]
+        # Keep a legal KO or a substantial upgrade on the Active.
+        if ko:
+            return choice
+        best_active, best_value = None, (0, False)
+        for a in eligible:
+            if a.target is not active:
+                continue
+            value = quality(a)
+            if (value[1], value[0], a is choice) > (best_value[1], best_value[0], best_active is choice):
+                best_active, best_value = a, value
+        if best_active is not None and (best_value[1] or
+                (cur <= 0 < best_value[0]) or (cur > 0 and best_value[0] >= cur + 15)):
+            return best_active
+        if cur <= 0:
+            return choice
+
+        slots = {m.id: i for i, m in enumerate(p.bench)}
+        if any(quality(slot=i)[0] > 0 for i in slots.values()):
+            return choice
+        best, rank = choice, (False, 0, 0, False)
+        for a in eligible:
+            if a.target is active:
+                continue
+            # Only redirect if this attachment alone completes a useful attack.
+            power, finish_ko = quality(a, slots[a.target.id])
+            if power <= 0:
+                continue
+            # Preserve the attack even if a legal Active attack depends on the
+            # contents of the hand or the Energy present on the bench.
+            after, after_ko = quality(a)
+            if after < cur or (ko and not after_ko):
+                continue
+            candidate = finish_ko, power, a.target.hp_left, a is choice
+            if candidate > rank:
+                best, rank = a, candidate
+        return best
 
     def search_quality(self, game, p, card):
         me = p.active
@@ -569,6 +685,10 @@ class AIController:
             return by(lambda o: position_value(game, p, o.mon))
         if k in ("promote", "whirlwind"):
             return by(lambda o: o.mon.hp_left / 10 + energy_progress(o.mon) * 10)
+        if k == "search" and self._needs_opening_bench(game, p) and not any(is_basic(c) for c in p.hand):
+            basics = [o for o in opts if o.card is not None and is_basic(o.card)]
+            if basics:
+                return max(basics, key=lambda o: self.search_quality(game, p, o.card)).id
         if k == "search" and self.profile.horizon >= 2 and all(o.card is not None for o in opts):
             return by(lambda o: self.search_quality(game, p, o.card) + (o.ai or 0) * .18)
         if k == "discard" and self.profile.horizon >= 2 and all(o.card is not None for o in opts):

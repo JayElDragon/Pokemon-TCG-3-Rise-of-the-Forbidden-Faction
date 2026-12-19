@@ -33,7 +33,7 @@ JINGLE_MAX = 12.0   # loops shorter than this are jingles: played once
 
 # Folders inside the zip, by use, each with (file in game/assets/music, title). Generic titles any
 # game developer can use: nothing named after this game's characters or places.
-# Tracks are numbered 01-77 across the whole album. No trademarked names.
+# Tracks are numbered across the whole album. No trademarked names.
 FOLDERS = [
     ("01 - Title & Menus", [
         ("opening", "Prologue"),
@@ -65,7 +65,6 @@ FOLDERS = [
         ("malinda_school", "Schoolhouse"),
     ]),
     ("04 - Themed Areas", [
-        ("club", "Lobby A"),
         ("neo_club", "Lobby B"),
         ("club_fighting", "Dojo"),
         ("club_rock", "Rocky Quarry"),
@@ -101,7 +100,6 @@ FOLDERS = [
         ("dance", "Silly Disco Battle"),
         ("rangers", "Team Battle"),
         ("mirror_duel", "Mirror Battle"),
-        ("master", "Boss Battle 1"),
         ("master_neo", "Boss Battle 2"),
         ("retro_master", "Retro Boss Battle"),
         ("master_midnight", "Midnight Boss Battle"),

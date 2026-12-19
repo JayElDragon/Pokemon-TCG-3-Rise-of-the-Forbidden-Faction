@@ -67,8 +67,14 @@ def tick(ph, ow, d, n=3):
         time.sleep(0.01)
 
 
-needed = {"title", "island", "lab", "club", "duel", "master", "duel_start", "victory", "defeat", "medal", "booster"}
+needed = {"title", "island", "lab", "club_fighting", "duel", "grandmaster_tcg", "duel_start", "victory", "defeat", "medal", "booster"}
 expect("all tracks on disk", needed <= {f[:-4] for f in os.listdir(audio.MUSIC_DIR)}, True)
+for retired in ("club", "master", "master_intro"):
+    expect("retired music absent: " + retired, os.path.exists(audio._path(retired)), False)
+for club_room, club_name in audio.ISLAND_CLUBS.items():
+    theme = "club_" + club_name.lower()
+    expect(club_room + " track", audio.MAP_TRACKS.get(club_room), theme)
+    expect(club_room + " loop exists", os.path.isfile(audio._path(theme)), True)
 
 ph, d = PH(), Duel()
 ow = OW(mapinfo.MasonCenter)
@@ -83,7 +89,7 @@ for cls, want in ((mapinfo.MasonCenter, "lab"), (mapinfo.TcgIsland, "island"), (
     expect(cls.__name__, audio._state["track"], want)
     expect("  busy", pygame.mixer.music.get_busy(), True)
 
-for opp, want in (("Rory", "duel"), ("Blaise", "master")):
+for opp, want in (("Rory", "duel"), ("Blaise", "grandmaster_tcg")):
     ph.game_phase = "duel"
     ph.duel = {"opponent_name": opp}
     d = Duel()
@@ -151,7 +157,7 @@ class FakeOW:
         self.map_holder = type("M", (), {"current_map": cls.__new__(cls)})()
         self.player_data = type("P", (), {"event_flags": dict(opening_cutscene=True, **flags)})()
 for opp, cls, flags, want in (
-        ("Rory", mapinfo.FireClub, {}, "duel"), ("Blaise", mapinfo.FireClub, {}, "master"),
+        ("Rory", mapinfo.FireClub, {}, "duel"), ("Blaise", mapinfo.FireClub, {}, "grandmaster_tcg"),
         ("Vega", mapinfo.ChallengeHall, {}, "cup_vega"), ("Scarlet", mapinfo.PokemonDomeInterior, {}, "grandmaster_tcg"),
         ("Celeste", mapinfo.PokemonDomeInterior, {}, "champion_celeste"),
         ("Malinda", mapinfo.PokemonDomeInterior, {}, "malinda_dome"),

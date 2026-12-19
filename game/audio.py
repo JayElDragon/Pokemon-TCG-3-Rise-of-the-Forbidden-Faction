@@ -33,9 +33,6 @@ MAP_TRACKS = {
     "FfThroneRoom": "malinda_throne",
     "LakesideHall": "dance",          # the Troopers (postgame.py)
 }
-# one theme for every club on TCG Island, one for every club on the Neo Continent
-MAP_TRACKS.update({k: "club" for k in ("FightingClub", "WaterClub", "FireClub", "GrassClub",
-                                       "LightningClub", "PsychicClub", "RockClub", "ScienceClub")})
 # every Neo club has its own room theme too (user, 2026-12-15)
 MAP_TRACKS.update({"Neo%sClub" % k + suffix: "club_" + k.lower() for k in
                    ("Flying", "Bug", "Colorless", "Ghost", "Metal", "Ice", "Dark", "Ground")
@@ -55,7 +52,7 @@ DUEL_TRACKS = {
     "Red Trooper": "rangers", "Blue Trooper": "rangers", "Yellow Trooper": "rangers",
 }
 # tracks that pick up where they left off when they come back
-RESUME = {"ff_invasion", "title", "menu", "island", "lab", "ishihara", "club", "neo_club", "club_fighting", "club_fire", "club_grass", "club_lightning", "club_psychic", "club_rock", "club_science", "club_water", "club_flying", "club_bug", "club_colorless", "club_ghost", "club_metal", "club_ice", "club_dark", "club_ground", "challenge_hall", "dome",
+RESUME = {"ff_invasion", "title", "menu", "island", "lab", "ishihara", "neo_club", "club_fighting", "club_fire", "club_grass", "club_lightning", "club_psychic", "club_rock", "club_science", "club_water", "club_flying", "club_bug", "club_colorless", "club_ghost", "club_metal", "club_ice", "club_dark", "club_ground", "challenge_hall", "dome",
           "airport", "neo_continent", "neo_stadium", "gull_pier", "old_temple", "desert", "trading_post",
           "ff_base", "ff_lounge", "mirror_room", "malinda_throne", "malinda_school", "credits"}
 
@@ -280,7 +277,7 @@ def duel_track(name, overworld_context=None):
     if name in tcg_decks.NEO_MASTERS:
         return "master_neo"
     if name in tcg_decks.BOSSES:
-        return "master"
+        return "grandmaster_tcg"
     neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in tcg_decks.FF_BASE
     if not neo and cls:
         neo = cls.startswith("Neo") or cls in ("AirportNeo", "GullPier", "OldTemple", "TradingPost",

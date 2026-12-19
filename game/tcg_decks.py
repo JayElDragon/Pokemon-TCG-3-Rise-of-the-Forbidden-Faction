@@ -944,6 +944,30 @@ RIVAL_DECKS = [
          {"Double Colorless Energy": 4}),
 ]
 
+# Validated Very Hard story lists. Card IDs keep the exact print tested.
+_ROLANDO_2_VERY_HARD = {
+    "base1-63": 4, "base1-42": 2, "base1-2": 2, "base1-28": 4, "base1-26": 1,
+    "base1-91": 4, "base1-90": 1, "base1-94": 1, "base1-84": 3, "base1-95": 3,
+    "base1-81": 2, "base4-121": 2, "base1-96": 2, "base1-102": 9, "base1-98": 7,
+    "base3-10": 2, "base3-39": 1, "gym2-116": 3, "base4-106": 3, "neo1-96": 2, "neo1-93": 2,
+}
+_MASON_WATER_VERY_HARD = {
+    "base1-63": 2, "base1-42": 2, "base1-2": 2, "base3-10": 4, "base1-65": 3,
+    "base1-41": 3, "base1-91": 4, "base1-84": 1, "base1-95": 3, "base4-121": 2,
+    "base1-102": 18, "base1-96": 2, "gym2-116": 3, "base4-106": 3,
+    "neo1-96": 2, "neo1-93": 2, "base1-81": 2, "base3-59": 2,
+}
+
+
+def story_deck_override(name, level, raw, encounter):
+    """Replace only the tested authored encounters, never a custom deck."""
+    if level == "veryhard":
+        if name == "Rolando" and raw == RIVAL_DECKS[1][1]:
+            return dict(_ROLANDO_2_VERY_HARD)
+        if encounter == "mason_story" and raw == MASON_DECKS["water"][1]:
+            return dict(_MASON_WATER_VERY_HARD)
+    return None
+
 
 def rival_due(beaten):
     """Which of Rolando's duels is waiting (0, 1, 2), or None."""

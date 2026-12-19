@@ -570,7 +570,18 @@ class Game:
         XT.drop_actions(self, p, add, lbl)
         self.stadium_actions(p, add, lbl)
 
-        d = o.active
+        for i, atk in self.available_attacks(p):
+            add("attack", lbl("attack", {"name": atk.name}), {"index": i})
+
+        add("end", lbl("end"))
+        for i, x in enumerate(A):
+            x.key = "a%d" % i
+        return A
+
+    def available_attacks(self, p):
+        """Yield the attacks the current Active can legally use this turn."""
+        a = p.active
+        d = self.opp(p).active
         blocked_by = a.effects.noAttack if a else None
         if a and d and self.turn != 1 and not a.status.asleep and not a.status.paralyzed and not (blocked_by and blocked_by.target == d.id):
             for i, atk in enumerate(self.attacks_of(a)):
@@ -595,12 +606,7 @@ class Game:
                     continue
                 if a.effects.cantAttack or XPN.cant_attack(self, p, a) or ((fx.x or fx.req or fx.afterAtk) and not X.usable(self, p, a, d, atk)):
                     continue
-                add("attack", lbl("attack", {"name": atk.name}), {"index": i})
-
-        add("end", lbl("end"))
-        for i, x in enumerate(A):
-            x.key = "a%d" % i
-        return A
+                yield i, atk
 
     def power_actions(self, p, o, add, lbl):
         for m in self.all_mons(p):

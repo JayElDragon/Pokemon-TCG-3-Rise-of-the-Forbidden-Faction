@@ -209,7 +209,7 @@ RETIRED["lab_104"] = dict(
 # Club rooms: C major with a mixolydian Bb, 124 BPM, swung. A cocky hook, a smoother B section
 # with an Ab surprise, and a breakdown where the second pulse plays a bluesy riff.
 # =============================================================================================
-SONGS["club"] = dict(
+RETIRED["club"] = dict(
     bpm=124, key=("C", "major"), swing=0.15,
     lead=dict(duty=0.5, vol=12, per=0.1, floor=7),
     bass=dict(table="tri"),
@@ -569,7 +569,7 @@ SONGS["club_flying"] = dict(
 # Club master duel: C minor, 178 BPM. A stabbing repeated-note hook, a Neapolitan Db that makes
 # it feel bigger, a heroic Eb major answer, and a section that slides down through Fm and Db.
 # =============================================================================================
-SONGS["master"] = dict(
+RETIRED["master"] = dict(
     bpm=178, key=("C", "minor"), swing=0.0,
     lead=dict(duty=0.5, vol=12, per=0.07, floor=8),
     bass=dict(table="saw"),
@@ -1478,7 +1478,7 @@ SONGS["club_science"] = dict(
 # Club ROOM feel (user, 2026-12-15: "the club themes must go with their theme, not sound like the
 # battle theme"). The melodies above stay; every TCG Island club is re-arranged as a place to walk
 # around in: slower, swung where it suits, soft percussion, a walking or bouncing bass, and a second
-# voice that fits the type. The leader duel keeps "master"; ordinary duels keep "duel".
+# voice that fits the type. Leader duels use "grandmaster_tcg"; ordinary duels keep "duel".
 # =============================================================================================
 ROOM_FEEL = {
     #             bpm swing  bass      p2        drums (one bar of 16ths)                fill

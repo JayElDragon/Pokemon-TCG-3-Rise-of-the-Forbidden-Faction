@@ -15,9 +15,9 @@ NAMES = {"easy": "Easy", "normal": "Normal", "hard": "Hard", "veryhard": "Very H
 HELP = {
     "easy": "Duellists go easy. Duels pay more, cards cost less.",
     "normal": "The game as it was made to be played.",
-    "hard": "Duellists learn fast. Less pay, dearer cards.",
-    "veryhard": "Every duellist plays their best. Coins are tight.",
-    "imakooky": "The strongest opponents. Same Prize rules; tight rewards.",
+    "hard": "Smarter duellists. At least 5 Prize cards per duel.",
+    "veryhard": "Tougher decks. At least 5 Prize cards per duel.",
+    "imakooky": "The strongest opponents. Every duel has 6 Prize cards.",
     "locked": "Finish the game once to unlock it.",
 }
 
@@ -28,6 +28,15 @@ def current(pd=None):
     pd = pd or PD
     d = (pd.event_flags.get("difficulty") if pd is not None else None) or "normal"
     return d if d in ORDER else "normal"
+
+
+def duel_prize_count(level, encounter_count):
+    """Preserve six-prize bosses and raise shorter matches on harder settings."""
+    if level == "imakooky":
+        return 6
+    if level in ("hard", "veryhard"):
+        return max(5, encounter_count)
+    return encounter_count
 
 
 def name(pd=None):

@@ -320,7 +320,11 @@ class Context:
         level = save_difficulty.current()
         raw = d["opponent_deck"]
         authored = TD.NPC_DECKS.get(self.opp_name)
-        candidate, replaced = select(self.opp_name, level, raw, authored)
+        story_deck = TD.story_deck_override(self.opp_name, level, raw, d.get("achievement_encounter"))
+        if story_deck is not None:
+            candidate, replaced = story_deck, True
+        else:
+            candidate, replaced = select(self.opp_name, level, raw, authored)
         player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], candidate,
                                                                d.get("difficulty", "standard"))
         source = (TD.forbidden_sit_out(raw) if TD.unlimited() == 2 else raw) if replaced else opponent_deck
@@ -344,7 +348,8 @@ class Context:
         # (user, 2026-12-15): TCG Island duellists 3, Neo Continent and FF base duellists 4
         name = self.opp_name
         neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in getattr(tcg_decks, "FF_BASE", ())
-        self.game.prize_count = 6 if name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
+        base_prizes = 6 if name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
+        self.game.prize_count = save_difficulty.duel_prize_count(level, base_prizes)
         pd=getattr(self.phase_handler,"achievement_pd",None)
         if pd is not None:
             import achievements

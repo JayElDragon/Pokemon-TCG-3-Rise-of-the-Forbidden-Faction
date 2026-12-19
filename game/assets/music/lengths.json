@@ -24,10 +24,6 @@
   "length": 3.3833333333333333,
   "loop": true
  },
- "club": {
-  "length": 66.66666666666667,
-  "loop": true
- },
  "club_bug": {
   "length": 53.333333333333336,
   "loop": true
@@ -173,14 +169,14 @@
   "intro": 2.526326530612245
  },
  "grandmaster_neo": {
-  "length": 96.77419501133787,
+  "length": 87.77142857142857,
   "loop": true,
-  "intro": 6.451609977324263
+  "intro": 2.742857142857143
  },
  "grandmaster_tcg": {
-  "length": 102.85714285714286,
+  "length": 96.0,
   "loop": true,
-  "intro": 5.714285714285714
+  "intro": 3.0
  },
  "gull_pier": {
   "length": 51.42857142857143,
@@ -235,11 +231,6 @@
   "length": 50.526326530612245,
   "loop": true
  },
- "master": {
-  "length": 94.94505668934241,
-  "loop": true,
-  "intro": 2.6373696145124716
- },
  "master_midnight": {
   "length": 92.5301133786848,
   "loop": true,
@@ -263,9 +254,9 @@
   "loop": true
  },
  "mirror_duel": {
-  "length": 88.66666666666667,
+  "length": 102.4,
   "loop": true,
-  "intro": 4.666666666666667
+  "intro": 3.2
  },
  "mirror_room": {
   "length": 63.0,
