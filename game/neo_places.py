@@ -117,8 +117,10 @@ def grandmaster_duel(inner_context, npc):
 
     def after(gt, result):
         if result != "win":
-            pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
+            coins = tcg_decks.loss_coins()
+            pd.coins += coins
+            if coins:
+                gt.insert([gt.say("You received %d coins for taking part." % coins)])
             return
         coins = tcg_decks.win_coins(name, rematch=not first, pd=pd)
         pd.coins += coins
@@ -185,8 +187,10 @@ def place_duel(inner_context, npc, lines, won):
 
     def after(gt, result):
         if result != "win":
-            pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
+            coins = tcg_decks.loss_coins()
+            pd.coins += coins
+            if coins:
+                gt.insert([gt.say("You received %d coins for taking part." % coins)])
             return
         coins = tcg_decks.win_coins(name, rematch=not first, pd=pd)
         pd.coins += coins
@@ -293,7 +297,9 @@ def promo_prize(pd, rng=None):
     """A Black Star Promo the player doesn't have yet (any promo once they have them all)."""
     import random
     rng = rng or random
-    promos = sorted(k for k, c in tcg_decks.CARDS.items() if c.set == "basep" and c.kind != "energy")
+    from tcg.cards import JAY_GIFTS
+    promos = sorted(k for k, c in tcg_decks.CARDS.items()
+                    if c.set == "basep" and c.kind != "energy" and k not in JAY_GIFTS)
     missing = [k for k in promos if not pd.card_pool.get(k)]
     return rng.choice(missing or promos)
 
@@ -327,9 +333,12 @@ def imakooky_talk(inner_context, npc=None):
 
     def after(gt, result):
         if result != "win":
-            pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("Oh! I won? That can't be right.", IMAKOOKY, face),
-                       gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
+            coins = tcg_decks.loss_coins()
+            pd.coins += coins
+            steps = [gt.say("Oh! I won? That can't be right.", IMAKOOKY, face)]
+            if coins:
+                steps.append(gt.say("You received %d coins for taking part." % coins))
+            gt.insert(steps)
             return
         import economy
         import tournaments

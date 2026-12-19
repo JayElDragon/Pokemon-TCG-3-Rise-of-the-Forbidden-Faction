@@ -185,14 +185,17 @@ def throne_rolando_steps(g, ic):
         gt.insert([("overlay", lambda: WalkCells(r.sprite, [(6, 6), (7, 6), (8, 6), (8, 5), r.tile], face))])
 
     if flags.get("malinda_beaten"):
-        line = "What did I miss? I heard voices from the hall."
+        line = "I heard the duel from the hall. What did I miss?"
+        follow = "I'll stick around. Something about this room still feels off."
     elif ic.player_data.beaten.get("Rolando"):
-        line = "You got here first again. Go on. I'm not stealing your duel."
+        line = "Right behind you, Champ. I saw you go through the mirror and followed you in."
+        follow = "This one's yours. I'll stay right here. If anything goes sideways, I'm not leaving."
     else:
-        line = "Name's Rolando. I was following the Faction. Looks like you got here first."
+        line = "Name's Rolando. I followed the Faction down here. Looks like you found Malinda first."
+        follow = "Go ahead. I'm not here to steal your duel. I'll be right here if you need me."
     return [("call", enter),
             g.say(line, "Rolando", rolando_portrait()),
-            g.say("I'll stay out of the way. I want to see how this ends.", "Rolando", rolando_portrait())]
+            g.say(follow, "Rolando", rolando_portrait())]
 
 
 def begin_throne_arrival(ic):
@@ -394,10 +397,6 @@ def still(room_cls, centre, people=(), black_out=()):
     return draw
 
 
-def _lab_tech():
-    return map_npcs.LabTechRightBottom()
-
-
 def _plane_mason():
     import neo_flight
     sp = characters.NPC(neo_flight.MASON_SEAT[0] * T, neo_flight.MASON_SEAT[1] * T,
@@ -408,31 +407,14 @@ def _plane_mason():
     return _P()
 
 
-def _traveller():
-    return map_npcs.Traveller()
-
-
-def _bea():
-    import neo_places
-    return neo_places.SailorBea()
-
-
 def flashback_slides():
-    """(picture, line, name) for each beat: every one a line the player already heard."""
+    """Only flash back to encounters the story makes the player see."""
     import mapinfo
     import neo_flight
-    import neo_places
     return [
         (still(mapinfo.MasonCenter, (7, 3)), "...help yourself to anything in the desk drawer.", "Dr. Máson"),
-        (still(mapinfo.MasonRight, (5, 8), [_lab_tech]), "Dr. Mason? I thought he already left for his vacation.",
-         "Lab Tech"),
         (still(neo_flight.PlaneCabinDay, neo_flight.SEAT, [_plane_mason]),
          "Whoa! Easy, there. You were having a bad dream.", "Dr. Mason"),
-        (still(mapinfo.AirportNeo, (4, 10), [_traveller]), "Dr. Mason? No, I haven't seen him.", "Traveller"),
-        (still(neo_places.GullPier, (8, 7), [_bea]),
-         "Dr. Mason? The professor from TCG Island? He never came here.", "Sailor Bea"),
-        (still(neo_places.OldTemple, (6, 2)), "...the eight bright cards are a lock, not a weapon.", "Scholar Ingrid"),
-        (still(neo_places.OldTemple, (6, 4)), "The letter is cracked.", None),
     ]
 
 
@@ -537,14 +519,11 @@ def arrive_steps(g, ic, walk_in=True, npc=None):
     steps += [("call", come_in)] if walk_in else [("call", met)]
     steps += [
         g.say("Hello, %s. I'm glad to see you've obtained all 8 Pokemon-ex cards." % name, "Dr. Máson", face),
-        g.say("Now, hand them over to me, that I might reunite with my true self and be freed from that cursed "
-              "prison, and spread my influence to all corners of the land!", "Dr. Máson", face),
+        g.say("All eight. Good. You can hand them to me now.", "Dr. Máson", face),
         ("call", lambda _g: audio.sfx("wahnk", 0.7)),
         ("call", step_back),
-        g.say("No? A shame. Perhaps you're wondering who I really am. Or perhaps you've already figured it out.",
-              "Dr. Máson", striped(face)),
-        g.say("Regardless, I'm not the real Dr. Mason. He went on vacation before you arrived at TCG Island.",
-              "Dr. Máson", face),
+        g.say("Still looking for Dr. Mason?", "Dr. Máson", striped(face)),
+        g.say("The real Mason left on vacation before you got here.", "Dr. Máson", face),
     ]
     def react(g2):
         if throne_rolando(ic) is not None:
@@ -554,10 +533,9 @@ def arrive_steps(g, ic, walk_in=True, npc=None):
     steps.append(("call", react))
     steps += flashback_steps(g, ic)
     steps += [
-        g.say("I'm just a fragment of an entity older than time itself, one who wishes very dearly to be freed "
-              "from its cage. I'm not even here; not really.", M_NAME, m_portrait()),
-        g.say("If you won't give me the Pokemon-ex cards I need, I'll just have to take them by force.",
-              M_NAME, m_portrait()),
+        g.say("Those eight cards aren't a prize. They're a lock.", M_NAME, m_portrait()),
+        g.say("Most of me is still behind it. This is all that got out.", M_NAME, m_portrait()),
+        g.say("You brought me the key. I'll take it from here.", M_NAME, m_portrait()),
         ("call", lambda g2: g2.insert(duel_steps(g2, ic, who["npc"]))),
     ]
     return steps
@@ -730,7 +708,7 @@ def rolando_steps(g, ic, walk_in=True, npc=None):
     else:
         steps += [g.say("You got here first again. I had a whole speech ready, too."
                         if pd.beaten.get("Rolando") else
-                        "Remember me, %s? It's me, Rolando! Your rival from the last two games!" % name,
+                        "Rolando. I followed the Faction here. Are you hurt?",
                         "Rolando", rolando_portrait()),
                   g.say("I came to help take down the Forbidden Faction. Looks like I'm a little late.",
                         "Rolando", rolando_portrait())]

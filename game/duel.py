@@ -320,7 +320,10 @@ class Context:
         level = save_difficulty.current()
         raw = d["opponent_deck"]
         authored = TD.NPC_DECKS.get(self.opp_name)
-        story_deck = TD.story_deck_override(self.opp_name, level, raw, d.get("achievement_encounter"))
+        encounter = d.get("achievement_encounter")
+        classroom_rival = (self.opp_name == "Rolando" and encounter == TD.RIVAL_CLASSROOM_ENCOUNTER
+                           and raw == TD.RIVAL_CLASSROOM_DECK[1])
+        story_deck = TD.story_deck_override(self.opp_name, level, raw, encounter)
         if story_deck is not None:
             candidate, replaced = story_deck, True
         else:
@@ -328,7 +331,7 @@ class Context:
         player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], candidate,
                                                                d.get("difficulty", "standard"))
         source = (TD.forbidden_sit_out(raw) if TD.unlimited() == 2 else raw) if replaced else opponent_deck
-        style = personality(self.opp_name, TD.CLUB_OF.get(self.opp_name), source)
+        style = "strategist" if classroom_rival else personality(self.opp_name, TD.CLUB_OF.get(self.opp_name), source)
         if not replaced and ((authored and raw == authored[1]) or (
                 self.opp_name == "Rolando" and any(raw == dk for _, dk in TD.RIVAL_DECKS))):
             opponent_deck = opponent_variant(opponent_deck, level, style)
@@ -348,7 +351,7 @@ class Context:
         # (user, 2026-12-15): TCG Island duellists 3, Neo Continent and FF base duellists 4
         name = self.opp_name
         neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in getattr(tcg_decks, "FF_BASE", ())
-        base_prizes = 6 if name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
+        base_prizes = 6 if classroom_rival or name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
         self.game.prize_count = save_difficulty.duel_prize_count(level, base_prizes)
         pd=getattr(self.phase_handler,"achievement_pd",None)
         if pd is not None:

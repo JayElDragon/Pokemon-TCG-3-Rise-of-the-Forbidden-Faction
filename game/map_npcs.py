@@ -154,7 +154,8 @@ class DrMason():
 
         em.add_event(give)
         map_helpers.queue_text(inner_context, lambda: "%s obtained the %s!" % (pd.player_name, tcg_decks.STARTERS[pick.result][0]))
-        map_helpers.queue_text(inner_context, "The printers refuse to make any cards while the Forbidden Faction is on the island, so the clubs only hand out old booster packs. Now go! Duel the club members and show those rapscallions what for!", kw)
+        map_helpers.queue_text(inner_context, "The clubs are still open. Beat their members and the masters will face you.", kw)
+        map_helpers.queue_text(inner_context, "Their medals unlock new booster sets at the shops. Start with a club that looks interesting.", kw)
         em.add_event(inner_context.map_input_lock.unlock)
         inner_context.map_input_lock.lock()
 
@@ -164,8 +165,8 @@ class Sam():
         self.sprite=characters.NPC(2*64,7*64, self.loaded_sprites,"right")
         self.rect=self.sprite.rect
         self.portrait=characters.load_portrait_from_sheet(characters.portrait_sheet_GB2,0,1)
-        self.text="""So... I was supposed to teach you how to play the Pokemon Trading Card Game, but, er, apparently the tutorial wasn't worth the effort to code. Sorry.
-Maybe you could play one of the prequels first? Last I heard, the first game was available on the Switch."""
+        self.text = ["Start with a Basic Pokemon in the Active Spot.",
+                     "Put a spare Basic on your Bench. If your Active goes down and nobody can take its place, the duel's over."]
     
     def interact_object(self,inner_context):
         map_helpers.dialogue_duel(self,inner_context,self.text,name_text="Sam",profile_image=self.portrait,duel=False)
@@ -175,10 +176,7 @@ class LabTechCenterTopRight():
         self.loaded_sprites=characters.load_sprites_from_sheet(characters.spritesheet_tcg2,4)
         self.sprite=characters.NPC(11*64,4*64, self.loaded_sprites,"left")
         self.rect=self.sprite.rect
-        self.text="""In the original game, if you put all your energy into spare decks and then talked to me, I would give you 10 of each basic energy.
-That's 60 energy cards, instantly!
-This is not to be confused with Aaron, who gave you a booster of 10 energy cards when you beat him. My way was much faster.
-On a related note, I'm out of energy cards. Gave them all away. Probably shouldn't have done that."""
+        self.text = "I gave away all our spare Energy. Great for the duellists. Less great for my inventory."
     
     def interact_object(self,inner_context):
         map_helpers.dialogue_duel(self,inner_context,self.text,name_text="Lab Tech",duel=False)
@@ -500,17 +498,29 @@ class JayIshiharaGuest(ClubDuellist):
             say("You reallly like a good challenge huh?", self.tongue)
             g.steps.append(("call", lambda _g: flags.update({"jay_imakooky_greeted": True})))
 
-        if not flags.get(self.greeted_flag):
+        first_visit = not flags.get(self.greeted_flag)
+        missed_visit = bool(flags.get("jay_missed_island_visit"))
+        if first_visit and left_island and not (flags.get(self.four_flag) or flags.get(self.eight_flag)):
+            missed_visit = True
+        if first_visit:
             if not imakooky:
                 say("Hey! I'm Jay. I made this game.")
                 say("That world you're living in? Yeah, I built that too.", self.smile)
-            if left_island and not (flags.get(self.four_flag) or flags.get(self.eight_flag)):
+            if not missed_visit:
+                g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
+        if missed_visit:
+            if first_visit:
                 say("Two exclusive cards and a shiny trophy.", self.smile, kooky="Two exclusive cards and a shiny trophy. Sound familiar?")
                 say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt, kooky="You had to talk to me BEFORE flying to Neo. Imakooky doesn't get a do-over.")
                 say("Guess someone isn't getting that trophy", self.tongue, kooky="Guess someone still isn't getting that trophy.")
+
+                def remember_missed_visit(_g):
+                    flags.update({self.greeted_flag: True, "jay_missed_island_visit": True})
+                    map_helpers.autosave(inner_context)
+
+                g.steps.append(("call", remember_missed_visit))
             else:
-                say("Come back with four medals. I've got a pretty cool card for you.", kooky="Bring me four club medals. I've got something that might help.")
-            g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
+                say("That deal ended when your plane took off.", self.doubt)
         elif medals >= 4 and not flags.get(self.four_flag):
             say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile, kooky="Four medals on Imakooky? Look at you, Mr. Main Character.")
             say("Here, you've earned this.", kooky="Here. No, this doesn't mean I'm going easy on you.")
@@ -518,7 +528,10 @@ class JayIshiharaGuest(ClubDuellist):
             if left_island:
                 say("The second gift? You caught that flight before coming to see me.", self.doubt, kooky="You already flew to Neo. The second card was a before-you-leave kinda deal.")
             else:
-                say("Come back with eight medals, and I've got something special for you.", kooky="Bring me eight medals and I'll give you the other card.")
+                if medals >= 8:
+                    say("Wait, you've got all eight? Talk to me again. I've got one more card for you.", self.smile)
+                else:
+                    say("Come back with eight medals, and I've got something special for you.", kooky="Bring me eight medals and I'll give you the other card.")
                 say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue, kooky="Talk to me BEFORE you fly to Neo. No do-overs, even on Imakooky.")
         elif flags.get(self.eight_flag):
             say("I don't even know who Ishihara is.", self.doubt, kooky="I still don't know who Ishihara is.")
@@ -535,6 +548,8 @@ class JayIshiharaGuest(ClubDuellist):
                 give(self.eight_flag, self.eight_card)
                 say("Well, that's all I'm gonna give you.", kooky="That's both cards. Don't ask me for a third.")
                 say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile, kooky="I'm staying here. Even Imakooky can't make me turn this song off.")
+        elif first_visit:
+            say("Come back with four medals. I've got a pretty cool card for you.", kooky="Bring me four club medals. I've got something that might help.")
         else:
             say("You wanna duel me?", self.doubt, kooky="You wanna duel me on Imakooky, too?")
             say("Nah, I'd win.", self.tongue, kooky="Nah, I'd still win.")
@@ -550,7 +565,7 @@ Duke = club_duellist("Duke", 35, (1, 10), (6, 1), "down", [
 Marlow = club_duellist("Marlow", 52, (2, 10), (12, 1), "left", [
     "Ahoy there! Captain Marlow, master of the Water Club.",
     "Forty years at sea taught me one thing: the tide always turns. Let's see which way!"],
-    won="Well, shiver my timbers! You sailed right through my deck. Take the Water Medal!",
+    won="I've seen rougher seas. Can't remember when. Take the Water Medal.",
     lost="The sea is patient, and so am I. Come back anytime.")
 
 # Fire Club
@@ -567,13 +582,13 @@ Dex = club_duellist("Dex", 8, (0, 4), (7, 6), "down",
 Blaise = club_duellist("Blaise", 14, (3, 4), (6, 2), "down", [
     "I am Blaise, master of the Fire Club.",
     "Every card in my deck has been through the flame. Show me yours can take the heat!"],
-    won="You kept your cool in the fire. The Fire Medal belongs to you!",
-    lost="Too hot to handle? Cool off and try again.", portrait_file="blaise.png")   # the user's portrait, matching his sprite
+    won="You didn't flinch once. The Fire Medal is yours.",
+    lost="You didn't make me work for that. Come back when you can.", portrait_file="blaise.png")   # the user's portrait, matching his sprite
 
 # Grass Club
 Fern = club_duellist("Fern", 26, (2, 2), (1, 10), "right",
     "Bugs are the best! They're small, they're fast, and there are so many of them!",
-    won="Aww, my Caterpie are crying...")
+    won="You didn't give my bugs much time, did you?")
 Willow = club_duellist("Willow", 10, (1, 2), (12, 10), "left",
     "I water my plants and my deck every day. Well, not the deck. Not anymore.",
     won="Your deck grew strong, just like a good garden.")
@@ -584,7 +599,7 @@ Tobias = club_duellist("Tobias", 12, (0, 2), (6, 9), "up",
 Rosalind = club_duellist("Rosalind", 37, (3, 2), (6, 2), "down", [
     "Welcome to my garden. I'm Rosalind, master of the Grass Club.",
     "A seed looks weak, but give it time and it cracks stone. Let's duel!"],
-    won="You bloomed beautifully. Please take the Grass Medal.",
+    won="You didn't give me time to get comfortable. Take the Grass Medal.",
     lost="Nothing grows without patience. Come back when you're ready.")
 
 # Lightning Club
@@ -600,8 +615,8 @@ Zeke = club_duellist("Zeke", 2, (1, 6), (5, 12), "up",
 Thane = club_duellist("Thane", 23, (3, 6), (7, 3), "down", [
     "The name's Thane. I run the Lightning Club.",
     "Lightning never strikes the same place twice. It doesn't need to. Ready?"],
-    won="What a shock! You've earned the Lightning Medal.",
-    lost="Don't get grounded. Charge up and come back!")
+    won="I left you one opening. That was enough. The Lightning Medal is yours.",
+    lost="Don't wait for a perfect hand. Come back and play the one you draw.")
 
 # Psychic Club
 Orin = club_duellist("Orin", 10, (0, 7), (3, 7), "right",
@@ -678,7 +693,7 @@ NEO_DUELLISTS = {
         ("Tad", ("gb3", 15), None, "neo", [
             "What should you call somebody who plays the Pokemon TCG? We don't actually train any Pokemon, so we're not trainers.",
             "Duellists, maybe? But that term kind of belongs to that OTHER card game...",
-            "It's time to d-d-d-d-don't finish that sentence! Copyright infringement is serious business!"], None, None),
+            "It's time to d-d-d... Never mind. Draw your cards."], None, None),
         ("Cassandra", ("gb3", 16), None, "neo", ["Blaaarp! Sorry, I was drinking a fizzy soda.", "Phew! It went up my nose!"],
          None, None),
         ("Samuraisin", ("gb3", 17), None, "samurai.png", [
@@ -694,7 +709,7 @@ NEO_DUELLISTS = {
         ("Shorts Kid", "neo", None, "neo", "I like shorts! They're comfy and easy to wear!", None, None),
         ("Rocket Cosplayer", "neo", None, "neo", "Oh no! I dropped the LIFT KEY!", "Are you dissing TEAM ROCKET?", None),
         ("Garry", "neo", None, "neo",
-         "You're going to face the Forbidden Faction? Forget it! You probably don't have any medals!",
+         "You're going after the Forbidden Faction? Medals won't help if you can't get past me.",
          "I lost? Impossible!", None),
     ],
     "Ghost": [
@@ -736,14 +751,14 @@ NEO_DUELLISTS = {
                                                "Move to the beat of the Transcendental Card Card Card!"], None, None),
         ("Craven", "neo", None, "neo", ["Everything's pointless.", "...A duel? ...sure, why not."], None, None),
         ("Yusay", "neo", None, "neo", "Hear me out... card games on motorcycles.", None, None),
-        ("Midnight", "neo", None, "neo", "I'm cute, perky, and about to kick your butt! ;)", None, None),
+        ("Midnight", "neo", None, "neo", "Hear that? Nothing. Good. Let's duel.", None, None),
     ],
     "Ground": [
         ("Anthonie", (EARTH, 2), None, "Anthony.png", [
             "The Ground Club meets outdoors so that we can really get a feel for the dirt. You know? Really be one with the land.",
             "(And also because it's WAY cheaper for me.)"], None, None),
         ("RedVelvetBite", "neo", None, "neo", "It would be really funny if you let me win!", "Drat!", None),
-        ("Tara Taramie", "neo", None, "neo", "Is it just me, or is it a little cramped in here?", None, None),
+        ("Tara Taramie", "neo", None, "neo", "All this room, and we still squeeze around one table.", None, None),
         ("J.A.", (EARTH, 3), None, "neo/ja.png", "Play hard, train hard! That's my motto!", None, None),
     ],
 }

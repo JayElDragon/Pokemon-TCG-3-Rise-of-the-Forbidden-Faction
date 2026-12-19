@@ -47,20 +47,19 @@ def next_goal(ic):
         missing = [c for c in tcg_decks.CLUBS if c not in got]
         return ("Start with the clubs. Beat every member of a club and its master gives you a medal. "
                 "How about the %s Club?" % missing[0])
-    if not pd.event_flags.get("cup_wins"):
-        return ("You have %d medals! That's enough for the Challenge Cup in the Challenge Hall. Pip runs it, "
-                "and the prize is a whole stack of boosters." % len(got))
     if len(got) < total:
         missing = [c for c in tcg_decks.CLUBS if c not in got]
-        return ("%d of %d medals. Still to get: %s. With all of them, the Pokemon Dome opens its doors."
-                % (len(got), total, ", ".join(missing)))
+        line = "%d of %d medals. Still to get: %s. Get them all and the Pokemon Dome opens." % (
+            len(got), total, ", ".join(missing))
+        if not pd.event_flags.get("cup_wins"):
+            line += " If you want a break from the clubs, Pip's Challenge Cup is open now."
+        return line
     if not pd.event_flags.get("champion"):
         return ("All %d medals! The Pokemon Dome is open to you. Four Grand Masters and the Champion "
                 "are waiting at the top." % total)
     if not pd.event_flags.get("midpoint"):
         return "You're the Champion now! The Herald at the Pokemon Dome was looking for you, though."
-    return ("You're the Champion now! Rematch anyone you like: the clubs, the Cup, the Dome. "
-            "Every win is another booster.")
+    return "The runway's clear. My next flight is to the Neo Continent."
 
 
 def pilot(npc, ic):
@@ -120,8 +119,8 @@ def librarian(npc, ic):
         say("Oh! A visitor. Welcome to Ishihara's house. He's travelling abroad, collecting cards, "
             "so I look after his library while he's gone.")
         say("That's Jay over there. He said he'd stay for one song. That was three days ago.")
-        say("He asked me to help young duellists. Bring me a new club medal and I'll give you "
-            "a booster from his spares for each one.")
+        say("I thought a new club medal deserved a little something. Jay had spare packs, so we made a deal.")
+        say("One booster for each new medal. What do you say?")
     if n > given:
         pd.event_flags["tamsin_gifts"] = n
         new = n - given
@@ -151,7 +150,7 @@ TIPS = [
     "\"Poison and Burn tick between turns. Sometimes the best attack is the one that waits.\"",
     "\"Energy attached to the Bench is never wasted. Get your next attacker ready before you need it.\"",
     "\"Bill draws two cards. In a slow deck, that's the difference between waiting and winning.\"",
-    "\"Six prizes win the game, but so does leaving your opponent with no Pokemon in play.\"",
+    "\"Take all your Prize cards, or leave your opponent with no Pokemon in play.\"",
 ]
 
 BOOKS = {

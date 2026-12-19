@@ -247,8 +247,8 @@ class FfLoungeBackDoor:
         pc.facing_direction = "left"
         pc.map_exit_change_facing()
         left = [n for n in tcg_decks.FF_TABLE_TWO if n not in inner_context.player_data.beaten]
-        _say(inner_context, ["The door is locked. The singers at the second table keep looking at it and "
-                             "giggling. (Still to beat: %s.)" % ", ".join(left)])
+        _say(inner_context, ["The singers at the second table won't let you through until you beat all four.",
+                             "Still to beat: %s." % ", ".join(left)])
 
 
 class FfLounge:
@@ -369,6 +369,22 @@ GLASS = [type("FfGlass%d" % x, (Glass,), {"__init__": (lambda x: lambda self: Gl
          for x in range(1, 9)]
 
 
+class ProJerry(map_npcs.ClubDuellist):
+    """Optional postgame cameo, matching the sprite in the credits."""
+    name = "ProJerry"
+    sprite_row = 64
+    portrait_cell = None
+    tile = (2, 5)
+    facing = "right"
+
+    def interact_object(self, inner_context):
+        map_helpers.dialogue_duel(
+            self, inner_context,
+            ["I filmed a duel with Timmy.",
+             "You'll see it as soon as I figure out how to edit out the duel."],
+            name_text=self.name, duel=False)
+
+
 class FfMirrorRoom:
     def __init__(self):
         opened = flag("ff_mirror")
@@ -377,6 +393,8 @@ class FfMirrorRoom:
         self.step_triggers = [FfMirrorToLounge] + ([FfMirrorToThrone] if opened else [])
         self.interact_object_triggers = [] if opened else list(GLASS)
         self.npcs = [MirrorRematch] if opened else [Reflection]
+        if opened and flag("credits_done"):
+            self.npcs.append(ProJerry)
 
 
 def mirror_duel(inner_context):
@@ -386,18 +404,17 @@ def mirror_duel(inner_context):
         return
     name, face = mirror_name(pd), player_portrait(flipped=True)
     g = Gauntlet(inner_context)
-    g.steps.append(g.say("Your deck is my deck, my deck is your deck! Dare you challenge... yourself?", name, face))
+    g.steps.append(g.say("I copied your deck. I couldn't copy what you'd do with it.", name, face))
 
     def after(gt, result):
         if result == "win":
             pd.event_flags["ff_mirror"] = True
-            gt.insert([gt.say("You won, but also you lost. I'm satisfied. Go ahead, our leader is waiting.", name, face),
-                       gt.say("I can't reward you with any cards, but if we fight again, I'll let you choose my "
-                              "deck.", name, face),
+            gt.insert([gt.say("I knew your cards. You still caught me off guard. Go on. Malinda's waiting.", name, face),
+                       gt.say("I don't have a card for you. Come back if you want a rematch. You can pick my deck next time.", name, face),
                        ("call", lambda _g: _open_mirror(inner_context)),
                        gt.say("The mirror slides aside, showing the way to the next room.")])
         else:
-            gt.insert([gt.say("I knew every move you'd make. They're my moves too, after all.", name, face)])
+            gt.insert([gt.say("I only copied your cards. The rest was me.", name, face)])
 
     g.steps.append(("duel", dict(name=name, deck=dict(pd.deck), difficulty="hard", portrait=face, after=after)))
     g.start()
@@ -418,18 +435,18 @@ def mirror_rematch(inner_context, npc):
         return
     name, face = mirror_name(pd), player_portrait(flipped=True)
     g = Gauntlet(inner_context)
-    g.steps.append(g.say("Another mirror match? So boring. Here, let's spice things up a bit.", name, face))
+    g.steps.append(g.say("Back for another? Pick my deck this time.", name, face))
     options = [("Your deck", "mine")] + [(title, key) for key, (title, _d) in tcg_decks.STARTERS.items()]
     options.append(("Never mind", None))
 
     def after_for(which):
         def after(gt, result):
             if which != "mine":
-                gt.insert([gt.say("Well that was... different. Not sure how I feel about it.", name, face)])
+                gt.insert([gt.say("Different deck, different game. Pick another one whenever you want.", name, face)])
             elif result == "win":
-                gt.insert([gt.say("You won, but also you lost. Same as always.", name, face)])
+                gt.insert([gt.say("I had the same cards. You played them better.", name, face)])
             else:
-                gt.insert([gt.say("I knew every move you'd make. They're my moves too, after all.", name, face)])
+                gt.insert([gt.say("I only copied your cards. The rest was me.", name, face)])
         return after
 
     def answer(gt, which):
@@ -524,7 +541,7 @@ def malinda_duel(inner_context, npc):
     if not pd.event_flags.get("malinda_talked"):
         pd.event_flags["malinda_talked"] = True
         g.steps.append(g.say("So you've finally arrived. I've been expecting you.", "Malinda", face))
-    g.steps.append(g.say("Last time was just a fluke. This time, I'm sure to win!", "Malinda", face))
+    g.steps.append(g.say("You left the Dome with those cards. You're not leaving here with them.", "Malinda", face))
     if not pd.deck:
         g.steps.append(g.say("(You don't have a deck yet!)"))
         g.start(npc)
@@ -534,6 +551,24 @@ def malinda_duel(inner_context, npc):
     def after(gt, result):
         if result != "win":
             pd.coins += tcg_decks.loss_coins()
+            if result == "lose" and not pd.event_flags.get("malinda_beaten"):
+                scene = MalindaBadEnding(inner_context.screen)
+
+                def leave_ending(_g):
+                    if scene.retry:
+                        # Same safe arrival tile as walking back through the throne-room exit.
+                        pc = inner_context.player_character
+                        exit_to_mirror = FfThroneToMirror()
+                        pc.rect.topleft = exit_to_mirror.new_x, exit_to_mirror.new_y
+                        pc.facing_direction = exit_to_mirror.facing_direction
+                        pc.map_exit_change_facing()
+                        map_helpers.reload_map(inner_context, FfMirrorRoom, transition=False)
+                        map_helpers.autosave(inner_context)
+                    else:
+                        map_helpers.autosave(inner_context)
+                        inner_context.phase_handler.set_game_phase("quit_title")
+
+                gt.insert([("overlay", lambda: scene), ("call", leave_ending)])
             return
         first = not pd.event_flags.get("malinda_beaten")
         pd.coins += tcg_decks.win_coins("Malinda", rematch=not first, pd=pd)
@@ -548,12 +583,13 @@ def malinda_duel(inner_context, npc):
         if before + 4 >= 8:
             pd.event_flags["ex_all"] = True
         have = ("%s now has all 8." % pd.player_name) if before + 4 >= 8 else ""
-        gt.insert([gt.say("No! This can't be! I lost at a children's card game! The one thing I based my entire "
-                          "life around!", "Malinda", face),
-                   gt.say("...", "Malinda", face),
-                   gt.say("Oh my gosh, what am I doing with my life?", "Malinda", face),
-                   gt.say("I dropped out of college for THIS?", "Malinda", face),
-                   gt.say("Maybe it's not too late to finish that teaching degree...", "Malinda", face),
+        gt.insert([gt.say("What have I been doing all this time?", "Malinda", face),
+                   gt.say("This game is all I've ever known. I love it. I always have.", "Malinda", face),
+                   gt.say("And I went around taking clubs away from people who loved it just as much as I did.",
+                          "Malinda", face),
+                   ("overlay", lambda: _Pause(60)),
+                   gt.say("I used to love teaching people how to play. Maybe I should start there.",
+                          "Malinda", face),
                    ("overlay", lambda: _Pause(40)),
                    ("overlay", lambda: WalkAway(inner_context, npc)),
                    ("call", lambda _g: audio.jingle("victory")),
@@ -564,9 +600,294 @@ def malinda_duel(inner_context, npc):
 
     # The story confrontation is mandatory once the player speaks to her.
     duel_face = characters.load_portrait_file("neo/malinda_throne.png")
-    g.steps.append(("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
-                                 after=after, achievement_encounter="malinda_final")))
+    def duel_step():
+        return ("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
+                             after=after, achievement_encounter="malinda_final"))
+
+    g.steps.append(duel_step())
     g.start(npc)
+
+
+class MalindaBadEnding:
+    """A what-if, drawn over the map. Never remove cards or change story flags."""
+    LINES = (
+        "With all eight Pokemon-ex cards, Malinda became unbeatable.",
+        "One by one, the remaining Clubs fell to the Forbidden Faction. The Pokemon Dome was the last to close.",
+        "The tournaments stopped. The crowds went home. The tables stayed empty.",
+        "When the Dome reopened, there was only one table.",
+        "Rolando was the last to challenge her.",
+        "Malinda finally had what she wanted: a world where no one could beat her.",
+        "And no one was left to try.",
+    )
+    HOLD = (40, 100, 72, 168, 398, 145, 45)
+    RETRY_PAUSE = 75
+    ROLANDO_DEPARTURE = 305
+    ROLANDO_FAREWELL = "Rolando had lost, too. He left without a word."
+    W, H = 640, 576
+
+    def __init__(self, screen):
+        import ui
+        self.screen = screen
+        self.index, self.frame = 0, 0
+        self.retry, self.done = False, False
+        self.dialogue = ui.Dialogue(screen, self.LINES[0])
+        self.menu = ui.OverworldChoice(screen, [("Yes", True), ("No", False)],
+                                       "Would you like to try again?")
+        bg, _ = _room("ex cards lobby.png", THRONE)
+        self.throne = pygame.Surface((self.W, 370)).convert()
+        self.throne.fill((0, 0, 0))
+        dx = (self.W - bg.get_width()) // 2
+        self.throne.blit(bg, (dx, -20))
+        malinda = Malinda().sprite
+        self.throne.blit(malinda.image, (dx + malinda.rect.x,
+                                        malinda.rect.y - 20 - max(0, malinda.image.get_height() - T)))
+        self.empty_dome = mapinfo.PokemonDomeEntrance().bg_image
+        island = mapinfo.TcgIsland()
+        self.island = pygame.transform.scale(island.bg_image, (416, 374)).convert()
+        self.clubs = [entry().rect.center for entry in island.step_triggers
+                      if entry.__name__.endswith("ClubOverworldEntrance")]
+        self.dome = mapinfo.PokemonDomeOverworldEntrance().rect.center
+        self.island_size = island.bg_image.get_size()
+        self.card = pygame.transform.scale(
+            pygame.image.load(os.path.join("assets", "cardback.png")).convert_alpha(), (32, 44))
+        self.shade = pygame.Surface((self.W, 370)).convert()
+        self.shade.fill((8, 4, 15))
+        self.last_table = self._last_table(malinda)
+        import ending
+        self.rolando = ending.ThroneRolando().sprite
+        self.deck_art = pygame.transform.scale(self.card, (18, 24))
+        self.sad_emote = self._sad_emote()
+        self.prize_art = pygame.transform.scale(self.card, (76, 104))
+        self.empty_prize = pygame.Surface((76, 104), pygame.SRCALPHA)
+        pygame.draw.rect(self.empty_prize, (172, 150, 123, 100), (1, 1, 74, 102), 3)
+
+    @staticmethod
+    def _sad_emote():
+        """An overworld-style expression, independent of Rolando's sprite sheet."""
+        pixels = (
+            "....######....",
+            "..##oooooo##..",
+            ".#oooooooooo#.",
+            "#oooooooooooo#",
+            "#ooooooooo##o#",
+            "#ooo##ooo#ooo#",
+            "#ooo##oo#oooo#",
+            "#ooooooo#oooo#",
+            "#ooo##oo#oooo#",
+            "#ooo##ooo#ooo#",
+            ".#oooooooo##.#",
+            "..##oooooo##..",
+            "....#oo###....",
+            ".....##.......",
+        )
+        palette = {"#": (29, 28, 50), "o": (230, 229, 244)}
+        mark = pygame.Surface((56, 56), pygame.SRCALPHA)
+        for y, row in enumerate(pixels):
+            for x, c in enumerate(row):
+                if c in palette:
+                    pygame.draw.rect(mark, palette[c], (4 * x, 4 * y, 4, 4))
+        return mark
+
+    @staticmethod
+    def _beat(frame, start, length):
+        return min(1.0, max(0.0, (frame - start) / length))
+
+    def _rolando_at(self, art, x, bottom, direction, frames=None):
+        view = getattr(self.rolando, "facing_" + direction)
+        if frames is not None:
+            walk = "walking_%s_%d" % (direction, 1 + (frames // 10) % 2)
+            view = (getattr(self.rolando, walk, None)
+                    or getattr(self.rolando, "walking_" + direction, None)
+                    or view)
+        art.blit(view, (x, bottom - view.get_height()))
+
+    def _last_prize(self, art, t):
+        # The rest of the duel is an ellipsis; this inserts just its last move.
+        import ui
+        art.fill((21, 15, 28))
+        pygame.draw.rect(art, (64, 40, 45), (38, 36, 564, 304))
+        pygame.draw.rect(art, (182, 130, 86), (42, 40, 556, 296), 4)
+        pygame.draw.rect(art, (30, 62, 56), (54, 52, 532, 272))
+        for i in range(3):
+            art.blit(self.empty_prize, (110 + i * 94, 109))
+        pygame.draw.line(art, (81, 114, 91), (76, 235), (563, 235), 2)
+        for y in (247, 243, 239):
+            art.blit(self.deck_art, (504, y))
+        label = ui.render_dialogue_line("LAST PRIZE", (231, 206, 169))
+        art.blit(label, (art.get_width() // 2 - label.get_width() // 2, 59))
+        # Hold while the last Prize is still on the board, then lift it toward Malinda.
+        k = self._beat(t, 66, 66)
+        k = k * k * (3 - 2 * k)
+        x, y = round(298 + 136 * k), round(109 - 108 * k)
+        if k < 1:
+            pygame.draw.rect(art, (12, 18, 23), (x + 6, y + 7, 76, 104))
+            art.blit(self.prize_art, (x, y))
+        self.shade.set_alpha(round(255 * max(1 - self._beat(t, 0, 20), self._beat(t, 151, 26))))
+        art.blit(self.shade, (0, 0))
+
+    def _last_table(self, malinda):
+        # Rearrange the real Dome tiles in a private shot; the playable map is never modified.
+        dome = pygame.image.load(os.path.join("assets", "maps", "pokemon dome interior.png")).convert()
+        panel = pygame.Surface((160, 92)).convert()
+        panel.blit(dome, (0, 0), (48, 3, 160, 92))
+        tile = dome.subsurface((112, 72, 8, 8))
+        for y in range(65, 92, 8):
+            for x in range(0, 160, 8):
+                panel.blit(tile, (x, y))
+        panel = pygame.transform.scale(panel, (self.W, 368)).convert()
+        colour = pygame.Surface(panel.get_size()).convert()
+        colour.fill((158, 144, 167))
+        panel.blit(colour, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        # The Faction banner covers the old central podium.
+        pygame.draw.polygon(panel, (28, 10, 22), [(270, 14), (370, 14), (370, 98), (320, 118), (270, 98)])
+        pygame.draw.polygon(panel, (97, 29, 49), [(274, 18), (366, 18), (366, 95), (320, 111), (274, 95)])
+        crest = pygame.image.load(os.path.join("assets", "maps", "FF logo.png")).convert_alpha()
+        panel.blit(pygame.transform.scale(crest, (48, 48)), (296, 32))
+        pygame.draw.rect(panel, (16, 12, 28), (263, 10, 114, 8))
+        # Malinda occupies the far seat. The facing chair stays empty.
+        panel.blit(malinda.facing_down, (288, 101))
+        table = pygame.transform.rotate(dome.subsurface((64, 80, 32, 56)), 90)
+        table = pygame.transform.scale(table, (224, 104))
+        panel.blit(table, (208, 154))
+        pygame.draw.rect(panel, (22, 14, 22), (291, 264, 58, 56))
+        pygame.draw.rect(panel, (101, 69, 57), (297, 268, 46, 42))
+        pygame.draw.rect(panel, (185, 146, 105), (301, 273, 38, 6))
+        pygame.draw.rect(panel, (74, 47, 47), (299, 299, 42, 9))
+        pygame.draw.rect(panel, (30, 18, 28), (296, 314, 8, 9))
+        pygame.draw.rect(panel, (30, 18, 28), (336, 314, 8, 9))
+        small = pygame.transform.scale(self.card, (16, 22))
+        for i in range(8):
+            panel.blit(small, (244 + 20 * i, 185 + 3 * (i % 2)))
+        return panel
+
+    def active(self):
+        return not self.done
+
+    def _paint(self, target):
+        target.fill((0, 0, 0))
+        if self.index >= 6:
+            return
+        art = target.subsurface(((target.get_width() - self.W) // 2, 0, self.W, 370))
+        t = self.frame
+        if self.index == 0:
+            # The four cards on each side converge around Malinda.
+            art.blit(self.throne, (0, 0))
+            self.shade.set_alpha(max(96, 255 - t * 6))
+            art.blit(self.shade, (0, 0))
+            for i in range(8):
+                d = t - i * 3
+                if d < 0:
+                    continue
+                k = min(1, d / 16)
+                x = round(144 + 48 * i + (1 - k) * (-104 if i < 4 else 104)) - 16
+                y = round(288 - 24 * k - max(0, 16 - abs(i - 3.5) * 4))
+                pygame.draw.rect(art, (165, 104, 193), (x - 2, y - 2, 36, 48), 2)
+                art.blit(self.card, (x, y))
+        elif self.index == 1:
+            x, y = 112, 0
+            art.blit(self.island, (x, y))
+            self.shade.set_alpha(114)
+            art.blit(self.shade, (0, 0))
+            iw, ih = self.island_size
+            for i, (mx, my) in enumerate(self.clubs + [self.dome]):
+                px, py = x + mx * 416 // iw, y + my * 374 // ih
+                age = t - 8 - i * 10
+                if age >= 0:
+                    color = (224, 123, 143) if age >= 7 else (255, 210, 155)
+                    pygame.draw.rect(art, (20, 10, 31), (px - 13, py - 13, 26, 26))
+                    pygame.draw.line(art, color, (px - 8, py - 8), (px + 8, py + 8), 4)
+                    pygame.draw.line(art, color, (px + 8, py - 8), (px - 8, py + 8), 4)
+                elif i == len(self.clubs):
+                    pygame.draw.rect(art, (224, 190, 100), (px - 12, py - 12, 24, 24), 2)
+        elif self.index == 2:
+            # An empty Dome lobby. The gate comes down, leaving the entry in shadow.
+            art.blit(self.empty_dome, (0, 0))
+            gate = min(72, max(0, (t - 12) * 2))
+            if gate:
+                pygame.draw.rect(art, (30, 28, 44), (256, 0, 128, gate))
+                for row in range(0, gate, 8):
+                    pygame.draw.line(art, (65, 58, 72), (260, row), (379, row), 2)
+                pygame.draw.rect(art, (102, 79, 91), (256, gate - 4, 128, 4))
+            self.shade.set_alpha(min(195, 82 + t))
+            art.blit(self.shade, (0, 0))
+            if 43 <= t < 71:
+                for i in range(9):
+                    px = 262 + i * 13 + (-1 if i % 2 else 1) * (t - 43) // 2
+                    py = 68 + (t - 43) // 2 + (i % 3) * 4
+                    pygame.draw.rect(art, (86, 75, 90), (px, py, 3, 3))
+        elif self.index == 3:
+            art.blit(self.last_table, (0, 0))
+            # Walk from the entrance, quietly take the seat, and put the deck down.
+            approach = self._beat(t, 12, 82)
+            bottom = round(380 - 49 * approach)
+            x = round(422 - 134 * approach)
+            self._rolando_at(art, x, bottom, "up", t if 12 <= t < 94 else None)
+            # The deck appears on the tabletop only after Rolando reaches the chair.
+            if t >= 105:
+                settle = round(5 * (1 - self._beat(t, 105, 10)))
+                art.blit(self.deck_art, (312, 225 - settle))
+            self.shade.set_alpha(round(255 * self._beat(t, 150, 18)))
+            art.blit(self.shade, (0, 0))
+        elif self.index == 4:
+            if t < 46:
+                return
+            if t < 224:
+                self._last_prize(art, t - 46)
+                return
+            art.blit(self.last_table, (0, 0))
+            # Back in the room, Rolando gathers the deck. The chair empties as he leaves the aisle.
+            exit_age = t - 224
+            walk = self._beat(exit_age, 81, 81)
+            x = round(288 + 132 * walk)
+            bottom = round(331 + 66 * walk)
+            if walk < 1:
+                self._rolando_at(art, x, bottom, "up" if exit_age < 71 else "down",
+                                 exit_age if exit_age >= 81 else None)
+                if 50 <= exit_age < 113:
+                    age = exit_age - 50
+                    emote = self.sad_emote.copy()
+                    emote.set_alpha(round(255 * min(self._beat(age, 0, 8),
+                                                    1 - self._beat(age, 50, 13))))
+                    # Brief upward pop; keep it above his head for the first steps away.
+                    art.blit(emote, (x + 4, bottom - 111 - round(8 * self._beat(age, 0, 16))))
+            # Fade the deck out in place as he gathers it. Never attach it to the sprite.
+            if exit_age < 66:
+                deck = self.deck_art.copy()
+                deck.set_alpha(round(255 * (1 - self._beat(exit_age, 49, 17))))
+                art.blit(deck, (312, 225))
+            self.shade.set_alpha(round(255 * (1 - self._beat(exit_age, 0, 24))))
+            art.blit(self.shade, (0, 0))
+        else:
+            art.blit(self.last_table, (0, 0))
+            # Let the empty chair sit in frame; there is no celebration.
+            self.shade.set_alpha(31 + min(116, max(0, t - 108) * 4))
+            art.blit(self.shade, (0, 0))
+
+    def render(self, event_list):
+        import map_fx
+        import ui
+        map_fx.apply(self.screen, self._paint)
+        self.frame += 1
+        if self.index == 4 and self.frame == self.ROLANDO_DEPARTURE:
+            self.dialogue = ui.Dialogue(self.screen, self.ROLANDO_FAREWELL)
+        if self.index == len(self.LINES):
+            if self.frame <= self.RETRY_PAUSE:
+                return
+            self.menu.render(event_list if self.frame > self.RETRY_PAUSE + 1 else [])
+            if not self.menu.active():
+                self.retry, self.done = bool(self.menu.result), True
+            return
+        if self.frame < self.HOLD[self.index]:
+            # Let the black cut breathe before the line about Rolando appears.
+            if not (self.index == 4 and self.frame < 46):
+                self.dialogue.display_text()
+            return
+        self.dialogue.render(event_list)
+        if not self.dialogue.check_remaining_text():
+            self.index += 1
+            self.frame = 0
+            if self.index < len(self.LINES):
+                self.dialogue = ui.Dialogue(self.screen, self.LINES[self.index])
 
 
 class _Pause:

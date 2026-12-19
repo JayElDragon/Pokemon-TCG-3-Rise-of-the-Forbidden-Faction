@@ -375,8 +375,8 @@ def leave_plane(ic):
     if not pd.event_flags.get("neo_arrived"):
         pd.event_flags["neo_arrived"] = True
         g = Gauntlet(ic)
-        g.steps += [g.say("Welcome to Grass Land! Wait, no, this is Neo Continent."),
-                    g.say("That was weird. I don't know where that other name came from.")]
+        g.steps += [g.say("Welcome to Neo Continent."),
+                    g.say("Passengers from TCG Island, please proceed to the arrivals hall.")]
         g.start()
 
 
@@ -385,7 +385,7 @@ def greeter(npc, ic):
     pd = ic.player_data
     g = Gauntlet(ic)
     if pd.event_flags.get("greeter_gift"):
-        g.steps.append(g.say("All out. Sorry. :(", npc.name, npc.portrait))
+        g.steps.append(g.say("Those were the last ones. I hope they came in handy.", npc.name, npc.portrait))
     else:
         pd.event_flags["greeter_gift"] = True
         metal, dark = tcg_decks.BY_NAME["Metal Energy"], tcg_decks.BY_NAME["Darkness Energy"]
@@ -405,7 +405,7 @@ def stadium_fan(npc, ic):
 
     def answer(gt, yes):
         if yes:
-            gt.insert([gt.say("Nice! Me too!", npc.name, npc.portrait)])
+            gt.insert([gt.say("Then you know how much one card can change a match. Wait till you see what they play here.", npc.name, npc.portrait)])
         else:
             gt.insert([gt.say("A Stadium is a Trainer card that stays in play. Only one Stadium can be in play "
                               "at a time, so if somebody plays a new one, the old one is discarded.",

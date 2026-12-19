@@ -256,11 +256,10 @@ def charity_talk(inner_context):
             else:
                 gt.insert([say("Excellent!"), ("overlay", screen), ("call", done)])
         elif value == "info":
-            gt.insert([say("I trade cards from sets you have unlocked. In exchange you'll need to give up 5 "
-                           "cards that are 1 tier lower. Once you make a trade, you'll need to win three duels "
-                           "elsewhere before you can trade again."),
-                       say("Please note that cards obtained from the trading post will not count towards the "
-                           "completion of your card binder.")])
+            gt.insert([say("I trade cards from sets you've unlocked. Bring five spares one rarity lower. "
+                           "For a Common, bring five Commons."),
+                       say("The new card goes in your binder. Win three duels away from the Trading Post before "
+                           "we trade again.")])
         else:
             gt.insert([say("Ah, well. Come back any time.")])
 
@@ -275,8 +274,7 @@ def jumbo_talk(inner_context):
     pd = inner_context.player_data
     face = characters.load_portrait_file("jumbo steve.png")
     g = Gauntlet(inner_context)
-    g.steps.append(g.say("My deck uses only the largest cards! Jumbo promotional cards are where it's at! "
-                         "Game balance? Never heard of it!", JUMBO, face))
+    g.steps.append(g.say("I collect jumbo promos. I'd duel with the big ones, but they won't fit in the sleeves.", JUMBO, face))
     if not pd.deck:
         g.steps.append(g.say("(You don't have a deck yet!)"))
         g.start()
@@ -286,8 +284,10 @@ def jumbo_talk(inner_context):
 
     def after(gt, result):
         if result != "win":
-            pd.coins += D.loss_coins()
-            gt.insert([gt.say("You received %d coins for taking part." % D.loss_coins())])
+            coins = D.loss_coins()
+            pd.coins += coins
+            if coins:
+                gt.insert([gt.say("You received %d coins for taking part." % coins)])
             return
         coins = D.win_coins(JUMBO, rematch=not first, pd=pd)
         pd.coins += coins

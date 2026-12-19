@@ -969,6 +969,14 @@ def story_deck_override(name, level, raw, encounter):
     return None
 
 
+# Separate postgame list: it must never replace either mandatory rival deck.
+RIVAL_CLASSROOM_ENCOUNTER = "rolando_classroom"
+RIVAL_CLASSROOM_DECK = ("hard", {
+    "gym2-15": 4, "base1-20": 4, "base2-10": 4, "base2-47": 2, "base1-91": 4,
+    "neo1-96": 2, "base4-106": 2, "gym2-116": 2, "base1-84": 4, "neo1-93": 3,
+    "base1-95": 3, "gym1-103": 3, "neo4-99": 1, "base1-100": 18, "base1-96": 4,
+})
+
 def rival_due(beaten):
     """Which of Rolando's duels is waiting (0, 1, 2), or None."""
     won = beaten.get("Rolando", 0)

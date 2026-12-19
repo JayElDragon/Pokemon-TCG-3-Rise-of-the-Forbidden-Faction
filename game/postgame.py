@@ -62,6 +62,71 @@ class Teacher(map_npcs.ClubDuellist):
         teacher_duel(inner_context, self)
 
 
+class ClassroomRolando(map_npcs.ClubDuellist):
+    name = "Rolando"
+    portrait_file = "neo/rolando.png"
+    tile = (8, 6)        # off the aisle, to the side of the pupils
+    facing = "left"
+    first_clear = "rolando_classroom_beaten"
+
+    def interact_object(self, inner_context):
+        pd = inner_context.player_data
+        if not done(pd):
+            return
+        g = Gauntlet(inner_context)
+        face = self.portrait
+        say = lambda t: g.say(t, self.name, face)
+        if pd.event_flags.get(self.first_clear):
+            g.steps.append(say("Malinda said I should pay more attention to the turns I win. Want to give me one to study?"))
+        elif pd.event_flags.get("rolando_classroom_challenged"):
+            g.steps.append(say("Back for another round? I found the turn I'd play differently."))
+        else:
+            g.steps += [say("Oh, hey. No, I'm not enrolled. I came to ask Malinda one question."),
+                        say("She answered it by asking me three more. I've been coming back ever since."),
+                        say("Remember when I used to jump out and challenge you? This time you get to say no.")]
+
+        if not pd.deck:
+            g.steps.append(g.say("(You don't have a deck yet!)"))
+            g.start(self)
+            return
+
+        def after(gt, result):
+            if result == "draw":
+                gt.insert([say("A draw. Well, that's one way to come away with more questions.")])
+                return
+            if result != "win":
+                coins = tcg_decks.loss_coins(pd)
+                pd.coins += coins
+                steps = [say("I used to stop thinking the moment I got ahead. That's the habit I've been working on."),
+                         say("If you come back, I want to see what you'd change.")]
+            else:
+                first = not pd.event_flags.get(self.first_clear)
+                pd.event_flags[self.first_clear] = True
+                coins = tcg_decks.win_coins(self.name, rematch=not first, pd=pd, role="secret")
+                pd.coins += coins
+                steps = ([say("I came here thinking I needed stronger cards. Turns out I needed to get better at losing."),
+                          say("Now I've got another question for Malinda. Want to help me figure it out next time?")]
+                         if first else [say("I thought I had you there. Show me the turn where you turned it around sometime.")])
+            if coins:
+                steps.append(gt.say("You received %d coins." % coins))
+            gt.insert(steps)
+
+        def answer(gt, accepted):
+            if not accepted:
+                gt.insert([say("Fair enough. I'm not ambushing you this time.")])
+                return
+            pd.event_flags["rolando_classroom_challenged"] = True
+            difficulty, deck = tcg_decks.RIVAL_CLASSROOM_DECK
+            gt.insert([say("Six Prizes. Let's play it all the way through."),
+                       ("duel", dict(name=self.name, deck=deck, difficulty=difficulty, portrait=face,
+                                     after=after, record_win=False,
+                                     achievement_encounter=tcg_decks.RIVAL_CLASSROOM_ENCOUNTER,
+                                     extra=dict(title="RIVAL", speech_profile="rolando_classroom")))])
+
+        g.steps.append(("choice", "Duel Rolando?", [("Duel!", True), ("Not now", False)], answer))
+        g.start(self)
+
+
 def _pupil(name, row, cell, facing, line, portrait=None):
     def interact_object(self, inner_context):
         g = Gauntlet(inner_context)
@@ -76,6 +141,7 @@ VANILLICCI_LINE = ("I used to be a king, you know. Now I'm a student! Being a st
                    "Nobody makes you sit on a throne.")
 CLASS = [
     Teacher,
+    ClassroomRolando,
     _pupil("Pupil Timmy", 13, (2, 5), "up", "Lesson one: forbidden cards are forbidden. Lesson two is probably "
                                             "the same thing, but louder.", "neo/timmy.png"),
     _pupil("Pupil Rosa", 14, (6, 5), "up", "Miss Malinda says Energy Removal is a bad word. I wrote it down "
@@ -102,9 +168,12 @@ def teacher_duel(inner_context, npc):
     def after(gt, result):
         import tournaments
         if result != "win":
-            pd.coins += tcg_decks.loss_coins()
-            gt.insert([gt.say("Class, that match turned on a single turn. Let's see if you can spot it.", "Malinda", face),
-                       gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
+            coins = tcg_decks.loss_coins()
+            pd.coins += coins
+            steps = [gt.say("Class, that match turned on a single turn. Let's see if you can spot it.", "Malinda", face)]
+            if coins:
+                steps.append(gt.say("You received %d coins for taking part." % coins))
+            gt.insert(steps)
             return
         import economy
         first = not pd.event_flags.get("malinda_rematch")
@@ -353,10 +422,13 @@ def ranger_duel(inner_context, npc):
     def after(gt, result):
         import tournaments
         if result != "win":
-            pd.coins += tcg_decks.loss_coins()
+            coins = tcg_decks.loss_coins()
+            pd.coins += coins
             line = info.get("loss", "Ha! The Troopers are victorious! ...That never happens.")
-            gt.insert([gt.say(line, info["name"], face),
-                       gt.say("You received %d coins for taking part." % tcg_decks.loss_coins())])
+            steps = [gt.say(line, info["name"], face)]
+            if coins:
+                steps.append(gt.say("You received %d coins for taking part." % coins))
+            gt.insert(steps)
             return
         first = not pd.event_flags.get(info["flag"])
         pd.event_flags[info["flag"]] = True

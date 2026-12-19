@@ -24,6 +24,13 @@ LINES = {
         "near_win": ["One left, and you're still making me think."],
         "near_loss": ["That's a Champion's turn. I still get one more."],
     },
+    "rolando_classroom": {
+        "start": ["I used to build a deck just to beat you. This one I wanted to get right."],
+        "lost_mon": ["That's the turn I should've planned for.", "Good catch. What did I leave open?"],
+        "took_mon": ["I'm keeping one attacker ready this time.", "I waited a turn for that."],
+        "near_win": ["One Prize. This is where I used to get careless."],
+        "near_loss": ["One Prize left for you. There has to be a line I haven't seen."],
+    },
     "malinda": {
         "start": ["The Forbidden Faction will own every card on this island!", "Let's see what Mason taught you."],
         "lost_mon": ["This isn't over yet!", "Hmph. A lucky draw.", "You'll pay for that one!"],

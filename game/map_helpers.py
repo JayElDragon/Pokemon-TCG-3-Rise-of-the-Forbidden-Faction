@@ -314,7 +314,10 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
                 pd.beaten[name_text] = pd.beaten.get(name_text, 0) + 1
                 opened = tcg_decks.newly_opened(before, pd.beaten)      # a medal can open new sets
                 result_box["pack"] = None          # no free booster after a duel any more (economy v2, 2026-12-16)
-                result_box["text"] = player_won_text or "Wow, you're really good!"
+                if club and not first:
+                    result_box["text"] = "Good duel. Come back whenever you want another round."
+                else:
+                    result_box["text"] = player_won_text or "Wow, you're really good!"
                 coins = tcg_decks.win_coins(name_text, rematch=not first, pd=pd)
                 pd.coins += coins
                 result_box["coins"] = coins

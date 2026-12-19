@@ -179,13 +179,12 @@ def malinda_steps(g, ic):
 
     def after(g2, result):
         if result == "win":
-            lines = ["I lost?! Impossible! I just wasn't used to the power of the Pokemon-ex cards, that's all!",
-                     "This isn't over. Keep your little black cards... for now. I'll be waiting on the Neo "
-                     "Continent!"]
+            lines = ["I wasn't expecting that. Enjoy it while you can."]
+        elif result == "draw":
+            lines = ["A draw. That settles nothing."]
         else:
-            lines = ["Ha! That is the power of the Pokemon-ex cards! Mua ha ha!",
-                     "Keep your little black cards. You'll bring them to me yourself, on the Neo Continent. "
-                     "Ta-ta!"]
+            lines = ["That's what four Pokemon-ex can do. Imagine all eight."]
+        lines.append("Keep your four cards. If you want answers, bring them to Neo.")
         g2.insert([g2.say(t, "Malinda", who["npc"].portrait) for t in lines] + [("call", leave), ("call", glow)])
 
     def duel(g2):
@@ -199,13 +198,10 @@ def malinda_steps(g, ic):
         ("call", lambda g2: audio.sfx("close")),
         ("call", come_in),
         say("Bravo. Truly. The new Champion of TCG Island!"),
-        say("Allow me to introduce myself. I am Malinda, leader of the Forbidden Faction, former apprentice of "
-            "King Vanillicci... and soon, the strongest duellist in the world."),
-        say("While you were busy with the Grand Masters, I paid a visit to the back room of the Challenge Hall. "
-            "Four of the eight Pokemon-ex cards are mine now."),
-        say("And I hear each Grand Master gave you a little black card. Hand them over! With all eight, I shall "
-            "be unstoppable!"),
+        say("I'm Malinda. The Forbidden Faction answers to me."),
+        say("While you were duelling the Grand Masters, I found four Pokemon-ex in the Challenge Hall."),
+        say("And the Grand Masters gave you the other four. The little black cards. Hand them over."),
         ("call", lambda g2: g2.insert([g2.say("...", name)])),
-        say("No? Then I'll take them the way we settle everything around here. In a card game!"),
+        say("No? Fine. Let's see if that title means anything."),
         ("call", duel),
     ]

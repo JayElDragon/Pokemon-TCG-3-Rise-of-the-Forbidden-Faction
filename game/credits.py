@@ -46,36 +46,28 @@ FRAME = (236, 236, 228)     # the frame round the pictures
 
 # every entry is one text box: each one must fit a single page (tools/part_c_test.py checks)
 BRENDAN = [
-    "Okay, so I AM the game designer's self-insert character.",
-    "That's good to know.",
-    "I wasn't sure.",
-    "Well, from here, there's not much left to do.",
+    "I told the Ice Club I'd be back in five minutes.",
+    "They said to leave my deck as collateral.",
+    "Before I go rescue it, there's one more duellist you should meet.",
+    "I wouldn't call it a fair fight.",
     "You could take on God Imako-",                          # cut off: Jay bursts in
 ]
 CUT_AT = 4          # Brendan gets this many lines out; Jay bursts in during the next one
-# Jay (the user, JayElDragon, who finished the game) shoulder-bashes him off and says their own goodbye
+# Jay shoulder-bashes Brendan off the screen before his own goodbye.
 JAY = [
-    ("Sorry, Buttercup.", "wink"),
-    ("My turn now!", "talk"),
-    ("Hi! I'm Jay, the new developer who made this game possible.", "talk"),
-    ("This project sat abandoned for almost three years.", ""),
-    ("Brendan got a little busy...", ""),
-    ("...so I did what I like to call a \"corporate takeover\"!", "wink"),
-    ("I heard Malinda became a teacher.", "talk"),
-    ("Maybe you should pay her a visit!", "wink"),
-    ("There are also tons of cards out there, so don't forget to complete your collection.", "talk"),
-    ("And who are those Troopers in the Lakeside Hall? Nobody knows, not even us.", "doubt"),
-    ("I dunno.", "doubt"),
-    ("You're the player, so you figure it out!", "wink"),
-    ("Thank you for playing all the way to the end.", "laugh"),
-    ("I hope you really enjoyed this little game.", "talk"),
-    ("Hopefully, we can make more in the future.", "talk"),
-    ("Take care!", "wink"),
-    ("Love you all!!", "laugh"),
+    ("Back in the freezer, Buttercup.", "wink"),
+    ("Hey, I'm JayElDragon. I made this game.", "talk"),
+    ("It took three years to get here. Brendan left the project unfinished.", "talk"),
+    ('So I took over and finished it. I call that a "corporate takeover."', "wink"),
+    ("Thank you for playing all the way to the end. It means a lot to me.", "laugh"),
+    ("If you're not done yet, you can earn every trophy and collect every card.", "talk"),
+    ("And some of the toughest duellists are still waiting for you.", "talk"),
+    ("Try Lakeside Hall, or stop by Malinda's classroom. Rolando's there, too.", "wink"),
+    ("Take care. Love you all!", "laugh"),
 ]
 UNLIMITED = ["Unlimited mode unlocked!",
              "Forbidden cards have no limits now.",
-             "You'll need them to defeat the Pink Trooper in the post-game.",
+             "Want one last challenge? Try the Pink Trooper at Lakeside Hall.",
              "Good luck!"]
 
 
