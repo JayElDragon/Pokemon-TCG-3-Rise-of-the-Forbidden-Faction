@@ -2,11 +2,11 @@
 
 # (pack price, starting coins, first win, rematch win, loss)
 DIFFICULTY = {
-    "easy":      (200, 600, 180, 120, 40),
-    "normal":    (300, 450, 120, 90, 20),
-    "hard":      (400, 400, 100, 70, 10),
-    "veryhard":  (450, 450, 80, 55, 0),
-    "imakooky":  (600, 600, 50, 30, 0),
+    "easy":      (200, 600, 210, 150, 40),
+    "normal":    (300, 450, 155, 120, 20),
+    "hard":      (400, 400, 135, 100, 10),
+    "veryhard":  (450, 450, 160, 130, 0),
+    "imakooky":  (600, 600, 150, 120, 0),
 }
 
 # Percentage, first win / rematch. Keeps coin rounding deterministic.
