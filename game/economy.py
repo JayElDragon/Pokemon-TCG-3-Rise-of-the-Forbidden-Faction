@@ -2,11 +2,11 @@
 
 # (pack price, starting coins, first win, rematch win, loss)
 DIFFICULTY = {
-    "easy":      (200, 600, 210, 150, 40),
-    "normal":    (300, 450, 155, 120, 20),
-    "hard":      (400, 400, 135, 100, 10),
-    "veryhard":  (450, 450, 160, 130, 0),
-    "imakooky":  (600, 600, 150, 120, 0),
+    "easy":      (200, 1000, 210, 150, 40),
+    "normal":    (300, 1000, 155, 120, 20),
+    "hard":      (400, 1000, 135, 100, 10),
+    "veryhard":  (450, 1000, 160, 130, 0),
+    "imakooky":  (600, 1000, 150, 120, 0),
 }
 
 # Percentage, first win / rematch. Keeps coin rounding deterministic.
@@ -19,8 +19,8 @@ DUELLIST_MULTIPLIER = {
     "secret": (250, 150),
 }
 BOX_PACKS = 36
-# Target about 2 / 6 / 9 / 10 / 13 first NPC wins after the starting purse.
-BOX_PRICES = {"easy": 1000, "normal": 1350, "hard": 1600, "veryhard": 2000, "imakooky": 2500}
+# Early boxes cost approximately 0 / 3 / 5 / 0 / 3 first regular NPC wins.
+BOX_PRICES = {"easy": 1000, "normal": 1350, "hard": 1600, "veryhard": 1000, "imakooky": 1500}
 TOURNAMENTS = {
     "cup": (("standard", "standard", "champion"), 2),
     "dome": (("grand_master",) * 4 + ("champion",), 3),
@@ -51,9 +51,13 @@ def box_price(pd=None, packs=BOX_PACKS):
 
 
 def victory(role="standard", rematch=False, pd=None):
-    base = rate(pd)[3 if rematch else 2]
+    import difficulty
+    tier = difficulty.current(pd)
+    base = DIFFICULTY[tier][3 if rematch else 2]
     pct = DUELLIST_MULTIPLIER[role][int(bool(rematch))]
-    return (base * pct + 50) // 100
+    coins = (base * pct + 50) // 100
+    # Apply the high-difficulty bonus after the duel's original payout is rounded.
+    return (coins * 120 + 50) // 100 if tier in ("veryhard", "imakooky") else coins
 
 
 def defeat(pd=None):

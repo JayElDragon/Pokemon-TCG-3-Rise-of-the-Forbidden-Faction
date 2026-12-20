@@ -152,7 +152,7 @@ def _canvas_layout():
     if m == 3:
         y = min(y, int(wh * 0.06))                 # upright: at the top, the buttons below
     _state["crect"] = pygame.Rect((ww - w) // 2, y, w, h)
-    if handheld_geom((ww, wh)):
+    if m == 3:
         _state["crect"] = _pic_fit((cw, ch), (ww, wh))
 
 
@@ -442,6 +442,29 @@ def eff_mode():
     return MODE
 
 
+PORTRAIT_SIZES = (75, 85, 90, 95, 100)
+PORTRAIT_DEFAULT = PORTRAIT_SIZES.index(90)
+_portrait_size = PORTRAIT_DEFAULT
+
+
+def set_portrait_size(index):
+    global _portrait_size
+    if index != _portrait_size:
+        _portrait_size = index
+        if eff_mode() == 3:
+            relayout()
+
+
+def _portrait_slot(ww, wh):
+    # Fit the whole game, leaving a touch panel even on short portrait screens.
+    pct = PORTRAIT_SIZES[_portrait_size]
+    margin = int(ww * (100 - pct) / 200)
+    y = margin + int(ww * 0.02)
+    max_h = max(1, int(wh * 0.72) - y)
+    w = max(1, min(ww - margin * 2, max_h * W // H))
+    return pygame.Rect((ww - w) // 2, y, w, max(1, w * H // W))
+
+
 def set_screen_mode(mode):
     global MODE
     if mode != MODE:
@@ -479,7 +502,7 @@ def _layout():
     if (_state["portrait_top"] or eff_mode() == 3) and wh > ww * 1.2:
         y = min(y, int(wh * 0.06))
     _state["rect"] = pygame.Rect((ww - w) // 2, y, w, h)
-    if handheld_geom((ww, wh)):
+    if eff_mode() == 3:
         _state["rect"] = _pic_fit((W, H), (ww, wh))
     _state["cache"] = None
     _state["border_big"] = None
@@ -621,13 +644,12 @@ def handheld_geom(size=None):
     if not img:
         return None
     ww, wh = size or _state["window"].get_size()
-    if _hh["key"] == (ww, wh):
+    key = (ww, wh, _portrait_size)
+    if _hh["key"] == key:
         return _hh["geom"]
     bx, by, bw, bh = HANDHELD["low"]
     m = int(ww * 0.05)
-    pw = ww - 2 * m
-    ph = pw * H // W
-    pic = pygame.Rect(m, m + int(ww * 0.02), pw, ph)
+    pic = _portrait_slot(ww, wh)
     k = ww / bw
     lh = int(bh * k)
     if pic.bottom + m + lh > wh:                       # a short screen: the lower half smaller
@@ -639,14 +661,14 @@ def handheld_geom(size=None):
 
     def to(x, y):
         return (int(low.x + (x - bx) * k), int(low.y + (y - by) * k))
-    _hh["key"], _hh["geom"] = (ww, wh), {"pic": pic, "low": low, "k": k, "to": to,
+    _hh["key"], _hh["geom"] = key, {"pic": pic, "low": low, "k": k, "to": to,
                                          "surf": pygame.transform.smoothscale(img, (lw, lh))}
     return _hh["geom"]
 
 
 def _pic_fit(shape, size=None):
     g = handheld_geom(size)
-    r = g["pic"]
+    r = g["pic"] if g else _portrait_slot(*(size or _state["window"].get_size()))
     k = min(r.w / shape[0], r.h / shape[1])
     w, h = int(shape[0] * k), int(shape[1] * k)
     return pygame.Rect(r.x + (r.w - w) // 2, r.y + (r.h - h) // 2, w, h)

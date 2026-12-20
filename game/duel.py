@@ -254,9 +254,14 @@ class Context:
         self.hero = None
         self.callouts = []
         self.power_toasts = []
+        self.power_revealed = set()
+        self.power_pulses = {}
+        self.opening_powers_announced = False
         self.glide = {}          # hand cards: where each one is drawn now, easing to where it belongs
         self.ptr = None          # the pointing hand, easing between targets
         self.fx = None
+        self.support_fx = None
+        self.support_caster = None
         self.mon_rects = {}
         self.anims = []   # board animations (duel_anims)
         self.turn_index = 0
@@ -362,7 +367,7 @@ class Context:
             "on_trainer": self.on_trainer, "on_ko": self.on_ko, "on_prize": self.on_prize, "on_evolve": self.on_evolve,
             "on_attach": self.on_attach, "on_bench": self.on_bench, "on_turn": self.on_turn, "on_mulligan": self.on_mulligan,
             "on_game_over": self.on_game_over, "on_retreat": self.on_retreat,
-            "on_draw": self.on_draw,
+            "on_retreat_pay": self.on_retreat_pay, "on_draw": self.on_draw,
         }
         self.game = Game([player_deck, opponent_deck], [HumanController(self), ai], hooks)
         if ng_plus:
@@ -532,6 +537,8 @@ class Context:
         self.coin = None
 
     async def on_hit(self, frm, to, n, notes):
+        if frm is not None and frm.id == self.support_caster and n == 0 and "miss" in notes:
+            to = frm  # A failed self-targeted move doesn't flash the enemy's card.
         if frm is not None and n > 0 and frm.tool_count("plusPower"):
             notes = list(notes) + ["plus"]
         self.hits.append({"mon": to.id, "n": n, "t0": pygame.time.get_ticks(), "notes": notes})
@@ -542,8 +549,20 @@ class Context:
     async def on_attack(self, p, a, d, atk):
         await self.flush_callouts()
         title = T.clean("%s used %s!" % (mon_name(a), atk.name))      # (user, 2026-12-16: less text)
+        support = AFX.support_kind(atk)
+        self.support_caster = a.id if support else None
         if SPEED <= 0:
             await self.show_banner(title, 0)
+            return
+        if support:
+            duration = 0.82
+            self.support_fx = {"mon": a.id, "kind": support, "t0": pygame.time.get_ticks(),
+                               "dur": max(1, duration * 1000 * SPEED)}
+            audio.sfx("select")
+            try:
+                await self.show_banner(title, duration)
+            finally:
+                self.support_fx = None
             return
         mine = p.idx == 0
         # TCG Legacy's hero cut-in: the attacker's card fills the screen in front of its energy circle
@@ -683,9 +702,12 @@ class Context:
 
     def announce_power(self, p, card):
         notice = DZ.power_notice(card)
-        if p.idx == 0 and notice:
+        if SPEED > 0 and p.idx == 0 and notice and card.uid not in self.power_revealed:
             name, how = notice
+            self.power_revealed.add(card.uid)
+            self.power_pulses[card.uid] = pygame.time.get_ticks()
             self.power_toasts.append([T.clean(card.name), name, how, None])
+            audio.sfx("select")
 
     async def on_evolve(self, p, m, card):
         audio.sfx("evolve")
@@ -724,6 +746,21 @@ class Context:
         await wait(0.4)
         self.announce_power(p, card)
 
+    async def on_retreat_pay(self, p, mon, cards):
+        if SPEED <= 0:
+            return
+        rect = self.mon_rects.get(mon.id)
+        if rect is None:
+            rect = B.R(YOU_ACTIVE if p.idx == 0 else OPP_ACTIVE)
+        start, end = rect.center, B.R(discard_slot(p.idx)).center
+        first = pygame.time.get_ticks()
+        for i, card in enumerate(cards):
+            self.anim("retreat_pay", 0.58, card=card, start=start, end=end, lift=55, size=(57, 78),
+                      typ=card.energyType)
+            self.anims[-1]["t0"] = first + round(i * 130 * SPEED)
+        audio.sfx("energy")
+        await self.show_banner("Paying Retreat Cost", 0.60 + 0.13 * (len(cards) - 1))
+
     async def on_retreat(self, p):
         audio.sfx("retreat")
         mine = p.idx == 0
@@ -743,6 +780,10 @@ class Context:
                 await self.talk("near_loss")
         audio.sfx("turn" if p.idx == 0 else "opp_turn")
         await self.show_banner("Your turn!" if p.idx == 0 else "%s's turn" % self.opp_name, 0.8)
+        if g is not None and p.idx == 0 and not self.opening_powers_announced:
+            self.opening_powers_announced = True
+            for mon in g.all_mons(p):
+                self.announce_power(p, mon.card)
 
     async def on_mulligan(self, p):
         await wait(0.5)
@@ -790,14 +831,16 @@ class Context:
                     entries.append(U.Entry(T.clean("%s %s" % (side, mon_name(m))), o.id, card=m.card, mon=m,
                                            right="%d HP" % m.hp_left, help=mon_help(m)))
             elif o.card is not None:
-                entries.append(U.Entry(T.clean(T.card_name(o.card)), o.id, card=o.card, help=card_help(o.card)))
+                right = ("%d Energy" % o.units) if prompt.kind == "retreatEnergy" else ""
+                entries.append(U.Entry(T.clean(T.card_name(o.card)), o.id, card=o.card,
+                                       help=card_help(o.card), right=right))
             elif o.back:
                 entries.append(U.Entry("Prize card %d" % (int(o.id) + 1), o.id, help="Take one of your face-down Prize cards."))
             elif o.label:
                 entries.append(U.Entry(T.label(o.label), o.id))
             else:
                 entries.append(U.Entry(str(o.id), o.id))
-        self.menu = U.ListMenu(entries, title, cancel=False)
+        self.menu = U.ListMenu(entries, title, cancel=prompt.kind == "retreatEnergy")
 
     def open_bench(self):
         entries = []
@@ -1099,6 +1142,8 @@ class Context:
             r = self.menu.handle(presses, taps)
             if r and r[0] == "select":
                 self.answer(r[1].value)
+            elif r and r[0] == "cancel" and self.req.get("prompt").kind == "retreatEnergy":
+                self.answer("cancel")
             return
         if self.mode == "bench" and getattr(self.menu, "zoomview", False):
             r = self.menu.handle(presses, taps)
@@ -1123,6 +1168,14 @@ class Context:
 
     def handle_sub(self, top, presses, taps):
         kind, menu, data = top
+        if "select" in presses:
+            if isinstance(menu, DZ.CardView):
+                self.pop()
+                audio.sfx("back")
+                return
+            if isinstance(menu, DZ.AttackPicker):
+                self.read_cursor_card(("mon", menu.mon.id))
+                return
         if getattr(menu, "zoomview", False):
             r = menu.handle(presses, taps)
             if not r:
@@ -1141,7 +1194,7 @@ class Context:
                 self.open_sub("Retreat")
             elif r[0] == "check":
                 self.pop()
-                self.view_card(mon=r[1])
+                self.view_card(mon=r[1], show_power=True)
             return
         r = menu.handle(presses, taps)
         if not r:
@@ -1290,6 +1343,9 @@ class Context:
                     self.aim = None
                     audio.sfx("back")
                     return
+                elif b == "select":
+                    self.read_cursor_card(self.cursor)
+                    return
                 elif b == "affirm" and self.cursor and self.cursor[0] == "mon" and self.cursor[1] in self.aim["acts"]:
                     a = self.aim["acts"][self.cursor[1]]
                     self.aim = None
@@ -1313,6 +1369,9 @@ class Context:
                 audio.sfx("select")
                 self.open_sub("Check")
                 return
+            elif b == "select":
+                self.read_cursor_card(self.cursor)
+                return
             elif b == "affirm":
                 self.use_target(self.cursor)
                 return
@@ -1324,6 +1383,29 @@ class Context:
                     self.use_target(k)
                     return
 
+    def read_cursor_card(self, key):
+        """SELECT reads what's highlighted without playing or changing the card."""
+        if not key or not self.game:
+            return
+        kind, *args = key
+        index = args[0] if args else None
+        if kind == "hand":
+            hand = self.game.players[0].hand
+            if 0 <= index < len(hand):
+                c = hand[index]
+                self.view_card(card=c, cards=[(c, None, card_help(c), self.hand_rect(index, len(hand)))])
+        elif kind == "mon":
+            m = self.find_mon(index)
+            if m is not None:
+                rows = [row for row in self.board_cards() if row[1] is m]
+                if rows:
+                    self.view_card(mon=m, cards=rows, show_power=True)
+        elif kind == "stadium" and self.game.stadium:
+            st = self.game.stadium
+            self.view_card(card=st.card, cards=[(st.card, None, card_help(st.card), stadium_slot(st))])
+        elif kind == "discard":
+            self.use_target(key)
+
     def target_hint(self, key):
         """One line about what the hand is pointing at."""
         g = self.game
@@ -1334,6 +1416,9 @@ class Context:
         if key[0] == "hand" and key[1] < len(me.hand):
             c = me.hand[key[1]]
             ok = any(plays(a, c) for a in acts)
+            notice = DZ.power_notice(c)
+            if notice:
+                return T.clean(T.card_name(c)) + " / Power: " + notice[0]
             return T.clean(T.card_name(c)) + ("" if ok else " (can't play it now)")
         if key[0] == "mon":
             m = self.find_mon(key[1])
@@ -1341,7 +1426,9 @@ class Context:
                 return ""
             mine = g.owner_of(m) is me
             where = "Active" if m in (me.active, g.players[1].active) else "Bench"
-            return T.clean("%s %s %s  %d/%d HP" % ("Your" if mine else "Opp.", where, mon_name(m), m.hp_left, m.max_hp))
+            label = T.clean("%s %s %s  %d/%d HP" % ("Your" if mine else "Opp.", where, mon_name(m), m.hp_left, m.max_hp))
+            notice = DZ.power_notice(m.card, m)
+            return label + (" / Power: " + notice[0] if notice else "")
         if key[0] == "discard":
             pile = g.players[key[1]].discard
             return "%s discard pile (%d)" % ("Your" if key[1] == 0 else T.clean(self.opp_name) + "'s", len(pile))
@@ -1429,9 +1516,11 @@ class Context:
             out.append((m.card, m, mon_facts(m), bench_slot(0, i)))
         return out
 
-    def view_card(self, mon=None, card=None, cards=None, rect=None):
+    def view_card(self, mon=None, card=None, cards=None, rect=None, show_power=False):
         """Zoom a card in so it can be read (TCG Legacy's pocket view)."""
         cards = cards or self.board_cards()
+        if show_power and mon is not None and DZ.power_notice(mon.card):
+            cards = [row for row in cards if row[1] is mon] or [(mon.card, mon, mon_facts(mon), None)]
         idx = 0
         for i, (c, m, _h, r) in enumerate(cards):
             if (mon is not None and m is mon) or (mon is None and c is card):
@@ -1439,7 +1528,8 @@ class Context:
                 break
         powers = [a for a in self.req.get("actions", []) if a.kind == "power" and a.pkind != "xt.drop"] \
             if self.mode == "turn" else []
-        self.push("zoom", DZ.CardView(cards, idx, mid_rect(rect) if rect else None, powers=powers))
+        self.push("zoom", DZ.CardView(cards, idx, mid_rect(rect) if rect else None, powers=powers,
+                                     show_power=show_power))
 
     def attack_row(self, m, foe, i, atk, act):
         """One attack in the picker with the REAL damage against the Defending Pokemon (weakness, resistance
@@ -1526,9 +1616,10 @@ class Context:
             rows.append(DZ.Row("retreat", "Retreat", None, ["Colorless"] * cost,
                                help="Switch it with a Benched Pokemon. Costs %d Energy.%s" % (cost, why)))
         if not rows:
-            self.view_card(mon=m)
+            self.view_card(mon=m, show_power=True)
             return
-        rows.append(DZ.Row("check", "Read the card", help=mon_facts(m)))
+        label = "Read card / Power" if DZ.power_notice(m.card) else "Read the card"
+        rows.append(DZ.Row("check", label, help=mon_facts(m)))
         rect = YOU_ACTIVE if m is me.active else next((r for c, mm, _h, r in self.board_cards() if mm is m), YOU_ACTIVE)
         title = "Choose an attack" if m is me.active else "What will it do?"
         self.push("zoom", DZ.AttackPicker(m, rows, mid_rect(rect), m.card.type, title))
@@ -1629,6 +1720,7 @@ class Context:
             if st and side != self.fx["attacker"]:
                 self.fx["fx"].tint(s, r, st)
             rects[m.id] = r
+            B.power_badge(s, r, m.card)
             card_px = B.R(r)
             hp = U.F24.render(f"{m.hp_left}/{m.max_hp}", False, (255, 226, 124))
             badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 22)
@@ -1694,10 +1786,12 @@ class Context:
                 lifted = (gr, c)
                 continue
             B.face(s, gr, c)
+            B.power_badge(s, gr, c)
         for k in [k for k in self.glide if k not in alive]:
             del self.glide[k]
         if lifted:     # the card the hand points at comes up, bigger
             B.face(s, lifted[0], lifted[1])
+            B.power_badge(s, lifted[0], lifted[1])
             select_glow(s, B.R(lifted[0]), pygame.time.get_ticks())
         # messages: what the hand points at, unless something just happened
         now = pygame.time.get_ticks()
@@ -1836,6 +1930,19 @@ class Context:
         s = self.screen
         now = pygame.time.get_ticks()
         DA.draw(s, self.anims, now)
+        if self.game and self.power_pulses:
+            self.power_pulses = {uid: t for uid, t in self.power_pulses.items() if now - t < 1350}
+            for mon in self.game.all_mons(self.game.players[0]):
+                started = self.power_pulses.get(mon.card.uid)
+                rect = self.mon_rects.get(mon.id)
+                if started is not None and rect is not None:
+                    AFX.draw_support(s, rect, "setup", (now - started) / 1350)
+        if self.support_fx:
+            fx = self.support_fx
+            r = self.mon_rects.get(fx["mon"])
+            k = (now - fx["t0"]) / fx["dur"]
+            if r is not None and 0 <= k < 1:
+                AFX.draw_support(s, r, fx["kind"], k)
         if self.hero:
             self.hero.draw(self.mid, now)
         if self.callouts and not self.coin and not self.hero and not self.banner:
@@ -1920,16 +2027,18 @@ class Context:
         toast = self.power_toasts[0]
         if toast[3] is None:
             toast[3] = now
-        if now - toast[3] >= 2700:
+        if now - toast[3] >= 3400:
             self.power_toasts.pop(0)
             return
         name, power, how, _ = toast
-        r = pygame.Rect(104, 8, 432, 66)
-        DZ.pill(self.mid, r, (23, 25, 54), (248, 205, 87), 2)
-        U.text(self.mid, U.fit(name + " / Pokemon Power", U.F24, 406),
+        r = pygame.Rect(81, 8, 478, 90)
+        DZ.pill(self.mid, r, (46, 24, 82), (248, 205, 87), 3)
+        U.text(self.mid, U.fit("POKEMON POWER  /  " + name, U.F24, 449),
                (r.centerx, r.y + 5), U.F24, (248, 205, 87), center=True)
-        U.text(self.mid, U.fit(power + " / " + how, U.F32, 406),
-               (r.centerx, r.y + 29), U.F32, (248, 248, 240), center=True)
+        U.text(self.mid, U.fit(power + "  /  " + how, U.F32, 449),
+               (r.centerx, r.y + 27), U.F32, (248, 248, 240), center=True)
+        U.text(self.mid, "Open the card and select Power for details",
+               (r.centerx, r.y + 60), U.F24, (215, 199, 250), center=True)
 
     def draw_callout(self, now):
         """What an effect just did, in a box over the board: one at a time, each long enough to read."""

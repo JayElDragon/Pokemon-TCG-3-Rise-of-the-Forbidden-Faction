@@ -62,41 +62,41 @@ _STARTERS_BY_DIFFICULTY = {
     },
     "veryhard": {
         "fire": {
-            "Charmander": 3, "Charmeleon": 1, "Growlithe": 2, "Ponyta": 2, "Eevee": 2,
-            "Doduo": 3, "Dodrio": 1, "Vulpix": 1, "Pidgey": 2, "Spearow": 2,
-            "Dratini": 2, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
+            "Charmander": 3, "Charmeleon": 1, "Charizard": 1, "Growlithe": 2, "Ponyta": 3, "Rapidash": 1, "Eevee": 2,
+            "Doduo": 3, "Dodrio": 1, "Vulpix": 1, "Pidgey": 2, "Spearow": 1,
+            "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
             "Defender": 2, "Full Heal": 2, "Super Potion": 1, "Fire Energy": 26,
         },
         "grass": {
-            "Bulbasaur": 3, "Ivysaur": 1, "Oddish": 3, "Gloom": 1, "Nidoran\u2642": 2,
-            "Gastly": 2, "Drowzee": 3, "Abra": 2, "Tangela": 1, "Paras": 1, "Haunter": 1,
-            "Weedle": 1, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
+            "Bulbasaur": 3, "Ivysaur": 1, "Venusaur": 1, "Oddish": 3, "Gloom": 1, "Nidoran\u2642": 2,
+            "Gastly": 2, "Drowzee": 2, "Abra": 2, "Kadabra": 2, "Tangela": 1, "Haunter": 1,
+            "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 2,
             "Defender": 2, "Super Potion": 1, "Full Heal": 2, "Grass Energy": 17, "Psychic Energy": 9,
         },
         "water": {
             "Squirtle": 3, "Wartortle": 1, "Staryu": 2, "Starmie": 1, "Poliwag": 2,
-            "Pikachu": 2, "Magnemite": 2, "Seel": 2, "Voltorb": 2, "Krabby": 2, "Lapras": 1,
+            "Pikachu": 2, "Raichu": 2, "Electabuzz": 2, "Seel": 2, "Krabby": 2, "Lapras": 1,
             "Shellder": 1, "Bill": 1, "Potion": 3, "Energy Retrieval": 2, "Switch": 3,
             "Full Heal": 2, "Defender": 1, "Super Potion": 1, "Water Energy": 17, "Lightning Energy": 9,
         },
     },
     "imakooky": {
         "fire": {
-            "Charmander": 2, "Charmeleon": 1, "Growlithe": 2, "Ponyta": 1, "Eevee": 2,
-            "Doduo": 3, "Vulpix": 3, "Pidgey": 1, "Spearow": 3, "Dratini": 3,
+            "Charmander": 2, "Charmeleon": 1, "Charizard": 1, "Growlithe": 2, "Ponyta": 2, "Rapidash": 1, "Eevee": 2,
+            "Doduo": 3, "Vulpix": 3, "Pidgey": 1, "Spearow": 3,
             "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2, "Full Heal": 2,
             "Super Potion": 1, "Fire Energy": 27,
         },
         "grass": {
-            "Bulbasaur": 2, "Ivysaur": 1, "Oddish": 2, "Nidoran\u2642": 2, "Gastly": 2,
-            "Drowzee": 3, "Abra": 2, "Tangela": 1, "Paras": 2, "Weedle": 2,
-            "Caterpie": 2, "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2,
+            "Bulbasaur": 2, "Ivysaur": 1, "Venusaur": 1, "Oddish": 2, "Nidoran\u2642": 2, "Gastly": 2,
+            "Drowzee": 2, "Abra": 2, "Kadabra": 2, "Tangela": 1, "Paras": 2, "Weedle": 2,
+            "Potion": 3, "Energy Retrieval": 2, "Switch": 2, "Defender": 2,
             "Super Potion": 1, "Full Heal": 2, "Grass Energy": 18, "Psychic Energy": 9,
         },
         "water": {
-            "Squirtle": 2, "Wartortle": 1, "Staryu": 1, "Poliwag": 2, "Pikachu": 1,
-            "Magnemite": 2, "Seel": 1, "Voltorb": 3, "Krabby": 3, "Shellder": 2,
-            "Goldeen": 3, "Potion": 3, "Energy Retrieval": 2, "Switch": 3, "Full Heal": 2,
+            "Squirtle": 2, "Wartortle": 1, "Staryu": 1, "Poliwag": 2, "Pikachu": 2, "Raichu": 2, "Electabuzz": 3,
+            "Seel": 1, "Krabby": 3, "Shellder": 2,
+            "Goldeen": 2, "Potion": 3, "Energy Retrieval": 2, "Switch": 3, "Full Heal": 2,
             "Defender": 1, "Super Potion": 1, "Water Energy": 18, "Lightning Energy": 9,
         },
     },
@@ -107,6 +107,18 @@ def starter_deck(kind, difficulty):
     """Return a fresh copy of the selected New Game deck spec."""
     name, original = STARTERS[kind]
     return name, dict(_STARTERS_BY_DIFFICULTY.get(difficulty, {}).get(kind, original))
+
+
+def starter_collection(deck, difficulty):
+    """Starter cards and loose bonuses; the selected 60-card deck stays intact."""
+    from tcg.cards import BASIC_ENERGY, BY_NAME
+    pool = dict(deck)
+    if difficulty in ("veryhard", "imakooky"):
+        bill = BY_NAME["Bill"]
+        pool[bill] = pool.get(bill, 0) + 2
+    for cid in BASIC_ENERGY.values():
+        pool[cid] = max(pool.get(cid, 0), 20)
+    return pool
 
 
 def starter_specs():

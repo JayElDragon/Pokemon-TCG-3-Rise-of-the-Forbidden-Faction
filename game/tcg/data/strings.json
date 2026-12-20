@@ -973,6 +973,8 @@
 "prompt.q.toDeck": "Choose a card from your discard pile to shuffle into your deck, or “Nothing / done”.",
 "prompt.q.peekPrize": "{c}: which Prize card do you look at?",
 "prompt.q.discardWhichEnergy": "Which Energy do you discard from {m}?",
+    "prompt.q.retreatEnergy": "{m} needs {n} more Energy to retreat. Choose what to discard.",
+    "opt.cancelRetreat": "Cancel retreat",
 "prompt.q.removeWhichEnergy": "Which Energy do you discard from the opponent’s {m}?",
 "prompt.q.fanOfWavesWhich": "Which Special Energy on {m} goes to the bottom of the opponent’s deck?",
 "prompt.q.energyWarpWhich": "Which Energy moves from {m} to the opponent’s Active Pokémon?",

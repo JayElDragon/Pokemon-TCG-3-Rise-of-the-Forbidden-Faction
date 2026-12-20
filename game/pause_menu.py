@@ -405,7 +405,7 @@ class PauseMenu:
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
                     ("text", "Text speed"), ("duel", "Duel speed"),
-                    ("screen", "Screen"), ("hdcards", "Cards"), ("orient", "View"), ("fps", "FPS counter"), ("touch", "Touch pad"),
+                    ("screen", "Screen"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("touchedit", "Edit touch pad")]
     ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
 
@@ -435,6 +435,7 @@ class PauseMenu:
         "hdcards": "HD: sharp card pictures in duels, the deck editor, packs and the album. Normal: lighter, "
                    "for a smoother game on slower phones.",
         "orient": "Lock the Android view. Horizontal stays sideways. Vertical stays upright.",
+        "portrait_size": "Resize the game picture in Vertical view. Left/Right previews it live. No stretching.",
         "fps": "Show the measured frames per second in the top-right corner.",
         "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
                  "Off: never.",

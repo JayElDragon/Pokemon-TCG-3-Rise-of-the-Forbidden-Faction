@@ -1059,12 +1059,15 @@ class Game:
                 await self.play_trainer(p, act)
         elif k == "retreat":
             a = p.active
-            paid, units, cost = [], 0, self.retreat_cost(p, a)
-            while units < cost and a.energy:
-                en = a.energy.pop()
-                paid.append(en)
-                units += en.provides or 1
-            p.discard += paid
+            cost = self.retreat_cost(p, a)
+            paid = await self.retreat_payment(p, a, cost)
+            if paid is None:
+                return False
+            for en in paid:
+                a.energy.remove(en)
+            if paid:
+                await self._hook("on_retreat_pay", p, a, paid)
+                p.discard += paid
             XTN.on_retreat(self, p, a)
             trapped = a.effects.retreatTrap
             self.swap_active(p, act.target)
@@ -1530,6 +1533,33 @@ class Game:
         self.log("log.status", {"m": m.name, "s": ST(s)}, "status")
         self._hook_sync("on_achievement","status",m,s)
         XP.after_status(self, m)
+
+    async def retreat_payment(self, p, m, cost):
+        """Pick every card before spending anything, so cancel never costs Energy."""
+        pool = list(m.energy)
+        unit = {e: XPN.provides(m, e)[1] for e in pool}
+        if sum(unit.values()) < cost:
+            return None
+        paid = []
+        need = {t for a in m.card.attacks for t in a.cost if t != "Colorless"}
+        while cost > 0:
+            if p.idx == 0:
+                opts = [Obj(id=str(c.uid), card=c, units=unit[c], ai=10 + min(cost, unit[c]))
+                        for c in pool]
+                opts.append(Obj(id="cancel", label=("opt.cancelRetreat", {}), ai=-1000))
+                chosen = await self.pick(p, "retreatEnergy", "prompt.gen.title",
+                                         "prompt.q.retreatEnergy", opts, {"m": m.name, "n": cost})
+                en = next((c for c in pool if str(c.uid) == chosen), None)
+                if en is None:
+                    return None
+            else:
+                # Prefer covering the cost with fewer cards while preserving attack types.
+                en = max(pool, key=lambda c: (min(cost, unit[c]), c.energyType not in need,
+                                              not c.special, -unit[c]))
+            pool.remove(en)
+            paid.append(en)
+            cost -= unit[en]
+        return paid
 
     async def choose_energy(self, p, m, pool, text, en):
         if not pool:

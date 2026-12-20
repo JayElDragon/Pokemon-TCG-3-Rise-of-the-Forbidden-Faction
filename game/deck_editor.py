@@ -67,7 +67,7 @@ class DeckEditor:
         self.work = self.works[self.slot]
         self.canvas = pygame.Surface((W, H)).convert()
         self.filter = 0
-        self.tfilter = None          # a type: only Pokemon and Energy of it (user, 2026-12-16)
+        self.tfilter = None          # the selected Pokemon type, independent of the Energy category
         self.win = "list"            # which window the pad is in: "list" or "deck"
         self.li = 0                  # list cursor
         self.di = 0                  # deck cursor
@@ -99,7 +99,7 @@ class DeckEditor:
         t = self.tfilter
         self.list = [cid for cid in sorted(self.pd.card_pool, key=sort_key) if (k is None or CARDS[cid].kind == k)
                      and (not q or q in T.clean(CARDS[cid].name).lower())
-                     and (t is None or (CARDS[cid].type or CARDS[cid].energyType) == t)]
+                     and (t is None or (CARDS[cid].kind == "pokemon" and CARDS[cid].type == t))]
         self.deck = [cid for cid in sorted(self.work, key=sort_key) for _ in range(self.work[cid])]
         self.li = min(self.li, max(0, len(self.list) - 1))
         self.di = min(self.di, max(0, len(self.deck) - 1))
@@ -358,7 +358,8 @@ class DeckEditor:
             elif hit and hit[0] == "t" and hit[1:].isdigit():
                 t = TYPES[int(hit[1:])]
                 self.tfilter = None if self.tfilter == t else t
-                self.set_filter(self.filter)
+                self.win = "list"
+                self.set_filter(1)  # energy icons represent Pokemon types, not the Energy tab
             else:
                 self.tap_card(pos)
         cur = (self.list[self.li] if self.win == "list" and self.list else
@@ -449,8 +450,8 @@ class DeckEditor:
                     self.drag = {"src": hit[0], "i": hit[1], "cid": hit[2], "start": e.pos, "pos": e.pos,
                                  "live": False}
                     continue
-                if pygame.Rect(RIGHT.x, RIGHT.y + 88, RIGHT.w, RIGHT.h - 88).collidepoint(e.pos):
-                    self.begin_swipe(e.pos[1])            # the gaps between cards swipe too
+                if self.list_clip().collidepoint(e.pos):
+                    self.begin_swipe(e.pos[1])            # only the card list; the type buttons above it must get taps
                     continue
             elif e.type == pygame.MOUSEMOTION and self.drag:
                 self.drag["pos"] = e.pos
@@ -520,6 +521,8 @@ class DeckEditor:
 
     def set_filter(self, f):
         self.filter = f
+        if f != 1:
+            self.tfilter = None
         self.li = 0
         self.scroll = self.view = 0.0
         audio.sfx("move")

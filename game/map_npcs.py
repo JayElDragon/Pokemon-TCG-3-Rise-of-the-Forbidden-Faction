@@ -138,18 +138,17 @@ class DrMason():
         em.add_event(pick.render, [inner_context.event_list], persistent_condition=pick.active)
 
         def give():
-            from tcg.cards import deck_list, BASIC_ENERGY
+            from tcg.cards import deck_list
             # Existing saves without a creation marker keep the original starter.
-            name, spec = tcg_decks.starter_deck(pick.result, pd.event_flags.get("starter_difficulty", "normal"))
+            tier = pd.event_flags.get("starter_difficulty", "normal")
+            name, spec = tcg_decks.starter_deck(pick.result, tier)
             lst = deck_list(spec)
             pd.deck = dict(lst)
             pd.deck_name = name
             import achievements
             achievements.starter(pd)
-            for cid, n in lst.items():
+            for cid, n in tcg_decks.starter_collection(lst, tier).items():
                 pd.card_pool[cid] = max(pd.card_pool.get(cid, 0), n)
-            for cid in BASIC_ENERGY.values():
-                pd.card_pool[cid] = max(pd.card_pool.get(cid, 0), 20)
             map_helpers.autosave(inner_context)
 
         em.add_event(give)

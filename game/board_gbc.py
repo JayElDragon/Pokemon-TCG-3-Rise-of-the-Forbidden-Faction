@@ -219,6 +219,19 @@ def face(s, r, card, selected=False, energies=(), ex=False):
         energy_tags(s, r.x, r.bottom - 13, energies)
 
 
+def power_badge(s, rect, card):
+    """A small gold-bordered mark for a printed Pokemon Power, active or passive."""
+    p = getattr(card, "power", None)
+    if not p or not p.name:
+        return
+    box = R(rect)
+    stamp = pygame.Rect(box.left + 3, box.top + 3, 34, 15)
+    pygame.draw.rect(s, (49, 24, 89), stamp, border_radius=3)
+    pygame.draw.rect(s, GOLD, stamp, 1, border_radius=3)
+    img = SMALL_FONT.render("POWER", False, (255, 236, 173))
+    s.blit(img, img.get_rect(center=stamp.center))
+
+
 def energy(s, typ, pos, d=9):
     s.blit(symbol(typ, d), P(*pos))
 
@@ -400,6 +413,7 @@ def bench(s, r, mons, rects, offsets=None):
         dx, dy = (offsets or {}).get(m.id, (0, 0))
         slot = slot.move(dx, dy)
         face(s, slot, m.card, energies=m.energy_types, ex=bool(m.tool_count("pokemonEx")))
+        power_badge(s, slot, m.card)
         num_pill(s, (slot.centerx, slot.y - 4), m.hp_left)
         green_bar(s, slot.x, slot.bottom + 1, slot.w, m.hp_left / max(1, m.max_hp))
         rects[m.id] = slot

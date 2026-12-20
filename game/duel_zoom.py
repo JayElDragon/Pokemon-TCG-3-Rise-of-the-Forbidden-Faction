@@ -167,13 +167,13 @@ def power_notice(card, mon=None):
     if not power or not power.name:
         return None
     import tcg.text as T
-    from tcg.engine import ACTIVE_POWERS, XP
+    from tcg.engine import ACTIVE_POWERS, XP, XPN
     kind = getattr(card, "powerKind", None)
-    if kind in ACTIVE_POWERS or kind in XP.ACTIVE:
-        state = "Manual"
-    elif kind == "energyBurn" and mon and (mon.status.asleep or mon.status.confused
-                                            or mon.status.paralyzed or mon.effects.noPower):
+    if mon and (mon.effects.noPower or (kind == "energyBurn" and
+              (mon.status.asleep or mon.status.confused or mon.status.paralyzed))):
         state = "Blocked"
+    elif kind in ACTIVE_POWERS or kind in XP.ACTIVE or kind in XPN.ACTIVE:
+        state = "Manual"
     else:
         state = "Automatic"
     return T.clean(power.name), state
@@ -433,7 +433,7 @@ class CardView:
 
     use_rect = pygame.Rect(453, 520, 169, 38)
 
-    def __init__(self, cards, index, start_rect=None, powers=()):
+    def __init__(self, cards, index, start_rect=None, powers=(), show_power=False):
         self.cards, self.index = cards, index
         self.powers = powers
         self.t0 = pygame.time.get_ticks()
@@ -441,6 +441,8 @@ class CardView:
         self.swipe_from = None
         self.section = self.page = 0
         self._sections = self.sections()
+        if show_power:
+            self.section = next((i for i, (name, _) in enumerate(self._sections) if name == "Power"), 0)
         audio.sfx("select")
 
     def sections(self):
@@ -564,9 +566,11 @@ class CardView:
             s.blit(U.energy_icon(c.type, 32), (578, 36))
         for i, r in enumerate(self.tabs()):
             selected = i == self.section
-            pill(s, r, (52, 62, 132) if selected else (26, 32, 59), gold if selected else (73, 89, 125))
+            power_tab = self._sections[i][0] == "Power"
+            fill = (52, 62, 132) if selected else (65, 39, 97) if power_tab else (26, 32, 59)
+            pill(s, r, fill, gold if selected or power_tab else (73, 89, 125))
             U.text(s, U.fit(self._sections[i][0], U.F24, r.w - 8), (r.centerx, r.y + 8),
-                   U.F24, paper if selected else muted, center=True)
+                   U.F24, gold if power_tab and not selected else paper if selected else muted, center=True)
         if self._sections[self.section][0] == "Stats":
             stage = ("Basic", "Stage 1", "Stage 2")[max(0, min(2, c.stage or 0))]
             hp = ("%d/%d" % (mon.hp_left, mon.max_hp)) if mon else str(c.hp)

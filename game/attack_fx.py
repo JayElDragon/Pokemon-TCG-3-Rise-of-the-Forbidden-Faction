@@ -61,6 +61,82 @@ ADD, MULT = pygame.BLEND_ADD, pygame.BLEND_MULT
 LUNGE = {14: -2, 15: -5, 16: -8, 17: -10, 18: -9, 19: -6, 20: -3, 21: -1}
 
 
+def support_kind(atk):
+    """Pure setup moves stay on their own side. Zero damage alone is not enough:
+    e.g. Life Drain, Sleep Powder, or attacks that hit the Bench still target the rival."""
+    if atk.base or str(atk.damage or "").strip() not in ("", "-", "0"):
+        return None
+    fx = atk.fx
+    keys = set(fx)
+    if not keys:
+        return None
+    if (keys <= {"discard", "healAll", "heal", "flipHeal", "needsCounters", "selfStatus"}
+            and keys & {"healAll", "heal", "flipHeal"}):
+        return "heal"
+    x = fx.get("x")
+    if x in {"flipHealN", "healBoth", "healOwnAll", "healBenchByType"} or (
+            x == "discardOrFail" and fx.get("healAll")):
+        return "heal"
+    if x == "coin":
+        payload = {key for branch in ("heads", "tails")
+                   for key in (fx.get(branch) or {})}
+        if payload and payload <= {"heal", "healOne", "healAny", "healBench", "healOpp", "selfStatus"}:
+            return "heal"
+        if payload and payload <= {"endure", "halve", "shield"}:
+            return "guard"
+        if payload and payload <= {"attachHand", "attachSelf"}:
+            return "charge"
+    if keys <= {"discard", "shield", "flipShield", "reduce", "focus", "destinyBond", "mirrorShell"} or x in {"halve", "guard"}:
+        return "guard"
+    if keys <= {"discard", "attachFromDiscard", "searchAttach", "searchEnergy", "flipRecoverEnergy"}:
+        return "charge"
+    if keys <= {"discard", "callFamily", "callFriend", "draw", "flipDraw", "handReset", "helpingHand", "shuffleSelf"} or x == "callType":
+        return "setup"
+    return None
+
+
+SUPPORT_COLORS = {"heal": (116, 255, 168), "guard": (116, 216, 255),
+                  "charge": (255, 190, 88), "setup": (204, 157, 255)}
+
+
+def draw_support(screen, rect, kind, k):
+    """Local pixel effect; never moves either card or flashes a target."""
+    r = pygame.Rect(rect)
+    color = SUPPORT_COLORS[kind]
+    pad = 56
+    layer = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
+    cx, cy = layer.get_rect().center
+    fade = max(0, min(1, k * 7, (1 - k) * 4))
+    for j in range(3):
+        q = (k * 1.52 - j * 0.21)
+        if not 0 < q < 1:
+            continue
+        grow = int(14 + 45 * q)
+        alpha = int(220 * fade * (1 - q))
+        ring = pygame.Rect(0, 0, r.w + grow, r.h + grow)
+        ring.center = (cx, cy)
+        if kind == "guard":
+            pygame.draw.rect(layer, (*color, alpha), ring, 3, border_radius=9)
+        else:
+            pygame.draw.ellipse(layer, (*color, alpha), ring, 3)
+    for i in range(9):
+        q = (k + i * 0.13) % 1
+        angle = i * math.tau / 9 + k * (2.2 if kind == "charge" else 0.6)
+        x = round(cx + (r.w / 2 + 16) * math.cos(angle))
+        y = round(cy + (r.h / 2 + 14) * math.sin(angle) - 24 * q)
+        sparkle = (*color, int(240 * fade * (1 - q * 0.65)))
+        n = 4 + i % 3
+        if kind == "heal":
+            pygame.draw.rect(layer, sparkle, (x - n, y - 1, 2 * n + 1, 3))
+            pygame.draw.rect(layer, sparkle, (x - 1, y - n, 3, 2 * n + 1))
+        elif kind == "charge":
+            pygame.draw.polygon(layer, sparkle, ((x + 2, y - n), (x + n, y - n), (x, y + 1),
+                                                 (x + 3, y + 1), (x - n, y + n), (x - 2, y)))
+        else:
+            pygame.draw.polygon(layer, sparkle, ((x, y - n), (x + n, y), (x, y + n), (x - n, y)), 2)
+    screen.blit(layer, layer.get_rect(center=r.center))
+
+
 class AttackFX:
     def __init__(self, kind, attacker, target, upward):
         self.kind = kind

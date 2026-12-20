@@ -334,6 +334,28 @@ DRAW = {"ko": draw_ko, "fly": draw_fly, "energy": draw_energy, "evolve": draw_ev
         "trainer": draw_trainer, "retreat": draw_retreat}
 
 
+def draw_retreat_pay(s, a, f, now):
+    """A loose Energy card lifts from the Active and shrinks into its owner's discard."""
+    w, h = a["size"]
+    x, y = arc(a["start"], a["end"], smooth(f), a["lift"])
+    color = ENERGY_COL.get(a["typ"], B.GOLD)
+    for i in range(1, 6):
+        k = f - i * .035
+        if k > 0:
+            xx, yy = arc(a["start"], a["end"], smooth(k), a["lift"])
+            star(s, xx, yy, max(2, 8 - i), color)
+    zoom = 1 + .30 * math.sin(math.pi * f) - .63 * f ** 2
+    img = card_img(a["card"], w * zoom, h * zoom)
+    focus = img.get_rect(center=(round(x), round(y))).inflate(6, 6)
+    pygame.draw.rect(s, color, focus, 2, border_radius=5)
+    blit_center(s, img, (x, y))
+    if f > .84:
+        burst(s, a["end"], (f - .84) / .16, 6, 24, color)
+
+
+DRAW["retreat_pay"] = draw_retreat_pay
+
+
 def draw(s, anims, now):
     for a in list(anims):
         if now < a["t0"]:

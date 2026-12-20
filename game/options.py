@@ -9,6 +9,7 @@ import os
 import sys
 
 import player
+from display import PORTRAIT_DEFAULT, PORTRAIT_SIZES
 
 OPTIONS_FILE = os.path.join(os.path.dirname(player.SAVE_FILE), ".pokemon_tcg_gb3_options.json")
 OPTIONS_KEY = "gb3_options"
@@ -16,7 +17,7 @@ OPTIONS_KEY = "gb3_options"
 _ANDROID = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ
 # touch: the on-screen buttons, controls.TOUCH_MODES; always on by default on Android
 DEFAULTS = {"music": 7, "sfx": 8, "text": 1, "duel": 1, "screen": 0, "wide16": 1, "touch": 0 if _ANDROID else 1,
-            "unlimited": 0, "level": 0, "orient": 0, "hdcards": 1, "trophy_alerts": 1, "fps": 0}
+            "unlimited": 0, "level": 0, "orient": 0, "portrait_size": PORTRAIT_DEFAULT, "hdcards": 1, "trophy_alerts": 1, "fps": 0}
 TOUCH = ["On", "Auto", "Off"]                    # controls.TOUCH_MODES
 SCREENS = ["Full", "4:3", "10:9"]          # display.SCREEN_MODES (held upright: Game Boy layout by itself)          # display.SCREEN_MODES
 # Android view: fixed on startup and reapplied after saving Options.
@@ -58,7 +59,7 @@ def top(key):
     """The highest value of an option."""
     return {"music": VOLUME_STEPS, "sfx": VOLUME_STEPS, "text": len(TEXT_SPEEDS) - 1, "duel": len(DUEL_SPEEDS) - 1,
             "screen": len(SCREENS) - 1, "wide16": 1, "touch": len(TOUCH) - 1, "unlimited": len(UNLIMITED) - 1, "level": len(LEVELS) - 1,
-            "orient": len(VIEWS) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1}[key]
+            "orient": len(VIEWS) - 1, "portrait_size": len(PORTRAIT_SIZES) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1}[key]
 
 
 def trophy_alerts_enabled():
@@ -125,6 +126,7 @@ def apply():
     import ui
     display.set_screen_mode(VALUES["screen"])
     display.set_fps_counter(VALUES["fps"])
+    display.set_portrait_size(VALUES["portrait_size"])
     import controls
     controls.set_mode(VALUES["touch"])
     audio.set_volumes(VALUES["music"] / VOLUME_STEPS, VALUES["sfx"] / VOLUME_STEPS)
@@ -169,6 +171,8 @@ def label(key):
         return LEVELS[v]
     if key == "orient":
         return VIEWS[v]
+    if key == "portrait_size":
+        return "%d%%" % PORTRAIT_SIZES[v]
     if key == "hdcards":
         return CARDS[v]
     if key in ("trophy_alerts", "fps"):
