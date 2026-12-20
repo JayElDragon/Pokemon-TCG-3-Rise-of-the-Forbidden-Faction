@@ -209,8 +209,10 @@ class LoungeMember(map_npcs.ClubDuellist):
         cleared = pd.event_flags.get("credits_done")
         lines = FF_LOUNGE_AFTER_CREDITS[self.name] if cleared else self.text
         required = not cleared and self.name in tcg_decks.FF_TABLE_TWO and self.name not in pd.beaten
+        won = ("I still look up when that bell rings. You didn't." if cleared and self.name == "FF Fire"
+               else self.won)
         map_helpers.dialogue_duel(self, inner_context, lines, name_text=self.name,
-                                  profile_image=self.portrait, player_won_text=self.won,
+                                  profile_image=self.portrait, player_won_text=won,
                                   player_lost_text=self.lost, mandatory=required)
 
 
@@ -385,6 +387,18 @@ class ProJerry(map_npcs.ClubDuellist):
             name_text=self.name, duel=False)
 
 
+class ProJerryEarly(ProJerry):
+    """Meet ProJerry while the Challenge Hall is open early in the story."""
+    tile = (3, 12)
+
+    def interact_object(self, inner_context):
+        map_helpers.dialogue_duel(
+            self, inner_context,
+            ["I'm ProJerry. I film duels here.",
+             "The best ones are over before I remember to hit record."],
+            name_text=self.name, duel=False)
+
+
 class FfMirrorRoom:
     def __init__(self):
         opened = flag("ff_mirror")
@@ -410,13 +424,15 @@ def mirror_duel(inner_context):
         if result == "win":
             pd.event_flags["ff_mirror"] = True
             gt.insert([gt.say("I knew your cards. You still caught me off guard. Go on. Malinda's waiting.", name, face),
-                       gt.say("I don't have a card for you. Come back if you want a rematch. You can pick my deck next time.", name, face),
                        ("call", lambda _g: _open_mirror(inner_context)),
                        gt.say("The mirror slides aside, showing the way to the next room.")])
+        elif result == "draw":
+            gt.insert([gt.say("Same deck. Same result. Want to try that again?", name, face)])
         else:
             gt.insert([gt.say("I only copied your cards. The rest was me.", name, face)])
 
-    g.steps.append(("duel", dict(name=name, deck=dict(pd.deck), difficulty="hard", portrait=face, after=after)))
+    g.steps.append(("duel", dict(name=name, deck=dict(pd.deck), difficulty="hard", portrait=face, after=after,
+                                 achievement_encounter="reflection")))
     g.start()
 
 
@@ -441,7 +457,9 @@ def mirror_rematch(inner_context, npc):
 
     def after_for(which):
         def after(gt, result):
-            if which != "mine":
+            if result == "draw":
+                gt.insert([gt.say("A draw. At least we both found something to rethink.", name, face)])
+            elif which != "mine":
                 gt.insert([gt.say("Different deck, different game. Pick another one whenever you want.", name, face)])
             elif result == "win":
                 gt.insert([gt.say("I had the same cards. You played them better.", name, face)])
@@ -453,7 +471,8 @@ def mirror_rematch(inner_context, npc):
         if not which:
             return
         deck = dict(pd.deck) if which == "mine" else dict(tcg_decks.STARTERS[which][1])
-        gt.insert([("duel", dict(name=name, deck=deck, difficulty="hard", portrait=face, after=after_for(which)))])
+        gt.insert([("duel", dict(name=name, deck=deck, difficulty="hard", portrait=face, after=after_for(which),
+                                 achievement_encounter="reflection"))])
 
     g.steps.append(("choice", "Which deck will your opponent use?", options, answer))
     g.start(npc)
@@ -569,6 +588,8 @@ def malinda_duel(inner_context, npc):
                         inner_context.phase_handler.set_game_phase("quit_title")
 
                 gt.insert([("overlay", lambda: scene), ("call", leave_ending)])
+            elif result == "draw":
+                gt.insert([gt.say("Neither of us won. Those cards aren't going anywhere.", "Malinda", face)])
             return
         first = not pd.event_flags.get("malinda_beaten")
         pd.coins += tcg_decks.win_coins("Malinda", rematch=not first, pd=pd)
@@ -602,7 +623,8 @@ def malinda_duel(inner_context, npc):
     duel_face = characters.load_portrait_file("neo/malinda_throne.png")
     def duel_step():
         return ("duel", dict(name="Malinda", deck=deck, difficulty=difficulty, portrait=duel_face,
-                             after=after, achievement_encounter="malinda_final"))
+                             after=after, achievement_encounter="malinda_final",
+                            extra=dict(speech_profile="malinda_final")))
 
     g.steps.append(duel_step())
     g.start(npc)

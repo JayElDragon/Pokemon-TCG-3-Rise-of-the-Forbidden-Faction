@@ -21,6 +21,13 @@ from tcg.cards import CARDS
 
 CLERK = "Penny"
 SHOP_SETS = D.TCG_ISLAND_SETS
+ALL_RARE_SETS = frozenset(("si1", "basep"))
+
+
+def pack_contents(set_id, *, detailed=False):
+    if set_id in ALL_RARE_SETS:
+        return "9 rare cards"
+    return "9 cards: 1 rare, 3 uncommons and 5 commons" if detailed else "9 cards, 1 rare"
 CYCLE = 1200                      # ms each pack shows in the preview
 
 
@@ -45,8 +52,8 @@ def clerk(npc, ic):
         pd.event_flags["met_penny"] = True
         say("Welcome to the airport card shop! I'm Penny. With the flights grounded, my stock is "
             "stuck here... so it's all for sale!")
-        say("Booster packs from %d coins, the older sets cheapest. A whole box of %d packs costs less. You earn coins by "
-            "duelling." % (D.pack_price("base1"), D.BOX_PACKS))
+        say("A box holds %d packs and costs less than buying them one by one. Unlock a newer group of sets, "
+            "and the earlier sets go 20%% off. You earn coins by duelling." % D.BOX_PACKS)
         say("The newer sets stay locked in the back until you've earned some club medals. "
             "Rules of the island, sorry!")
     else:
@@ -69,8 +76,8 @@ def lounge_clerk(npc, ic):
         met.append(name)
         say("Welcome to the %s Club lounge! I'm %s. My sister Penny runs the airport shop, and "
             "the rest of us keep a card counter in every club." % (npc.club, name))
-        say("Booster packs from %d coins, the older sets cheapest, or a box of %d for less. The newer "
-            "sets open up as you win club medals." % (D.pack_price("base1"), D.BOX_PACKS))
+        say("New sets open as you win club medals. Once a newer group is on the shelf, the older sets are "
+            "20% off, packs and boxes alike.")
     else:
         say("Welcome back to the %s Club lounge! You have %s." % (npc.club, coins_text(pd.coins)))
     g.steps.append(("overlay", lambda: Shop(ic, name)))
@@ -126,17 +133,19 @@ class Shop:
         name = D.SET_NAMES[self.set_id]
         if self.mode == "sets" and not D.set_open(self.set_id, self.pd.beaten):
             return "A set I can't sell you yet. Come back with %s!" % D.needs_text(self.set_id)
+        sale = " This set is 20% off." if D.shop_discount(self.set_id, self.pd) else ""
         if self.mode == "sets":
             have, total = owned(self.pd, self.set_id)
-            return "%s: you have %d of its %d cards. Each pack holds 9: 1 rare, 3 uncommons and 5 commons." % (
-                name, have, total)
+            return "%s: you have %d of its %d cards. Each pack: %s.%s" % (
+                name, have, total, pack_contents(self.set_id, detailed=True), sale)
         what = (self.confirm_what if self.mode == "confirm" else self.items.current.value)
         if what == "pack":
-            return "One %s booster pack: 9 cards, 1 of them rare. %d coins." % (name, D.pack_price(self.set_id, self.pd))
+            return "One %s booster pack: %s. %s.%s" % (
+                name, pack_contents(self.set_id), coins_text(self.price("pack")), sale)
         if what == "box":
-            save = D.pack_price(self.set_id, self.pd) * D.BOX_PACKS - D.box_price(self.set_id, self.pd)
-            return "A sealed box of %d %s packs for %s. That's %d coins less than buying them one by one!" % (
-                D.BOX_PACKS, name, coins_text(D.box_price(self.set_id, self.pd)), save)
+            save = self.price("pack") * D.BOX_PACKS - self.price("box")
+            return "%d %s packs for %s. Save %s versus single packs.%s" % (
+                D.BOX_PACKS, name, coins_text(self.price("box")), coins_text(save), sale)
         return "Pick another set."
 
     # ---------------------------------------------------------------- loop
@@ -285,7 +294,7 @@ class Shop:
         U.text(s, U.fit(D.SET_NAMES[self.set_id].upper(), U.F32, rect.w - 32), (rect.x + 16, rect.y + 10),
                U.F32, GOLD, shadow=INK)
         save = D.pack_price(self.set_id, self.pd) * D.BOX_PACKS - D.box_price(self.set_id, self.pd)
-        subs = {"pack": "9 cards, 1 rare", "box": "%d packs, save %d" % (D.BOX_PACKS, save), "back": "Other sets"}
+        subs = {"pack": pack_contents(self.set_id), "box": "%d packs, save %d" % (D.BOX_PACKS, save), "back": "Other sets"}
 
         def row(i, e, r, on):
             U.text(s, e.label, (r.x + 20, r.y + 1), U.F32, WHITE if on else LABEL)
@@ -371,8 +380,11 @@ class Shop:
 
         ribbon(s, inner, D.SET_NAMES[sid].upper(), col)
         # price tag, and which of the set's packs is showing
-        price = D.box_price(sid) if what == "box" else D.pack_price(sid)
+        price = self.price(what)
         label = "{:,}".format(price)
+        discount = D.shop_discount(sid, self.pd)
+        if discount:
+            U.text(s, "-%d%%" % discount, (inner.x + 12, inner.bottom - 72), U.F32, GOLD, shadow=INK)
         tw = U.F32.size(label)[0] + 40
         tag = pygame.Rect(inner.x + 10, inner.bottom - 43, tw, 38)
         pygame.draw.rect(s, INK, tag.inflate(4, 4), border_radius=6)

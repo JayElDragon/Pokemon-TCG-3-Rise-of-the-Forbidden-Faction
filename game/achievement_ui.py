@@ -141,224 +141,340 @@ def trophy_sprite():
     return P.trophy_icon()
 
 
+COLS, ROWS = 4, 3
+PAGE_SIZE = COLS * ROWS
+GRID_Y, GRID_BOTTOM = 36, 129
+LOCKED_FILL = (221, 222, 215)
+LOCKED_EDGE = (132, 145, 176)
+CATEGORIES_SHORT = {"All categories": "All categories", "Deck & Difficulty": "Deck & Difficulty"}
+SECRET_HINT = "Hidden. Earn this trophy to reveal it."
+
+
+def clean(value):
+    return value.replace("Pokémon", "Pokemon").replace("’", "'").replace("—", "-").replace("…", "...")
+
+
+@lru_cache(maxsize=512)
+def tile_lines(title, width):
+    lines = P.wrap(title, width)
+    if len(lines) <= 3 and all(P.text_w(line) <= width for line in lines):
+        return tuple(lines)
+    return tuple(P.fit(line + ("..." if i == 2 else ""), width)
+                 for i, line in enumerate(lines[:3]))
+
+
 class Ledger:
-    def __init__(self,pd):
-        self.pd=pd
-        self.index=self.top=0
-        self.category=self.rarity=self.status=0
-        self.rows=[]
-        self.detail=False
-        self.done=False
-        self.w=160
-        self.stage=None
-        self.frame=None
+    def __init__(self, pd):
+        self.pd = pd
+        self.index = 0
+        self.category = self.rarity = self.status = 0
+        self.rows = []
+        self.detail = False
+        self.done = False
+        self.w = 160
+        self.stage = None
+        self.frame = None
         self.refresh()
+
+    @property
+    def pages(self):
+        return max(1, (len(self.rows) + PAGE_SIZE - 1) // PAGE_SIZE)
+
+    @property
+    def page(self):
+        return self.index // PAGE_SIZE
 
     def refresh(self):
-        owned=A.earned()
-        self.rows=[a for a in A.CATALOG.values()
-                   if (not self.category or a["category"]==CATEGORIES[self.category])
-                   and (not self.rarity or (a["rarity"]==RARITIES[self.rarity]
-                                            and (not a["secret"] or str(a["id"]) in owned)))
-                   and (not self.status or ((str(a["id"]) in owned)==(self.status==1)))]
-        self.index=min(self.index,max(0,len(self.rows)-1))
-        self.top=max(0,min(self.top,self.index,max(0,len(self.rows)-VISIBLE)))
-        if self.index>=self.top+VISIBLE:
-            self.top=self.index-VISIBLE+1
+        self.owned = A.earned()
+        self.rows = [a for a in A.CATALOG.values()
+                     if (not self.category or a["category"] == CATEGORIES[self.category])
+                     and (not self.rarity or (a["rarity"] == RARITIES[self.rarity] and not self.hidden(a)))
+                     and (not self.status or (self.earned(a) == (self.status == 1)))]
+        self.index = max(0, min(self.index, len(self.rows) - 1))
 
-    def cycle(self,k,d=1):
-        attr,maxi=(("category",len(CATEGORIES)),("rarity",len(RARITIES)),("status",len(STATES)))[k]
-        setattr(self,attr,(getattr(self,attr)+d)%maxi)
-        self.index=self.top=0
+    def earned(self, a):
+        return str(a["id"]) in self.owned
+
+    def hidden(self, a):
+        return a["secret"] and not self.earned(a)
+
+    def status_text(self, a):
+        return "Hidden" if self.hidden(a) else ("Earned" if self.earned(a) else "Locked")
+
+    def trophy_name(self, a):
+        return "???" if self.hidden(a) else clean(a["name"])
+
+    def summary(self, a):
+        return SECRET_HINT if self.hidden(a) else clean(a["requirement"])
+
+    def progress(self, a):
+        if self.hidden(a) or self.earned(a):
+            return None
+        if a["id"] == A.COMPLETIONIST:
+            return sum(have == total for have, total in A.completionist_progress()), 3
+        return A.run(self.pd)["progress"].get(str(a["id"]))
+
+    def cycle(self, k, d=1):
+        attr, maxi = (("category", len(CATEGORIES)), ("rarity", len(RARITIES)),
+                      ("status", len(STATES)))[k]
+        setattr(self, attr, (getattr(self, attr) + d) % maxi)
+        self.index = 0
         self.refresh()
 
-    def update(self,presses,taps,shoulders=0):
+    def page_step(self, direction):
+        if self.rows and self.pages > 1:
+            target = (self.page + direction) % self.pages
+            self.index = min(target * PAGE_SIZE + self.index % PAGE_SIZE, len(self.rows) - 1)
+
+    def move(self, direction):
+        if not self.rows:
+            return
+        off = self.index % PAGE_SIZE
+        if direction == "left":
+            self.index = (self.index - 1) % len(self.rows)
+        elif direction == "right":
+            self.index = (self.index + 1) % len(self.rows)
+        elif direction == "up":
+            self.index = (min(8 + off % COLS, len(self.rows) - 1)
+                          if self.index < COLS and self.pages == 1 else
+                          min((self.pages - 1) * PAGE_SIZE + 8 + off % COLS, len(self.rows) - 1)
+                          if self.index < COLS else self.index - COLS)
+        elif direction == "down":
+            if self.index + COLS < len(self.rows):
+                self.index += COLS
+            elif off // COLS < ROWS - 1 and self.index // COLS < (len(self.rows) - 1) // COLS:
+                self.index = len(self.rows) - 1
+            else:
+                self.index = off % COLS if off % COLS < len(self.rows) else 0
+
+    def geometry(self):
+        w = self.w
+        side = max(61, round(w * .30))
+        grid = pygame.Rect(2, GRID_Y, w - side - 6, GRID_BOTTOM - GRID_Y)
+        preview = pygame.Rect(grid.right + 2, GRID_Y, side, GRID_BOTTOM - GRID_Y)
+        tiles = []
+        for row in range(ROWS):
+            for col in range(COLS):
+                start = grid.x + 3 + (grid.w - 6) * col // COLS
+                end = grid.x + 3 + (grid.w - 6) * (col + 1) // COLS
+                tiles.append(pygame.Rect(start, GRID_Y + 3 + row * 29, end - start - 2, 27))
+        return grid, preview, tiles
+
+    def detail_panel(self):
+        width = min(self.w - 12, 184)
+        return pygame.Rect((self.w - width) // 2, 9, width, 126)
+
+    def update(self, presses, taps, shoulders=0):
         import audio
-        taps=[(x//4,y//4) for x,y in taps]
-        if "cancel" in presses or (self.detail and any(x>=self.w-33 and y>=132 for x,y in taps)):
-            if self.detail: self.detail=False
-            else: self.done=True
+        import opening_canvas
+        self.w = opening_canvas.width()
+        taps = [(x // 4, y // 4) for x, y in taps]
+        if "cancel" in presses:
+            if self.detail:
+                self.detail = False
+            else:
+                self.done = True
             audio.sfx("back")
             return
         if self.detail:
-            if "affirm" in presses: self.detail=False
+            panel = self.detail_panel()
+            if "affirm" in presses or any(panel.right - 46 <= x < panel.right
+                                         and panel.bottom - 16 <= y < panel.bottom for x, y in taps):
+                self.detail = False
+                audio.sfx("back")
             return
         self.refresh()
-        for key,j,d in (("left",0,-1),("right",0,1),("select",1,1),("start",2,1)):
+        for key, slot in (("select", 1), ("start", 2)):
             if key in presses:
-                self.cycle(j,d)
+                self.cycle(slot)
                 audio.sfx("move")
         if shoulders:
-            self.cycle(0,shoulders)
+            self.cycle(0, shoulders)
             audio.sfx("move")
-        for k,y in (("up",-1),("down",1)):
-            if k in presses and self.rows:
-                self.index=(self.index+y)%len(self.rows)
-                self.refresh()
+        for direction in ("left", "right", "up", "down"):
+            if direction in presses and self.rows:
+                self.move(direction)
                 audio.sfx("move")
-        for x,y in taps:
-            if 26<=y<42:
-                if x<24 or x>=self.w-24:
-                    self.cycle(0,-1 if x<24 else 1)
+                break
+        _grid, preview, tiles = self.geometry()
+        for x, y in taps:
+            if 21 <= y < 34:
+                if x < self.w // 2:
+                    self.cycle(0, -1 if x < 16 else 1)
                 else:
-                    self.cycle(1)
-                audio.sfx("select")
-                return
-            i=self.top+(y-TOP)//ROW
-            if 5<=x<self.w-5 and TOP<=y<TOP+VISIBLE*ROW and 0<=i<len(self.rows):
-                if self.index==i: self.detail=True
-                self.index=i
-                audio.sfx("select")
-            elif PREVIEW_TOP<=y<PREVIEW_BOTTOM and self.rows:
-                self.detail=True
-                audio.sfx("select")
+                    self.cycle(1 if x < self.w * 3 // 4 else 2)
+            elif 131 <= y < 144:
+                if x < 29 and self.rows:
+                    self.detail = True
+                elif x >= self.w - 27:
+                    self.done = True
+                elif x < self.w // 2:
+                    self.page_step(-1)
+                else:
+                    self.page_step(1)
+            elif preview.collidepoint(x, y) and self.rows:
+                self.detail = True
+            else:
+                idx = next((self.page * PAGE_SIZE + i for i, r in enumerate(tiles)
+                            if r.collidepoint(x, y)), -1)
+                if not 0 <= idx < len(self.rows):
+                    continue
+                # One tap selects and fills the live pane; the second opens the full view.
+                self.detail = idx == self.index
+                self.index = idx
+            audio.sfx("select")
+            return
         if "affirm" in presses and self.rows:
-            self.detail=True
+            self.detail = True
             audio.sfx("select")
 
-    def art(self,a,hide):
-        n=a["id"]
-        return dict(color=P.GREY_D if hide else BADGES.get(a["rarity"],color(a,pygame.time.get_ticks())),
-                    art="lock" if hide else SPECIAL_ICONS.get(n,a["category"]))
+    def art(self, a, hide):
+        n = a["id"]
+        return dict(color=P.GREY_D if hide else BADGES.get(a["rarity"], color(a, pygame.time.get_ticks())),
+                    art="lock" if hide else SPECIAL_ICONS.get(n, a["category"]))
 
-    def draw(self,screen):
+    def draw(self, screen):
         import display
         import opening_canvas
         self.refresh()
-        w=self.w=opening_canvas.width()
-        if self.stage is None or self.stage.get_width()!=w:
-            self.stage=pygame.Surface((w,144),pygame.SRCALPHA)
-            self.ui_frame=pygame.Surface((w*4,576),pygame.SRCALPHA)
-            self.frame=pygame.Surface((w*4,576)).convert()
-        s=self.stage
-        unlocked=A.earned()
-        total=A.count()
-        s.fill((0,0,0,0))
-
-        P.window(s,(2,2,w-4,21),P.NAVY,P.INK,P.GOLD_D)
-        pygame.draw.line(s,P.GOLD,(4,4),(w-5,4))
-        s.blit(trophy_sprite(),(8,7))
-        ink(s,"Trophies",24,7,P.CREAM)
-        rx=w-11
-        maximum=len(A.CATALOG)
-        right(s,f"{total}/{maximum}",rx,7,P.GOLD_L)
-        pygame.draw.rect(s,P.BLUE,(rx-28,16,28,2))
-        pygame.draw.rect(s,P.GOLD,(rx-28,16,round(28*total/max(1,maximum)),2))
-
-        P.window(s,(2,26,w-4,16))
-        for x,letter in ((6,"L"),(w-21,"R")):
-            P.window(s,(x,29,15,10),P.TINT if hasattr(P,"TINT") else P.PAPER,P.NAVY,P.SKY)
-            center(s,letter,x+7,30,P.NAVY)
-        arrow(s,26,34,False,P.NAVY)
-        arrow(s,w-29,34,True,P.NAVY)
-        cat=CATEGORIES[self.category]
-        if self.rarity: cat+=" / "+RARITIES[self.rarity].title()
-        if self.status: cat+=" / "+STATES[self.status]
-        center(s,cat,w//2,29,P.INK,w-65)
-
-        P.window(s,(2,45,w-4,57))
-        r=2
-        for j,a in enumerate(self.rows[self.top:self.top+VISIBLE]):
-            i=self.top+j
-            y=TOP+j*ROW
-            active=self.index==i
-            key=str(a["id"])
-            done=key in unlocked
-            hide=a["secret"] and not done
-            pygame.draw.line(s,P.PAPER,(7,y+16),(w-8,y+16))
-            if active:
-                P.window(s,(5,y,w-10,16),P.NAVY,P.GOLD_D,P.GOLD_L)
-                arrow(s,8,y+8,True,P.GOLD_L)
-            badge(s,15,y+1,self.art(a,hide),active)
-            prog=A.run(self.pd)["progress"].get(key)
-            if key == str(A.COMPLETIONIST) and not done:
-                prog = (sum(have == total for have, total in A.completionist_progress()), 3)
-            state="Done" if done else "Secret" if hide else (
-                f"{prog[0]}/{prog[1]}" if prog and prog[1]>1 else "Locked")
-            state_c=P.GOLD_L if active else DONE if done else P.GREY_D if hide else P.NAVY
-            sw=P.text_w(state)
-            if done and not active:
-                pygame.draw.rect(s,PALE_GREEN,(w-14-sw,y+4,sw+6,9))
-                pygame.draw.lines(s,DONE,False,[(w-18-sw,y+9),(w-16-sw,y+11),(w-13-sw,y+6)])
-            right(s,state,w-11,y+5,state_c)
-            ink(s,"???" if hide else a["name"],33,y+5,P.CREAM if active else P.INK,w-50-sw)
-
-        P.window(s,(2,PREVIEW_TOP,w-4,PREVIEW_BOTTOM-PREVIEW_TOP),PALE,P.NAVY,P.GOLD_D)
-        if self.rows:
-            a=self.rows[self.index]
-            key=str(a["id"])
-            done=key in unlocked
-            hide=a["secret"] and not done
-            badge(s,6,(PREVIEW_TOP+PREVIEW_BOTTOM-18)//2,self.art(a,hide),False,big=True)
-            requirement=a["requirement"].replace("Pokémon","Pokemon")
-            lines=P.wrap(requirement,w-35)
-            prog=A.run(self.pd)["progress"].get(key)
-            if key == str(A.COMPLETIONIST) and not done:
-                prog = (sum(have == total for have, total in A.completionist_progress()), 3)
-            visible=lines[:3]
-            if len(lines)>3:
-                visible[-1]=P.fit(visible[-1]+"...",w-35)
-            show_progress = len(lines)<=1 and prog and prog[1]>1
-            content_height = max(1, len(visible))*TEXT_LINE - 1 + (11 if show_progress else 0)
-            text_y = (PREVIEW_TOP + PREVIEW_BOTTOM - content_height)//2
-            for j,line in enumerate(visible):
-                ink(s,line,29,text_y+j*TEXT_LINE,P.INK,w-35)
-            if show_progress:
-                value,goal=prog
-                for j in range(10):
-                    rect=pygame.Rect(30+j*8,text_y+13,7,5)
-                    pygame.draw.rect(s,P.NAVY,rect)
-                    pygame.draw.rect(s,P.GOLD if (goal if done else value)*10>=(j+1)*goal else P.GREY,rect.inflate(-2,-2))
-                right(s,f"{goal if done else value}/{goal}",w-10,text_y+11,P.NAVY)
+        w = self.w = opening_canvas.width()
+        if self.stage is None or self.stage.get_width() != w:
+            self.stage = pygame.Surface((w, 144), pygame.SRCALPHA)
+            self.small = pygame.Surface((w * 2, 288), pygame.SRCALPHA)
+            self.ui_frame = pygame.Surface((w * 4, 576), pygame.SRCALPHA)
+            self.small_frame = pygame.Surface((w * 4, 576), pygame.SRCALPHA)
+            self.frame = pygame.Surface((w * 4, 576)).convert()
+        self.stage.fill((0, 0, 0, 0))
+        self.small.fill((0, 0, 0, 0))
+        self.draw_album(self.stage)
+        s = self.stage
+        if w == 160:
+            self.frame.blit(screen, (0, 0))
         else:
-            ink(s,"No matching achievements.",7,115,P.INK,w-15)
-
+            self.frame.blit(display.wide_backdrop(screen, self.frame.get_size()), (0, 0))
+        U.dim(self.frame, U.PACK_SHADE_ALPHA)
+        pygame.transform.scale(s, self.ui_frame.get_size(), self.ui_frame)
+        pygame.transform.scale(self.small, self.small_frame.get_size(), self.small_frame)
+        self.ui_frame.blit(self.small_frame, (0, 0))
         if self.detail and self.rows:
-            self.draw_detail(s,self.rows[self.index])
-        from tcg_ui import PACK_SHADE_ALPHA, dim
-        if w==160:
-            self.frame.blit(screen,(0,0))
-        else:
-            self.frame.blit(display.wide_backdrop(screen,self.frame.get_size()),(0,0))
-        dim(self.frame, PACK_SHADE_ALPHA)
-        # Scale only the interface; the map keeps its native pixels in all modes.
-        pygame.transform.scale(s,self.ui_frame.get_size(),self.ui_frame)
-        self.frame.blit(self.ui_frame,(0,0))
-        if w==160:
-            screen.blit(self.frame,(0,0))
+            # Draw on its own layer, so finer label pixels are dimmed as well.
+            s.fill((0, 0, 0, 0))
+            self.draw_detail(s, self.rows[self.index])
+            pygame.transform.scale(s, self.small_frame.get_size(), self.small_frame)
+            self.ui_frame.blit(self.small_frame, (0, 0))
+        self.frame.blit(self.ui_frame, (0, 0))
+        if w == 160:
+            screen.blit(self.frame, (0, 0))
         else:
             display.want_canvas(self.frame)
 
-    def draw_detail(self,s,a):
+    def draw_album(self, s):
+        w = self.w
+        grid, preview, tiles = self.geometry()
+        total = sum(str(n) in self.owned for n in A.CATALOG)
+        P.window(s, (2, 2, w-4, 17), P.NAVY, P.INK, P.GOLD_D)
+        pygame.draw.line(s, P.GOLD, (4, 4), (w-5, 4))
+        s.blit(trophy_sprite(), (6, 6))
+        ink(s, "Trophies", 21, 6, P.CREAM)
+        if w >= 192:
+            center(s, "Album", w//2, 6, P.SKY)
+        right(s, f"{total}/{len(A.CATALOG)}", w-8, 6, P.GOLD_L)
+        bar(s, pygame.Rect(w-39, 15, 31, 2), total / max(1, len(A.CATALOG)), P.GOLD)
+
+        # All three touchable filter controls remain distinct at the narrowest ratio.
+        for x1, x2, text in ((2, w//2, CATEGORIES[self.category]),
+                             (w//2 + 1, w*3//4, RARITIES[self.rarity].title()),
+                             (w*3//4 + 1, w-2, STATES[self.status])):
+            P.window(s, (x1, 21, x2-x1, 13))
+            center(s, text, (x1+x2)//2, 24, P.NAVY, x2-x1-5)
+        P.window(s, grid, P.CREAM, P.NAVY, P.SKY)
+        for i, r in enumerate(tiles, self.page * PAGE_SIZE):
+            if i >= len(self.rows):
+                P.window(s, r, P.PAPER, LOCKED_EDGE, P.CREAM)
+                continue
+            a = self.rows[i]
+            done = self.earned(a)
+            hidden = self.hidden(a)
+            art = self.art(a, hidden)
+            active = self.index == i
+            fill = P.NAVY if active else PALE if done else LOCKED_FILL
+            edge = P.GOLD_D if active else art["color"] if done else LOCKED_EDGE
+            P.window(s, r, fill, edge, P.GOLD_L if active else P.CREAM)
+            accent = art["color"] if done else LOCKED_EDGE
+            glyph(s, r.centerx-4, r.y+3, ICONS[art["art"]], accent)
+            # Draw labels at 2x the GBC grid, using the game's original pixel glyphs.
+            # Icons and borders remain on their original 4x scale.
+            for line_no, line in enumerate(tile_lines(self.trophy_name(a), (r.w-4)*2)):
+                center(self.small, line, r.centerx*2, (r.y+12)*2+line_no*9,
+                       P.CREAM if active else P.INK)
+            if done:
+                pygame.draw.rect(s, P.GREEN if active else DONE, (r.right-4, r.y+3, 2, 2))
+        if self.rows:
+            self.draw_preview(s, preview, self.rows[self.index])
+        else:
+            P.window(s, preview, PALE, P.NAVY, P.GOLD_D)
+            for i, line in enumerate(P.wrap("No matching trophies.", preview.w-10)):
+                center(s, line, preview.centerx, 63+i*TEXT_LINE, P.NAVY)
+        P.window(s, (2, 131, w-4, 12), P.NAVY, P.INK, P.BLUE)
+        ink(s, "A Info", 6, 133, P.CREAM)
+        right(s, "B Back", w-6, 133, P.CREAM)
+        center(s, f"{self.page+1:02}/{self.pages:02}", w//2, 133, P.GOLD_L)
+        arrow(s, w//2-23, 137, False, P.GOLD_L)
+        arrow(s, w//2+21, 137, True, P.GOLD_L)
+
+    def draw_preview(self, s, r, a):
+        hide = self.hidden(a)
+        done = self.earned(a)
+        art = self.art(a, hide)
+        P.window(s, r, PALE, P.NAVY, P.GOLD_D)
+        P.window(s, (r.x+3, r.y+3, r.w-6, 12), P.NAVY, P.INK, P.GOLD_D)
+        center(s, "Secret" if hide else a["category"], r.centerx, r.y+5, P.CREAM, r.w-12)
+        badge(s, r.centerx-8, r.y+18, art, big=True)
+        micro_width = (r.w - 10) * 2
+        short_title = tile_lines(self.trophy_name(a), micro_width)
+        for i, line in enumerate(short_title):
+            center(self.small, line, r.centerx*2, (r.y+38)*2+i*10, P.NAVY, micro_width)
+        body_y = (r.y+42)*2 + len(short_title)*10
+        summary = P.wrap(self.summary(a), micro_width)
+        limit = max(0, ((r.bottom-14)*2 - body_y) // 10)
+        for i, line in enumerate(summary[:limit]):
+            ellipsis = "..." if i == limit-1 and limit < len(summary) else ""
+            center(self.small, line+ellipsis, r.centerx*2, body_y+i*10, P.INK, micro_width)
+        center(s, self.status_text(a), r.centerx, r.bottom-11,
+               DONE if done else P.NAVY, r.w-10)
+
+    def draw_detail(self, s, a):
         P.dim_background(s, 145)
-        n=a["id"]
-        done=str(n) in A.earned()
-        hide=a["secret"] and not done
-        w=self.w
-        off=max(6,(w-187)//2)
-        available_width=w-2*off-13
-        requirements=P.wrap(a["requirement"].replace("Pokémon","Pokemon"),available_width)
-        unavailable=A.UNAVAILABLE.get(n)
-        note=P.wrap(unavailable,available_width) if unavailable and not done else []
-        height=max(80,44+TEXT_LINE*(len(requirements)+len(note))+(3 if note else 0))
-        top=(144-height)//2
-        panel=(off,top,w-2*off,height)
-        P.window(s,panel,PALE,P.NAVY,P.GOLD_D)
-        pygame.draw.rect(s,P.NAVY,(off+2,top+2,panel[2]-4,23))
-        badge(s,off+5,top+5,self.art(a,hide),False,big=True)
-        ink(s,"???" if hide else a["name"],off+27,top+6,P.CREAM,panel[2]-33)
-        ink(s,("Secret" if hide else a["rarity"].title())+" / "+("Done" if done else "Locked"),
-            off+27,top+16,P.GOLD_L,panel[2]-33)
-        y=top+28
-        for line in requirements:
-            ink(s,line,off+6,y,P.INK,available_width)
-            y+=TEXT_LINE
-        if note:
-            y+=3
-            for line in note:
-                ink(s,line,off+6,y,P.RED_D,available_width)
-                y+=TEXT_LINE
-        right(s,"B Back",w-off-6,top+height-12,P.NAVY)
+        panel = self.detail_panel()
+        hide = self.hidden(a)
+        done = self.earned(a)
+        art = self.art(a, hide)
+        x, top, w, height = panel
+        P.window(s, panel, PALE, P.NAVY, P.GOLD_D)
+        pygame.draw.rect(s, P.NAVY, (x+2, top+2, w-4, 24))
+        badge(s, x+5, top+5, art, big=True)
+        title = P.wrap(self.trophy_name(a), w-34)
+        for i, line in enumerate(title[:2]):
+            ink(s, line, x+27, top+5+i*TEXT_LINE, P.CREAM, w-34)
+        status = self.status_text(a) if hide else f'{a["rarity"].title()} / {self.status_text(a)}'
+        ink(s, status, x+7, top+30, DONE if done else P.NAVY, w-14)
+        y = top+44
+        progress = self.progress(a)
+        unavailable = None if hide or done else A.UNAVAILABLE.get(a["id"])
+        for line in P.wrap(self.summary(a), w-14):
+            ink(s, line, x+7, y, P.INK, w-14)
+            y += TEXT_LINE
+        if unavailable:
+            for line in P.wrap(clean(unavailable), w-14):
+                ink(s, line, x+7, y, P.RED_D, w-14)
+                y += TEXT_LINE
+        if progress and progress[1] > 1:
+            value, goal = progress
+            bar(s, pygame.Rect(x+7, panel.bottom-22, w-14, 4), value/goal, P.GOLD)
+            ink(s, f"{value}/{goal}", x+7, panel.bottom-13, P.NAVY)
+        P.window(s, (panel.right-45, panel.bottom-15, 41, 12), P.CREAM)
+        center(s, "B Back", panel.right-25, panel.bottom-13, P.NAVY)
+
 
 
 def toast(win,pic,now=None,sound=True):

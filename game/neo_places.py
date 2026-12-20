@@ -335,7 +335,9 @@ def imakooky_talk(inner_context, npc=None):
         if result != "win":
             coins = tcg_decks.loss_coins()
             pd.coins += coins
-            steps = [gt.say("Oh! I won? That can't be right.", IMAKOOKY, face)]
+            line = ("A draw? Gobi, did we both forget how to win?" if result == "draw" else
+                    "Oh! I won? That can't be right.")
+            steps = [gt.say(line, IMAKOOKY, face)]
             if coins:
                 steps.append(gt.say("You received %d coins for taking part." % coins))
             gt.insert(steps)

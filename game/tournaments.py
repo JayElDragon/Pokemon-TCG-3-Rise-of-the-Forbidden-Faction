@@ -95,10 +95,15 @@ def cup_host(npc, ic):
         for i, name in enumerate(rivals):
             final = i == len(rivals) - 1
             if final:
-                opener = ("So you're the one everybody's talking about. I've held this Cup for three years. "
-                          "Let's see if you can take it from me!")
-                won = "...Unbelievable. The Cup is yours. Hold it high, you earned it!"
-                title = "The final! Defending the Cup for the fourth year... VEGA!"
+                if wins:
+                    opener = "I've had time to think about our last final. Let's see if I learned anything."
+                    won = "You held on to the Cup. I'll be back for it."
+                    title = "The final! Back for another shot at the Cup... VEGA!"
+                else:
+                    opener = ("So you're the one everybody's talking about. I've held this Cup for three years. "
+                              "Let's see if you can take it from me!")
+                    won = "...Unbelievable. The Cup is yours. Hold it high, you earned it!"
+                    title = "The final! Defending the Cup for the fourth year... VEGA!"
             else:
                 opener = "Good luck out there! But not too much luck, okay?"
                 won = "You're really good! Win the whole thing!"
@@ -246,11 +251,16 @@ def dome_herald(npc, ic):
                                  name, opener, host, hp, won=won,
                                  lost_host="The challenge ends here. Rest, rethink your deck, and come back to try again.",
                                  after_win=lambda g3, n=name: dome_midpoint.black_card(g3, ic, n))
+        title = ("All four Grand Masters have fallen! One last challenger for the reigning Champion: CELESTE!"
+                 if champ else
+                 "All four Grand Masters have fallen! Now... the Champion of TCG Island, CELESTE!")
+        opener = ("I know what it takes to hold that title. Let's see how you defend it." if champ else
+                  "Four Grand Masters in a row. You're the real thing. I won't hold anything back. "
+                  "Let's make this the duel of the year!")
         steps += round_steps(
-            g2, "All four Grand Masters have fallen! Now... the Champion of TCG Island, CELESTE!", tcg_decks.CHAMPION,
-            "Four Grand Masters in a row. You're the real thing. I won't hold anything back. Let's make this the "
-            "duel of the year!", host, hp,
-            won="...I lost. And it felt wonderful. TCG Island has a new Champion!",
+            g2, title, tcg_decks.CHAMPION, opener, host, hp,
+            won=("You defended the title. Next time, I'm taking it back." if champ else
+                 "...I lost. And it felt wonderful. TCG Island has a new Champion!"),
             lost_host="So close to the top! The Grand Masters will be ready when you are.")
         steps.append(("call", crowned))
         g2.insert(steps)
@@ -262,7 +272,9 @@ def dome_herald(npc, ic):
         pd.event_flags["champion"] = True
         pd.event_flags["champion_wins"] = pd.event_flags.get("champion_wins", 0) + 1
         audio.jingle("champion_win")
-        steps = [g2.say("Hear me, all of TCG Island! A new Champion stands in the Pokemon Dome!", host, hp)]
+        line = ("Hear me, all of TCG Island! A new Champion stands in the Pokemon Dome!" if first else
+                "The title stays where it belongs! TCG Island's Champion wins again!")
+        steps = [g2.say(line, host, hp)]
         if first:
             import reward_fx
             steps.append(("overlay", lambda: reward_fx.MedalFX(ic.screen, "Crown", "CHAMPION!")))

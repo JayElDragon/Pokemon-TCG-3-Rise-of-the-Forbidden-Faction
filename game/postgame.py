@@ -83,7 +83,9 @@ class ClassroomRolando(map_npcs.ClubDuellist):
         else:
             g.steps += [say("Oh, hey. No, I'm not enrolled. I came to ask Malinda one question."),
                         say("She answered it by asking me three more. I've been coming back ever since."),
-                        say("Remember when I used to jump out and challenge you? This time you get to say no.")]
+                        say("Remember when I used to jump out and challenge you? This time you get to say no."
+                            if pd.beaten.get("Rolando") else
+                            "I was going to ask Malinda to play, but she's teaching. Got time for a duel?")]
 
         if not pd.deck:
             g.steps.append(g.say("(You don't have a deck yet!)"))
@@ -424,7 +426,8 @@ def ranger_duel(inner_context, npc):
         if result != "win":
             coins = tcg_decks.loss_coins()
             pd.coins += coins
-            line = info.get("loss", "Ha! The Troopers are victorious! ...That never happens.")
+            line = ("A draw. I suppose we'll have to file two reports." if result == "draw" else
+                    info.get("loss", "Ha! The Troopers are victorious! ...That never happens."))
             steps = [gt.say(line, info["name"], face)]
             if coins:
                 steps.append(gt.say("You received %d coins for taking part." % coins))
@@ -440,7 +443,8 @@ def ranger_duel(inner_context, npc):
             kind = "pink_trooper" if npc.kind == "God" else "trooper"
             steps += tournaments.booster_steps(gt, inner_context, economy.FIRST_CLEAR_BOOSTERS[kind])
         if npc.kind == "Red":
-            steps.insert(0, gt.say(RANGERS["Red"]["again"][0], info["name"], face))
+            line = "Roll call, take two. Blue, would you mind?" if first else "I'm filing this under training exercises."
+            steps.insert(0, gt.say(line, info["name"], face))
         elif info.get("win"):
             steps.insert(0, gt.say(info["win"], info["name"], face))
         if first and npc.kind != "God":

@@ -65,10 +65,36 @@ JAY = [
     ("Try Lakeside Hall, or stop by Malinda's classroom. Rolando's there, too.", "wink"),
     ("Take care. Love you all!", "laugh"),
 ]
+JAY_NG_PLUS = [
+    ("Back in the freezer, Buttercup.", "wink"),
+    ("You beat Malinda again? I figured the clubs might slow you down this time.", "talk"),
+    ("I gave them better decks. You brought your whole collection. Fair enough.", "wink"),
+    ("You already heard my corporate takeover story. Brendan's heard it twice now. Poor guy.", "wink"),
+    ("Seriously, thanks for coming back. Finishing it once is plenty. You didn't have to do it again.", "laugh"),
+    ("If your album still has gaps or you've got trophies left, they're not going anywhere.", "talk"),
+    ("And if you're still looking for trouble, try Lakeside Hall or Malinda's classroom. Rolando's still there.", "wink"),
+    ("See you around. Love you all!", "laugh"),
+]
 UNLIMITED = ["Unlimited mode unlocked!",
              "Forbidden cards have no limits now.",
              "Want one last challenge? Try the Pink Trooper at Lakeside Hall.",
              "Good luck!"]
+
+
+def jay_goodbye(pd):
+    """Remember the two cards only if Jay gave both to this player in this campaign."""
+    flags = pd.event_flags if pd is not None else {}
+    ng_plus = bool(flags.get("ng_plus"))
+    lines = list(JAY_NG_PLUS if ng_plus else JAY)
+    if flags.get("jay_four_medal_gift") and flags.get("jay_eight_medal_gift"):
+        if ng_plus:
+            lines.insert(3, ("You came back for both my cards, too. I take it last time wasn't a fluke.", "talk"))
+        else:
+            lines.insert(1, ("I gave you two exclusive cards, and you still came all the way here to see me?", "talk"))
+    outro = UNLIMITED
+    if ng_plus and flags.get("unlimited"):
+        outro = UNLIMITED[2:]
+    return lines + [(u, None) for u in outro]
 
 
 def underscored(font, txt, col):
@@ -277,7 +303,7 @@ class Context:
             self.face = characters.load_portrait_file("neo/brendan.png")
             self.faces = {k: characters.load_portrait_file("neo/jay%s.png" % ("_" + k if k else ""))
                           for k in ("", "talk", "wink", "laugh", "doubt")}
-            self.lines = list(JAY) + [(u, None) for u in UNLIMITED]
+            self.lines = jay_goodbye(self.player_data)
         b = self.brendan
         s.fill((0, 0, 0))
         y = 248

@@ -233,21 +233,21 @@ async def main():
     check(len(gym) > 5, "Juno's deck has no Gym cards")
 
     # first visit, too poor for anything
-    pd.coins = tcg_decks.pack_price("base1") - 10
+    pd.coins = tcg_decks.pack_price("base1", pd) - 10
     sh = await counter("first")
     check(pd.event_flags.get("met_penny"), "Penny did not introduce herself")
     await press("affirm")                           # Base Set
     check(sh.mode == "items", "picking a set did not show the items")
     shot("items")
-    await press("affirm")                           # booster pack, 100
-    check(pd.coins == tcg_decks.pack_price("base1") - 10 and "costs" in sh.message, "bought without the coins")
+    await press("affirm")                           # booster pack at the current save's price
+    check(pd.coins == tcg_decks.pack_price("base1", pd) - 10 and "costs" in sh.message, "bought without the coins")
     shot("too_poor")
     await leave(sh, "bye_poor")
 
     # a Fossil pack: Fossil opens with 4 medals (tcg_decks.SET_UNLOCKS)
     for _club, (_m, _master) in list(tcg_decks.CLUBS.items()) + list(tcg_decks.NEO_CLUBS.items()):
         pd.beaten[_master] = 1        # every set open: this test is about buying, pack_unlock_test about locks
-    pd.coins = tcg_decks.pack_price("base3") + tcg_decks.box_price("base3") + 100
+    pd.coins = tcg_decks.pack_price("base3", pd) + tcg_decks.box_price("base3", pd) + 100
     before = cards_of("base3")
     sh = await counter("second")
     await press("down")
@@ -259,7 +259,7 @@ async def main():
     check(sh.mode == "confirm", "no confirmation")
     shot("confirm")
     await press("affirm", 20)
-    check(sh.mode == "opening" and pd.coins == tcg_decks.box_price("base3") + 100, "the pack was not bought")
+    check(sh.mode == "opening" and pd.coins == tcg_decks.box_price("base3", pd) + 100, "the pack was not bought")
     check(cards_of("base3") == before + 9, "the pack's cards are not all Fossil")
     shot("opening")
     for _ in range(10):
@@ -288,7 +288,7 @@ async def main():
     sets = [e.value for e in sh.sets.entries]
     check(sets[5:7] == ["gym1", "gym2"], "the Gym sets are not on sale")
     check(sets[7:] == ["neo1", "neo2", "neo3", "neo4", "si1", "basep"], "the Neo sets are not on sale")
-    pd.coins += tcg_decks.pack_price("gym1")
+    pd.coins += tcg_decks.pack_price("gym1", pd)
     gym_before = cards_of("gym1")
     await press("cancel")
     for _ in range(3):
@@ -306,7 +306,7 @@ async def main():
             break
         await press("affirm", 40)
     # a Neo Genesis pack, and its box on the shelf
-    pd.coins += shop.D.pack_price("neo1")
+    pd.coins += shop.D.pack_price("neo1", pd)
     neo_before = cards_of("neo1")
     await press("cancel")
     for _ in range(2):

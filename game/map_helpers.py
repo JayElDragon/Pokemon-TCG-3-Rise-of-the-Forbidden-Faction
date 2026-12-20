@@ -164,18 +164,21 @@ def queue_text(inner_context, text, kwargs=None):
     em.add_event(inner_context.current_dialogue.render, [inner_context.event_list], persistent_condition=inner_context.current_dialogue.check_remaining_text)
 
 
-def autosave(inner_context):
+def autosave(inner_context, *, record_trophies=True):
     import player
     pd = inner_context.player_data
     pc = inner_context.player_character
     pd.current_map_class = type(inner_context.map_holder.current_map)
     pd.x, pd.y, pd.facing = pc.rect.x, pc.rect.y, pc.facing_direction
     try:
-        import achievements
-        achievements.sync(pd)
+        if record_trophies:
+            import achievements
+            achievements.sync(pd)
         player.write_save(pd)
+        return True
     except Exception as e:  # saving must never stop the game
         print("save failed:", e)
+        return False
 
 
 class LazyMedal:
@@ -337,7 +340,8 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
                     result_box["reward"] += "  New booster %s unlocked: %s!" % (
                         "set" if len(names) == 1 else "sets", ", ".join(names))
             else:
-                result_box["text"] = player_lost_text or "Hah! Better luck next time!"
+                result_box["text"] = ("A draw. We'll settle it next time." if res == "draw" else
+                                      (player_lost_text or "Hah! Better luck next time!"))
                 coins = tcg_decks.loss_coins(pd)
                 pd.coins += coins
                 result_box["reward"] = "You received %d coins for taking part." % coins if coins else ""

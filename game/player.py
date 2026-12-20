@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import tempfile
 
 import mapinfo
 
@@ -68,6 +69,12 @@ def slot_info(i):
             "crown": bool(flags.get("cleared_veryhard") or flags.get("cleared_imakooky")), "json": s}
 
 
+def slot_exists(i):
+    store = _storage()
+    # Even an unreadable or empty file is occupied and must not be overwritten.
+    return store.getItem(_key(i)) is not None if store is not None else os.path.exists(slot_path(i))
+
+
 def copy_slot(src, dst):
     s = read_save(src)
     if s:
@@ -118,14 +125,29 @@ class PlayerData:
             if card not in JAY_GIFTS:
                 self.card_pool[card] = self.card_pool.get(card, 0) + 1
 
-    def claim_jay_gift(self, card):
-        """Grant exactly one of Jay's reward printings once per campaign."""
+    def claim_jay_gift(self, card, save):
+        # Commit the card and its once-per-campaign marker before awarding
+        # profile-wide trophies. A failed disk write leaves the gift retryable.
         from tcg.cards import JAY_GIFTS
         flag = JAY_GIFTS[card]
         if self.event_flags.get(flag):
             return False
-        self.card_pool[card] = self.card_pool.get(card, 0) + 1
+        had_card = card in self.card_pool
+        count = self.card_pool.get(card, 0)
+        had_flag = flag in self.event_flags
+        old_flag = self.event_flags.get(flag)
+        self.card_pool[card] = count + 1
         self.event_flags[flag] = True
+        if not save():
+            if had_card:
+                self.card_pool[card] = count
+            else:
+                self.card_pool.pop(card, None)
+            if had_flag:
+                self.event_flags[flag] = old_flag
+            else:
+                self.event_flags.pop(flag, None)
+            return False
         import achievements
         achievements.sync(self)
         return True
@@ -230,8 +252,21 @@ def _write(s, slot):
     if st is not None:
         st.setItem(_key(slot), s)
     else:
-        with open(slot_path(slot), "w", encoding="utf8") as f:
-            f.write(s)
+        path = slot_path(slot)
+        # Write beside the destination so replace is atomic on the same filesystem.
+        # If the device loses power during the write, the previous save still exists.
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=SAVE_DIR, prefix=".tcg3-slot-",
+                                             encoding="utf8", delete=False) as f:
+                temp = f.name
+                f.write(s)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, path)
+        finally:
+            if temp is not None and os.path.exists(temp):
+                os.unlink(temp)
 
 
 def write_save(data, slot=None):

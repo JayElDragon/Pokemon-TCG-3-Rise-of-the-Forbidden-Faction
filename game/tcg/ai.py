@@ -174,6 +174,8 @@ def cpu_score(game, p, a):
             return a.ai
         return 25 if a.pkind in ("pollenStench", "longDistanceHypnosis") else 58
     if k == "stadium":
+        if a.stadium == "luckyStadium" and len(p.deck) <= 8:
+            return -1  # AI preference, not a restriction on either player's legal actions.
         return a.ai if a.ai is not None else 40
     return 0
 
@@ -343,9 +345,19 @@ def hard_score(game, p, a, sc):
 
 
 class AIController:
-    def __init__(self, difficulty="standard", think_ms=450, *, personality="balanced", veteran=False, rng=None):
+    def __init__(self, difficulty="standard", think_ms=450, *, personality="balanced", veteran=False,
+                 rng=None, ng_plus=False):
         self.difficulty = "normal" if difficulty == "standard" else difficulty
         self.profile = PROFILES.get(self.difficulty, PROFILES["normal"])
+        self.ng_plus = ng_plus
+        if ng_plus:
+            # Plan ahead and consider more legal moves, even on Easy. Still
+            # scale by difficulty and cap the search for handheld performance.
+            p = self.profile
+            self.profile = p._replace(horizon=min(5, max(2, p.horizon + 1)),
+                                      slip=p.slip * .5,
+                                      candidates=max(10, p.candidates + 4),
+                                      budget_ms=min(22, p.budget_ms + 5))
         self.personality = personality
         self.veteran = veteran
         self.slip = self.profile.slip
@@ -674,6 +686,8 @@ class AIController:
             return max(opts, key=f).id
 
         if k == "setup-active":
+            if self.ng_plus:
+                return by(lambda o: self._ng_opening_active(game, p, o.card))
             if not self.profile.horizon:
                 return by(lambda o: o.card.hp + (0 if o.card.retreat else 10))
             types = [c.energyType for c in p.hand if c.kind == "energy"]
@@ -708,6 +722,39 @@ class AIController:
         if k == "search" and all(o.card is not None for o in opts):
             return by(lambda o: self.search_quality(game, p, o.card))
         return opts[0].id
+
+    def _ng_opening_active(self, game, p, card):
+        # Compare the next legal single attachment rather than treating the
+        # whole opening hand as Energy already in play. The player's face-up
+        # Active is public; the player's hand and deck are never consulted.
+        units = [[c.energyType] for c in p.hand if c.kind == "energy" and c.energyType]
+        if any(c.name == "Double Colorless Energy" for c in p.hand):
+            units.append(["Colorless", "Colorless"])
+        foe = game.opp(p).active
+        their = foe.card if foe else None
+        score = card.hp * .30 - card.retreat * 3
+        if their:
+            score += 12 if card.resistance == their.type else 0
+            score -= 14 if card.weakness == their.type else 0
+        if any(c.evolvesFrom == card.name for c in p.hand):
+            score += 8
+
+        def attack_value(a):
+            base = a.base
+            if a.fx.riskyTails or a.fx.flipFail or a.fx.req:
+                base *= .65
+            if their:
+                if their.weakness == card.type:
+                    base *= 2
+                if their.resistance == card.type:
+                    base = max(0, base - 30)
+            status = 7 if a.fx.status or a.fx.flipStatus else 0
+            ready = not a.cost or any(can_pay(t, a.cost) for t in units)
+            if ready:
+                return 17 + base * .48 + status
+            return base * .13 + status - 6 * len(a.cost)
+
+        return score + max((attack_value(a) for a in card.attacks), default=0)
 
     async def setup_bench(self, game, p, basics):
         if self.profile.horizon < 2:

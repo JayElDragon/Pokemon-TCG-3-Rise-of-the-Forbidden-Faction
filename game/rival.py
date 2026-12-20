@@ -38,10 +38,13 @@ def ambush(ic):
     def after(gt, result):
         if result == "win":
             pd.coins += tcg_decks.win_coins("Rolando", rematch=pd.beaten.get("Rolando", 0) > 1, pd=pd)
-            gt.insert([say(r.WON[due]), ("call", leave)])
+            line = ("Guess I missed my chance to beat you before you took the Dome. Rematch someday, Champ?"
+                    if due == 1 and pd.event_flags.get("champion") else r.WON[due])
+            gt.insert([say(line), ("call", leave)])
         else:
             pd.coins += tcg_decks.loss_coins(pd)
-            gt.insert([say(r.LOST[due]), ("call", leave)])
+            line = "A draw. Guess neither of us gets to brag." if result == "draw" else r.LOST[due]
+            gt.insert([say(line), ("call", leave)])
 
     def leave(gt):
         cells = [(px, y) for y in range(py - 2, -1, -1)]

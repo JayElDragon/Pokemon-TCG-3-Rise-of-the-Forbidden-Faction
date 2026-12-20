@@ -518,8 +518,8 @@ def arrive_steps(g, ic, walk_in=True, npc=None):
     steps = throne_rolando_steps(g, ic)
     steps += [("call", come_in)] if walk_in else [("call", met)]
     steps += [
-        g.say("Hello, %s. I'm glad to see you've obtained all 8 Pokemon-ex cards." % name, "Dr. Máson", face),
-        g.say("All eight. Good. You can hand them to me now.", "Dr. Máson", face),
+        g.say("There you are, %s. You found all eight Pokemon-ex cards." % name, "Dr. Máson", face),
+        g.say("Hand them to me, please.", "Dr. Máson", face),
         ("call", lambda _g: audio.sfx("wahnk", 0.7)),
         ("call", step_back),
         g.say("Still looking for Dr. Mason?", "Dr. Máson", striped(face)),
@@ -604,8 +604,8 @@ def duel_steps(g, ic, npc):
 
     return [g.say("Do you remember, back when we first met, when I asked you what deck you brought to TCG Island?",
                   M_NAME, m_portrait()),
-            g.say("You chose the %s, if I recall correctly. It's mine, now." % title, M_NAME, m_portrait()),
-            g.say("I wonder how it will feel to lose to your own deck.", M_NAME, m_portrait()),
+            g.say("The %s. You never did find it, did you?" % title, M_NAME, m_portrait()),
+            g.say("Well, I've been taking good care of it.", M_NAME, m_portrait()),
             ("call", lambda g2: g2.insert([("duel", duel_info(ic, after))]))]
 
 

@@ -914,6 +914,11 @@ class ChallengeHall:
             map_npcs.Pip,
             map_npcs.Vega,
             ]
+        # ProJerry moves to Malinda's classroom entrance after the credits.
+        import ff_base
+        if not ff_base.flag("credits_done"):
+            self.npcs.append(ff_base.ProJerryEarly)
+
 
 class ChallengeHallBottomExit(BaseExitClass):
     def __init__(self):

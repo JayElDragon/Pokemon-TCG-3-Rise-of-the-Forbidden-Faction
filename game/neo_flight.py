@@ -112,6 +112,10 @@ class WalkOff:
             npcs = self.ic.current_npcs.current_npcs
             if self.npc in npcs:
                 npcs.remove(self.npc)
+            # The collision manager keeps the moving sprite rect by reference.
+            # Remove only that rect so the vacated door tile is walkable.
+            obstacles = self.ic.collision_manager.obstacles
+            obstacles[:] = [rect for rect in obstacles if rect is not s.rect]
             import audio
             audio.sfx("door")
 
@@ -161,7 +165,7 @@ def boarding(ic, name="Nadia", face=None):
 
     def answer(gt, yes):
         if yes:
-            gt.insert([gt.say("Now boarding for Neo Continent!", name, face)] + fly_to_neo(ic))
+            gt.insert(fly_to_neo(ic))
 
     g.steps.append(("choice", "Board the plane?", [("Yes", True), ("No", False)], answer))
     g.start()
@@ -407,10 +411,9 @@ def stadium_fan(npc, ic):
         if yes:
             gt.insert([gt.say("Then you know how much one card can change a match. Wait till you see what they play here.", npc.name, npc.portrait)])
         else:
-            gt.insert([gt.say("A Stadium is a Trainer card that stays in play. Only one Stadium can be in play "
-                              "at a time, so if somebody plays a new one, the old one is discarded.",
+            gt.insert([gt.say("A Stadium is a Trainer card that stays in play. There can only be one on the field.",
                               npc.name, npc.portrait),
-                       gt.say("If you don't like your opponent's Stadium, get rid of it by playing one of your own!",
+                       gt.say("Want to get rid of it? Play a Stadium with a different name. The old one is discarded.",
                               npc.name, npc.portrait)])
 
     g.steps.append(("choice", "Know about Stadiums?", [("Yes", True), ("No", False)], answer))

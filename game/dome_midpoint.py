@@ -192,7 +192,7 @@ def malinda_steps(g, ic):
         import characters
         duel_face = characters.load_portrait_file("neo/malinda_dome.png")     # her duel portrait
         g2.insert([("duel", dict(name="Malinda", deck=deck, difficulty=diff, portrait=duel_face,
-                                 after=after))])
+                                 after=after, extra=dict(speech_profile="malinda_dome")))])
 
     return [
         ("call", lambda g2: audio.sfx("close")),

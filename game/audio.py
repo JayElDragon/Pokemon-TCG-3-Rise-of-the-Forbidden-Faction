@@ -48,7 +48,7 @@ MAP_TRACKS.update({k: "club_" + v.lower() for k, v in ISLAND_CLUBS.items()})
 DUEL_TRACKS = {
     "Vega": "cup_vega", "Celeste": "champion_celeste", "Midnight": "master_midnight",
     "Malinda (Teacher)": "malinda_teacher", "Máson": "mason_duel", "M̷áson": "mason_duel",
-    "Imakooky?": "dance", "Pink Trooper": "god_imakooky",
+    "Imakooky?": "dance", "Pink Trooper": "card_troopers_boss",
     "Red Trooper": "rangers", "Blue Trooper": "rangers", "Yellow Trooper": "rangers",
 }
 # tracks that pick up where they left off when they come back

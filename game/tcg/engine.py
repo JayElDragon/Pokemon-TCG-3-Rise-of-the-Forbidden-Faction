@@ -8,6 +8,7 @@ duel runs as an asyncio task next to the game loop.
 Log lines and action labels are (key, params) pairs; tcg.text turns them into
 English sentences.
 """
+from math import comb
 import random
 
 from .cards import CARDS, PRIZES, HAND_SIZE, MAX_BENCH, Obj, deck_list
@@ -34,6 +35,36 @@ def coin():
 
 def is_basic(c):
     return c.kind == "pokemon" and c.stage == 0
+
+
+def condition_opening(deck, minimum):
+    """Condition a shuffled deck on its opening hand having enough Basic cards.
+
+    The number of Basics is sampled from the normal draw distribution, restricted
+    to valid hands. Shuffling each partition preserves random card order and every
+    card instance, including duplicate printings. Return False for a deck with no
+    Basics, as it cannot be set up at all.
+    """
+    size = min(HAND_SIZE, len(deck))
+    if sum(is_basic(c) for c in deck[-size:]) >= minimum:
+        return True
+    basics = [c for c in deck if is_basic(c)]
+    if not basics:
+        return False
+    others = [c for c in deck if not is_basic(c)]
+    lo = max(min(minimum, size, len(basics)), size - len(others))
+    hi = min(size, len(basics))
+    weights = [comb(len(basics), n) * comb(len(others), size - n) for n in range(lo, hi + 1)]
+    pick = random.randrange(sum(weights))
+    for n, weight in enumerate(weights, lo):
+        if pick < weight:
+            break
+        pick -= weight
+    shuffle(basics)
+    shuffle(others)
+    hand = shuffle(basics[:n] + others[:size - n])
+    deck[:] = shuffle(basics[n:] + others[size - n:]) + hand
+    return True
 
 
 def make_card(cid):
@@ -199,7 +230,7 @@ class Player:
 class Game:
     def __init__(self, decks, controllers, hooks=None):
         self.players = [Player(i, decks[i]) for i in range(2)]
-        self.stadium = None  # Obj(card, owner)
+        self.stadium = None  # Shared field; owner is only for discard and attribution.
         _live[0] = self
         self.controllers = controllers
         self.hooks = hooks or {}
@@ -449,7 +480,15 @@ class Game:
         self.plog(first, "log.first")
 
         mulligans = [0, 0]
+        opening_min = getattr(self, "opening_basic_min", {})
         for p in self.players:
+            minimum = opening_min.get(p.idx, 0)
+            if minimum:
+                if not condition_opening(p.deck, minimum):
+                    self.set_winner(self.opp(p), "reason.noPokemon", {"P": PL(self.opp(p)), "L": PL(p)})
+                    return
+                self.draw(p, HAND_SIZE)
+                continue
             while True:
                 self.draw(p, HAND_SIZE)
                 if any(is_basic(c) for c in p.hand):
@@ -637,6 +676,9 @@ class Game:
                 if not used and any(c.name == "Koga's Beedrill" for c in p.deck):
                     P()
 
+    def used_stadium(self, p):
+        return self.stadium is not None and self.stadium.card.uid in (p.flags.stadiumUsed or ())
+
     def stadium_actions(self, p, add, lbl):
         s = self.stadium.card if self.stadium else None
         if not s:
@@ -645,20 +687,19 @@ class Game:
         def S(key, params, extra):
             d = {"c": C(s)}
             d.update(params)
-            e = {"stadium": key}
+            e = {"stadium": key, "stadium_card": s}
             e.update(extra)
             add("stadium", lbl("s." + key, d), e)
 
         mons = self.all_mons(p)
         if s.stadium == "celadon":
-            if not p.flags.stadiumUsed:
-                for m in mons:
-                    if "Erika" in m.name and m.energy and m.conditions():
-                        S("celadon", {"m": m.name}, {"target": m})
+            for m in mons:
+                if "Erika" in m.name and m.energy and m.conditions():
+                    S("celadon", {"m": m.name}, {"target": m})
         elif s.stadium == "fuchsia":
-            if not p.flags.stadiumUsed:
-                for m in [p.active] + p.bench:
-                    if m and "Koga" in m.name and p.bench:
+            if not self.used_stadium(p):
+                for m in mons:
+                    if "Koga" in m.name and (m is not p.active or p.bench):
                         S("fuchsia", {"m": m.name}, {"target": m})
         elif s.stadium == "saffron":
             for m in mons:
@@ -1434,9 +1475,16 @@ class Game:
                     self.plog(p, "log.evolve", {"from": frm, "to": m.name})
 
     async def use_stadium(self, p, act):
+        if not self.stadium or act.stadium_card is not self.stadium.card:
+            return
         m, s = act.target, self.stadium.card
+        if (act.stadium == "fuchsia" or act.stadium in XTN.USABLE) and self.used_stadium(p):
+            return
         self._hook_sync("on_achievement","stadium",p,self.stadium.owner)
-        p.flags.stadiumUsed = True
+        if act.stadium == "fuchsia" or act.stadium in XTN.USABLE:
+            if p.flags.stadiumUsed is None:
+                p.flags.stadiumUsed = set()
+            p.flags.stadiumUsed.add(s.uid)
         if act.stadium in XTN.USABLE:
             return await XTN.use_stadium(self, p, act)
         if act.stadium == "celadon":

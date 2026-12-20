@@ -441,11 +441,12 @@ def tournament(pd, tag, rounds, won):
             if k not in BASIC: names[CARDS[k].name] += n
         if one and max(names.values(), default=0) <= 1: earn(67)
         mons = sorted({CARDS[k].name for d in ds for k in d if CARDS[k].kind == "pokemon"})
-        if "first_dome" not in r:
-            if not pd.event_flags.get("champion"):
-                r["first_dome"] = mons
-                DIRTY = True
-        elif not set(mons) & set(r["first_dome"]):
+        if mons and not r.get("first_dome"):
+            # Older champions may lack a recorded first deck. Start tracking
+            # with their next real win instead of locking their trophy forever.
+            r["first_dome"] = mons
+            DIRTY = True
+        elif mons and not set(mons) & set(r["first_dome"]):
             earn(74)
     flush()
 
@@ -461,10 +462,12 @@ def can_evolve():
 
 class Battle:
     """Only observe game-owned actions and state; never change rules, AI, or decks."""
-    def __init__(self, pd, game, name, spec, opp_spec, place, encounter):
+    def __init__(self, pd, game, name, spec, opp_spec, place, encounter, *, selected_spec=None, copied_deck=False):
         self.pd, self.game, self.name, self.place, self.encounter = pd, game, name, place, encounter
         self.deck = deck_key(spec)
-        self.mirror = self.deck == deck_key(opp_spec)
+        # Track the player's choice independently of automatic legality swaps.
+        self.selected_deck = deck_key(spec if selected_spec is None else selected_spec)
+        self.mirror = copied_deck or self.deck == deck_key(opp_spec)
         self.difficulty = level(pd)
         self.used = set()
         self.attacks = Counter()
@@ -496,7 +499,7 @@ class Battle:
         self.first = not r.setdefault("attempts",{}).get(name) and (r["fresh"] or not pd.beaten.get(name))
         r["attempts"][name] = r["attempts"].get(name,0) + 1
         bump(pd,"duel_serial")
-        if r.get("starter") and self.deck != r["starter"]: flag(pd,"off_starter")
+        if r.get("starter") and self.selected_deck != r["starter"]: flag(pd,"off_starter")
         # Reloading after abandoning a duel must not count as an uninterrupted run.
         if r["flags"].get("in_duel"):
             bump(pd,"losses")
@@ -631,11 +634,13 @@ class Battle:
         club=name in D.MASTERS or name in D.NEO_MASTERS
         grand=name in D.GRAND_MASTERS or name in D.NEO_GRANDMASTERS
         story_malinda=self.encounter=="malinda_final"
+        reflection=self.encounter=="reflection"
+        original_starter=bool(r.get("starter")) and self.selected_deck==r["starter"]
         for n,yes in {
             1:True,14:six and given==0,15:self.had_comeback,16:self.stadium_used,17:reason=="reason.deckout",
             37:club and self.difficulty>=2,
             38:club and self.deck in r.get("edited_decks",[]) and all(deck_key(d)!=self.deck for d in D.starter_specs()),
-            39:club and len(self.attacks)>=2,45:name=="Mirror Mark" and self.mirror,
+            39:club and len(self.attacks)>=2,45:reflection and self.mirror,
             46:reason=="reason.prizes" and self.take_hp==10,47:reason=="reason.prizes" and self.last_two,
             49:len(g.all_mons(self.me))==1 and len(self.me.deck)==1,
             53:self.poison_end and getattr(self,"winning_phase",None)=="checkup",54:club and main_type and weak and D.CLUB_TYPE.get(D.MASTERS.get(name))==weak,
@@ -646,13 +651,13 @@ class Battle:
             68:name in D.NEO_GRANDMASTERS and all(c.set=="base1" for c in cards),
             69:club and bool(mons) and all(c.hp<=60 for c in mons),
             87:self.encounter=="malinda_teacher" and self.deck.get(EX_CARD, 0)>0,
-            88:name=="Mirror Mark" and not self.evolved,89:story_malinda and given==0,
+            88:reflection and not self.evolved,89:story_malinda and given==0,
             91:self.encounter=="mason_story" and self.place=="FfThroneRoom" and given==0,
-            90:name=="Imakooky?" and self.difficulty==4,93:name==D.CHAMPION and self.deck==r.get("starter"),
+            90:name=="Imakooky?" and self.difficulty==4,93:name==D.CHAMPION and original_starter,
             94:self.early_five,99:name=="Pink Trooper" and self.difficulty==4 and cheap(self.deck),
         }.items():
             if yes: earn(n)
-        if name in D.MASTERS and self.deck==r.get("starter"):
+        if name in D.MASTERS and original_starter:
             unique(pd,"starter_masters",name,66,8)
         if club and main_type in TYPE_COLORS:
             unique(pd,"club_types",main_type,70,len(TYPE_COLORS))

@@ -39,16 +39,19 @@ HELP = {
     "new": "Start a new adventure from the very beginning.",
     "options": "Music, sound, text, duel speed, screen and touch pad.",
     "nosave": "There is no saved game yet. Start a New Game!",
-    "plus": "Start again from the beginning, keeping every card you have collected.",
+    "plus": "Keep your cards. Face stronger decks from the start.",
     "confirm": "There is a game in this file! Overwrite it?",
     "slots_continue": "Which save file do you want to play?",
     "slots_new": "Where should your new adventure be saved?",
     "slots_plus": "Pick a finished game: its cards come with you.",
+    "slots_plus_target": "Choose an empty file. Your finished game stays as it is.",
     "slots_copy": "Copy it to which empty file?",
     "delete": "Delete this save file? It can't be undone!",
     "empty": "That save file is empty.",
     "notdone": "New Game+ needs a game you have finished.",
     "nofree": "Every save file is in use. Delete one first.",
+    "plus_full": "New Game+ needs an empty file. No saves were changed.",
+    "plus_occupied": "That file is in use. Choose an empty file.",
 }
 SLOT_WIN = (4, 4, 152, 112)            # the save-file list
 SLOT_Y0, SLOT_DY = 18, 23
@@ -162,6 +165,7 @@ class Context:
         self.diff_index = 1                      # the difficulty list starts on Normal
         self.difficulty = "normal"
         self.carry = None                        # New Game+: the finished game whose cards come along
+        self.plus_from = self.plus_destination = None
         self.confirm_kind = "overwrite"
         if not has_save and any(self.infos):    # the last file was deleted: show one that has a game
             self.has_save = True
@@ -173,12 +177,12 @@ class Context:
 
     @property
     def entries(self):
-        beaten = self.has_save and self.pd is not None and self.pd.event_flags.get("credits_done")
+        beaten = any(info and info["cleared"] for info in self.infos)
         return ENTRIES_PLUS if beaten else ENTRIES
 
     @property
     def row_h(self):
-        return ROW_H if len(self.entries) <= 3 else 11
+        return ROW_H if len(self.entries) <= 3 else 10
 
     def confirm_rects(self):
         return [pygame.Rect(98 * 4, (92 + k * 12) * 4, 48 * 4, 11 * 4) for k in range(2)]
@@ -194,6 +198,11 @@ class Context:
             self.open_slots("continue")
         elif key in ("new", "plus"):
             self.plus = key == "plus"
+            self.carry = self.plus_from = self.plus_destination = None
+            if self.plus and not any(self.slot_empty(i) for i in range(len(self.infos))):
+                audio.sfx("error")
+                self.message = HELP["plus_full"]
+                return
             self.open_slots(key)
         elif key == "options":
             import pause_menu
@@ -213,6 +222,11 @@ class Context:
         if ok and not self.slot_ok(self.slot_index):
             self.slot_index = ok[0]
 
+    @staticmethod
+    def slot_empty(i):
+        import player
+        return not player.slot_exists(i)
+
     def slot_ok(self, i):
         info = self.infos[i]
         if self.purpose == "continue":
@@ -221,6 +235,8 @@ class Context:
             return info is not None and info["cleared"]
         if self.purpose == "copy":
             return info is None
+        if self.purpose == "plus_target":
+            return self.slot_empty(i)
         return True
 
     def slot_rects(self):
@@ -233,8 +249,8 @@ class Context:
         import player
         if not self.slot_ok(k):
             audio.sfx("error")
-            self.message = {"continue": HELP["empty"], "plus": HELP["notdone"], "copy": HELP["nofree"]}.get(
-                self.purpose, "")
+            self.message = {"continue": HELP["empty"], "plus": HELP["notdone"], "copy": HELP["nofree"],
+                            "plus_target": HELP["plus_occupied"]}.get(self.purpose, "")
             return
         self.message = ""
         if self.purpose == "continue":
@@ -247,10 +263,18 @@ class Context:
             self.refresh()
             self.purpose = "continue"
             self.message = "Copied to file %d." % (k + 1)
+        elif self.purpose == "plus":
+            self.carry = player.PlayerData()
+            self.carry.load_json(self.infos[k]["json"])
+            self.plus_from = k
+            self.plus_destination = None
+            self.open_slots("plus_target")
+            if not any(self.slot_empty(i) for i in range(len(self.infos))):
+                self.message = HELP["plus_full"]
+        elif self.purpose == "plus_target":
+            self.plus_destination = k
+            self.pick_difficulty()
         else:
-            if self.purpose == "plus":
-                self.carry = player.PlayerData()
-                self.carry.load_json(self.infos[k]["json"])
             player.use_slot(k)
             if self.infos[k] is not None:
                 audio.sfx("select")
@@ -377,6 +401,17 @@ class Context:
             if not self.hero_name.strip():
                 self.hero_name = hero.HEROES[self.hero_kind]["name"]
             self.hero_name = self.hero_name.strip()
+            if self.plus:
+                import player
+                k = self.plus_destination
+                if k is None or not self.slot_empty(k):
+                    self.plus_destination = None
+                    self.refresh()
+                    self.open_slots("plus_target")
+                    self.message = (HELP["plus_occupied"] if any(self.slot_empty(i) for i in range(len(self.infos)))
+                                    else HELP["plus_full"])
+                    return
+                player.use_slot(k)
             self.leave("new_game")
         elif len(self.hero_name) < NAME_MAX:
             self.hero_name += label
@@ -539,6 +574,13 @@ class Context:
                     self.mode = "slots"
                 elif self.mode == "slots" and self.purpose == "copy":
                     self.purpose = "continue"
+                elif self.mode == "slots" and self.purpose == "plus_target":
+                    self.slot_index = self.plus_from
+                    self.carry = self.plus_from = self.plus_destination = None
+                    self.open_slots("plus")
+                elif self.mode == "difficulty" and self.plus:
+                    self.plus_destination = None
+                    self.open_slots("plus_target")
                 else:
                     self.mode = "menu"
                 return
@@ -741,7 +783,8 @@ class Context:
         import difficulty
         x0, y0, w, h = SLOT_WIN
         A.window(c, SLOT_WIN)
-        title = {"continue": "Continue", "new": "New Game", "plus": "New Game+", "copy": "Copy to..."}[self.purpose]
+        title = {"continue": "Continue", "new": "New Game", "plus": "New Game+ source",
+                 "plus_target": "New Game+ destination", "copy": "Copy to..."}[self.purpose]
         A.text(c, title, x0 + (w - A.text_w(title)) // 2, y0 + 4, A.INK)
         for k, info in enumerate(self.infos):
             y = SLOT_Y0 + k * SLOT_DY

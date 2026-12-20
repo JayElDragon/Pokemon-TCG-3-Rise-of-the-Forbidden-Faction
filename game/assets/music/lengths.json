@@ -1,4 +1,8 @@
 {
+  "card_troopers_boss": {
+    "length": 90.0,
+    "loop": true
+  },
  "airport": {
   "length": 38.4,
   "loop": true

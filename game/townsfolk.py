@@ -83,8 +83,9 @@ def librarian(npc, ic):
     g = Gauntlet(ic)
     say = lambda text: g.steps.append(g.say(text, npc.name, npc.portrait))
     import difficulty
+    flags = pd.event_flags
+    ng_plus = bool(flags.get("ng_plus"))
     if difficulty.imakooky(pd):
-        flags = pd.event_flags
         if given:
             if flags.get("neo_arrived") or flags.get("nightmare_done"):
                 say("Back from Neo? Tell me everything. Well, not all at once. This is still a library.")
@@ -98,7 +99,8 @@ def librarian(npc, ic):
                 say("Another pack? What pack? I don't know what you're talking about.")
                 say("But the rule books are free. Jay hasn't found a way to put those on hard mode.")
         else:
-            say("Oh, you're back! Jay told me not to give you any more booster packs this time.")
+            say("Oh, it's you! I saved you a seat. Jay said no booster packs this time, by the way."
+                if ng_plus else "Oh, you're back! Jay told me not to give you any more booster packs this time.")
             say("But I saved you one. Just one, okay? Don't tell Jay!")
             say("Open it when the music gets loud. He won't hear the wrapper.")
 
@@ -116,11 +118,16 @@ def librarian(npc, ic):
         return
     if not pd.event_flags.get("met_tamsin"):
         pd.event_flags["met_tamsin"] = True
-        say("Oh! A visitor. Welcome to Ishihara's house. He's travelling abroad, collecting cards, "
-            "so I look after his library while he's gone.")
-        say("That's Jay over there. He said he'd stay for one song. That was three days ago.")
-        say("I thought a new club medal deserved a little something. Jay had spare packs, so we made a deal.")
-        say("One booster for each new medal. What do you say?")
+        if ng_plus:
+            say("You're back! I kept a chair for you by the window.")
+            say("Jay's still here. If he tells you it's a different song, don't believe him.")
+            say("Bring me your club medals from this run. One booster for each new one.")
+        else:
+            say("Oh! A visitor. Welcome to Ishihara's house. He's travelling abroad, collecting cards, "
+                "so I look after his library while he's gone.")
+            say("That's Jay over there. He said he'd stay for one song. That was three days ago.")
+            say("I thought a new club medal deserved a little something. Jay had spare packs, so we made a deal.")
+            say("One booster for each new medal. What do you say?")
     if n > given:
         pd.event_flags["tamsin_gifts"] = n
         new = n - given
@@ -197,7 +204,7 @@ LOUNGE_VISITORS = {
     ],
     "Grass": [
         ("Bud", 13, ["Smell that? Fresh flowers every morning. The club's leader waters them herself."]),
-        ("Fern", 19, ["Grass decks are patient. Heal a little, poison a little, and wait for the right moment."]),
+        ("Clover", 19, ["Grass decks are patient. Heal a little, poison a little, and wait for the right moment."]),
         ("Old Gardener Moss", 73, ["Sit down, rest your legs. There's no hurry in a garden."]),
     ],
     "Lightning": [

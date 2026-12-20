@@ -174,7 +174,7 @@ async def after_hit(g, p, o, a, d, dmg):
 
 def stadium_actions(g, p, S):
     s = g.stadium.card.stadium
-    if s not in USABLE or p.flags.stadiumUsed:
+    if s not in USABLE or g.used_stadium(p):
         return
     if s == "healingField":
         if p.active and p.active.damage:
@@ -186,7 +186,7 @@ def stadium_actions(g, p, S):
         if any(basic_energy(x) for x in p.discard):
             S(s, {}, {"ai": 35})
     elif s == "luckyStadium":
-        if p.deck and len(p.deck) > 8:
+        if p.deck:
             S(s, {}, {"ai": 35})
 
 

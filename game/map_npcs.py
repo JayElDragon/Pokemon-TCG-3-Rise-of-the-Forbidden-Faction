@@ -478,22 +478,30 @@ class JayIshiharaGuest(ClubDuellist):
         medals = len(tcg_decks.medals(pd.beaten))
         left_island = flags.get("neo_arrived") or flags.get("nightmare_done")
 
-        def say(text, face=None, *, kooky=None):
-            if imakooky and kooky is not None:
+        def say(text, face=None, *, kooky=None, plus=None):
+            if ng_plus and plus is not None:
+                text = plus
+            elif imakooky and kooky is not None:
                 text = kooky
             g.steps.append(g.say(text, self.name, face if face is not None else self.talking))
 
-        def give(flag, card):
-            def grant(_g):
-                if not flags.get(flag) and pd.claim_jay_gift(card):
+        def give(card):
+            def grant(gt):
+                save = lambda: map_helpers.autosave(inner_context, record_trophies=False)
+                if pd.claim_jay_gift(card, save):
                     import audio
                     audio.sfx("select")
+                    gt.insert([gt.say("You received " + CARDS[card].name + "!")])
+                else:
+                    gt.stop()
+                    gt.insert([gt.say("That didn't save. Talk to me again and I'll try once more.",
+                                      self.name, self.doubt)])
             g.steps.append(("call", grant))
-            g.steps.append(g.say("You received " + CARDS[card].name + "!"))
 
         import difficulty
         imakooky = difficulty.imakooky(pd)
-        if imakooky and not flags.get("jay_imakooky_greeted"):
+        ng_plus = bool(flags.get("ng_plus"))
+        if imakooky and not ng_plus and not flags.get("jay_imakooky_greeted"):
             say("Oh, you're back! On Imakooky this time?", self.smile)
             say("You reallly like a good challenge huh?", self.tongue)
             g.steps.append(("call", lambda _g: flags.update({"jay_imakooky_greeted": True})))
@@ -503,16 +511,31 @@ class JayIshiharaGuest(ClubDuellist):
         if first_visit and left_island and not (flags.get(self.four_flag) or flags.get(self.eight_flag)):
             missed_visit = True
         if first_visit:
-            if not imakooky:
+            if ng_plus:
+                if imakooky:
+                    say("Back for another run? And you picked Imakooky? You really like a good challenge, huh?", self.tongue)
+                    g.steps.append(("call", lambda _g: flags.update({"jay_imakooky_greeted": True})))
+                else:
+                    say("Look who's back. New run, same song. What, you thought I'd change it?", self.smile)
+            elif not imakooky:
                 say("Hey! I'm Jay. I made this game.")
                 say("That world you're living in? Yeah, I built that too.", self.smile)
             if not missed_visit:
-                g.steps.append(("call", lambda _g: flags.update({self.greeted_flag: True})))
+                def remember_visit(_g):
+                    flags[self.greeted_flag] = True
+                    map_helpers.autosave(inner_context)
+
+                g.steps.append(("call", remember_visit))
         if missed_visit:
             if first_visit:
-                say("Two exclusive cards and a shiny trophy.", self.smile, kooky="Two exclusive cards and a shiny trophy. Sound familiar?")
-                say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt, kooky="You had to talk to me BEFORE flying to Neo. Imakooky doesn't get a do-over.")
-                say("Guess someone isn't getting that trophy", self.tongue, kooky="Guess someone still isn't getting that trophy.")
+                say("Two exclusive cards and a shiny trophy.", self.smile,
+                    kooky="Two exclusive cards and a shiny trophy. Sound familiar?",
+                    plus="You came all the way back from Neo to check on my cards, didn't you?")
+                say("That's what you could've walked out of here with if you'd stopped by before your flight.", self.doubt, kooky="You had to talk to me BEFORE flying to Neo. Imakooky doesn't get a do-over.",
+                    plus="I set aside two cards each run. You had to come see me before your first flight to Neo.")
+                say("Guess someone isn't getting that trophy", self.tongue,
+                    kooky="Guess someone still isn't getting that trophy.",
+                    plus="I'd make an exception, but then I'd have to admit I make the rules.")
 
                 def remember_missed_visit(_g):
                     flags.update({self.greeted_flag: True, "jay_missed_island_visit": True})
@@ -520,39 +543,42 @@ class JayIshiharaGuest(ClubDuellist):
 
                 g.steps.append(("call", remember_missed_visit))
             else:
-                say("That deal ended when your plane took off.", self.doubt)
+                say("That deal ended when your plane took off.", self.doubt, plus="You can come back from Neo. The offer can't.")
         elif medals >= 4 and not flags.get(self.four_flag):
-            say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile, kooky="Four medals on Imakooky? Look at you, Mr. Main Character.")
-            say("Here, you've earned this.", kooky="Here. No, this doesn't mean I'm going easy on you.")
-            give(self.four_flag, self.four_card)
+            say("Well, look at you, Mr. Main Character. Four medals and everything!", self.smile, kooky="Four medals on Imakooky? Look at you, Mr. Main Character.",
+                plus="Four medals already? Here I was, still on the same song.")
+            say("Here, you've earned this.", kooky="Here. No, this doesn't mean I'm going easy on you.", plus="There's your first card. If you kept the last one, now you've got a spare.")
+            give(self.four_card)
             if left_island:
-                say("The second gift? You caught that flight before coming to see me.", self.doubt, kooky="You already flew to Neo. The second card was a before-you-leave kinda deal.")
+                say("The second gift? You caught that flight before coming to see me.", self.doubt, kooky="You already flew to Neo. The second card was a before-you-leave kinda deal.", plus="You checked in before Neo, so the first card's still yours. The second one had a deadline.")
             else:
                 if medals >= 8:
-                    say("Wait, you've got all eight? Talk to me again. I've got one more card for you.", self.smile)
+                    say("Wait, you've got all eight? Talk to me again. I've got one more card for you.", self.smile, plus="Wait, all eight? Talk to me again. I had the other card ready, I swear.")
                 else:
-                    say("Come back with eight medals, and I've got something special for you.", kooky="Bring me eight medals and I'll give you the other card.")
-                say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue, kooky="Talk to me BEFORE you fly to Neo. No do-overs, even on Imakooky.")
+                    say("Come back with eight medals, and I've got something special for you.", kooky="Bring me eight medals and I'll give you the other card.", plus="Bring me all eight and I'll hand over the other card. I promise it's not another Item Finder.")
+                say("Catch that flight before you talk to me and the deal's off. Chop-chop!", self.tongue, kooky="Talk to me BEFORE you fly to Neo. No do-overs, even on Imakooky.", plus="Come collect it before you fly to Neo. Coming back won't count, even if you bring me a souvenir.")
         elif flags.get(self.eight_flag):
-            say("I don't even know who Ishihara is.", self.doubt, kooky="I still don't know who Ishihara is.")
-            say("I just like the song that plays when we enter his house.", self.smile, kooky="The music's good. That's all the backstory I need.")
+            say("I don't even know who Ishihara is.", self.doubt, kooky="I still don't know who Ishihara is.", plus="All these trips and I still haven't met Ishihara.")
+            say("I just like the song that plays when we enter his house.", self.smile, kooky="The music's good. That's all the backstory I need.", plus="At this point I think he just leaves the house open so I can listen to the song.")
             if imakooky:
-                say("I told Tammy no freebies this time. She got awfully quiet. That's never a good sign.", self.tongue)
+                say("I told Tammy no freebies this time. She got awfully quiet. That's never a good sign.", self.tongue, plus="I told Tammy no boosters this run. She suddenly got very interested in the bookshelf.")
             else:
-                say("Tammy's so sweet. The booster packs were her idea. Hey, lucky you, right?", self.tongue)
+                say("Tammy's so sweet. The booster packs were her idea. Hey, lucky you, right?", self.tongue, plus="Tammy's the reason you're getting boosters again, by the way. I just sit here and take absolutely no credit. It's exhausting.")
         elif medals >= 8:
             if left_island:
-                say("You took that flight without me! I warned you about the special card.", self.doubt, kooky="You flew to Neo without stopping by. Told you that second card had a deadline.")
+                say("You took that flight without me! I warned you about the special card.", self.doubt, kooky="You flew to Neo without stopping by. Told you that second card had a deadline.", plus="You got the first card, but the second had to be picked up before Neo. The plane wasn't kidding about last call.")
             else:
-                say("Eight medals and you still remembered me? Okay, you've earned this.", self.smile, kooky="Eight medals on Imakooky? Okay, I'm actually impressed.")
-                give(self.eight_flag, self.eight_card)
-                say("Well, that's all I'm gonna give you.", kooky="That's both cards. Don't ask me for a third.")
-                say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile, kooky="I'm staying here. Even Imakooky can't make me turn this song off.")
+                say("Eight medals and you still remembered me? Okay, you've earned this.", self.smile, kooky="Eight medals on Imakooky? Okay, I'm actually impressed.",
+                    plus="Eight medals, and the plane's still here. Look at you remembering things.")
+                give(self.eight_card)
+                say("Well, that's all I'm gonna give you.", kooky="That's both cards. Don't ask me for a third.", plus="That's both cards for this run. Anything else you want, take it up with the booster packs.")
+                say("I think I'm gonna stay here in Ishihara's house. I like the music.", self.smile, kooky="I'm staying here. Even Imakooky can't make me turn this song off.", plus="I'll be right here if you need me. Same chair, same song. I take requests; I just don't play them.")
         elif first_visit:
-            say("Come back with four medals. I've got a pretty cool card for you.", kooky="Bring me four club medals. I've got something that might help.")
+            say("Come back with four medals. I've got a pretty cool card for you.", kooky="Bring me four club medals. I've got something that might help.",
+                plus="Bring me four island medals from this run. The ones from last time don't count. Nice try, though.")
         else:
-            say("You wanna duel me?", self.doubt, kooky="You wanna duel me on Imakooky, too?")
-            say("Nah, I'd win.", self.tongue, kooky="Nah, I'd still win.")
+            say("You wanna duel me?", self.doubt, kooky="You wanna duel me on Imakooky, too?", plus="Oh, you thought I'd duel you this time?")
+            say("Nah, I'd win.", self.tongue, kooky="Nah, I'd still win.", plus="Nah. I'd still win.")
         g.start(self)
 
 

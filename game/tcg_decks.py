@@ -760,12 +760,26 @@ def loss_coins(pd=None):
     return _economy.defeat(pd)
 
 
+OLDER_SET_DISCOUNT = 20
+
+
+def shop_discount(sid, pd=None):
+    """Older unlocked groups go on sale once a newer group joins the shop."""
+    if pd is None or sid not in SET_GROUP or not set_open(sid, pd.beaten):
+        return 0
+    group = SET_GROUP[sid]
+    return OLDER_SET_DISCOUNT if any(
+        set_open(other, pd.beaten) and other_group > group
+        for other, other_group in SET_GROUP.items()
+    ) else 0
+
+
 def pack_price(sid, pd=None):
-    return _economy.pack_price(pd)
+    return (_economy.pack_price(pd) * (100 - shop_discount(sid, pd)) + 50) // 100
 
 
 def box_price(sid, pd=None):
-    return _economy.box_price(pd)
+    return (_economy.box_price(pd) * (100 - shop_discount(sid, pd)) + 50) // 100
 
 
 SET_NAMES = {"base1": "Base Set", "base2": "Jungle", "base3": "Fossil", "base4": "Base Set 2",
@@ -828,6 +842,7 @@ SET_UNLOCKS = (
     ("neo", 8, ("neo4", "basep")),
 )
 SET_NEEDS = {sid: (kind, n) for kind, n, sids in SET_UNLOCKS for sid in sids}
+SET_GROUP = {sid: i for i, (_, _, sids) in enumerate(SET_UNLOCKS) for sid in sids}
 
 
 def medal_counts(beaten):
@@ -917,7 +932,7 @@ LOUNGE_DUELLISTS = {
                                       "Onix": 2, "Rattata": 3}, ["Fighting"]),
     "Charcoal Cole": _neo("easy", {"Charmander": 4, "Charmeleon": 2, "Ponyta": 4, "Rapidash": 2, "Vulpix": 3,
                                    "Doduo": 3}, ["Fire"]),
-    "Fern": _neo("easy", {"Bulbasaur": 4, "Ivysaur": 2, "Oddish": 4, "Gloom": 2, "Weedle": 3, "Kakuna": 2,
+    "Clover": _neo("easy", {"Bulbasaur": 4, "Ivysaur": 2, "Oddish": 4, "Gloom": 2, "Weedle": 3, "Kakuna": 2,
                           "Pidgey": 2}, ["Grass"]),
     "Static Stella": _neo("easy", {"Pikachu": 4, "Raichu": 1, "Voltorb": 4, "Electrode": 2, "Magnemite": 3,
                                    "Rattata": 3}, ["Lightning"]),

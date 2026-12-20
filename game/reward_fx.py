@@ -110,11 +110,14 @@ class BoxOpening(_Skippable):
     def total(self):
         return self.T_DROP + self.T_SHAKE + self.T_LID + self.T_BURST + self.T_HOLD
 
-    def hand_over(self):
-        if getattr(self.opening,"achievement_pd",None) is not None:
+    def mark_box_opened(self):
+        if getattr(self.opening, "achievement_pd", None) is not None:
             import achievements
             achievements.earn(22)
             achievements.flush()
+
+    def hand_over(self):
+        self.mark_box_opened()
         self.intro = False
         self.opening.viewport.freeze(self.viewport.source)
         self.opening.start_pack(0)
@@ -132,8 +135,10 @@ class BoxOpening(_Skippable):
         self.begin()
         presses, taps = self.input.read(event_list)
         t = super().elapsed()
-        if "start" in presses:          # START skips the whole box, as it does for the packs
+        if "start" in presses:          # START skips the animation, not the earned trophy
+            self.mark_box_opened()
             audio.sfx("back")
+            audio.end_jingle("booster")
             self.intro = False
             self.opening.done = True
             return

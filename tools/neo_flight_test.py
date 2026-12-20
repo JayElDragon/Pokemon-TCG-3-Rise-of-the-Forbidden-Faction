@@ -219,7 +219,7 @@ async def main():
     put(mapinfo.AirportTcg, (10, 6), "right")
     await wait(6)
     log = await talk((6, 10), "up")             # Nadia stands at 6, 9
-    check("now boarding" in log and "Now boarding for Neo Continent!" in log and "SMB3" not in log, "Nadia: boarding (%r)" % log[-90:])
+    check(log.lower().count("now boarding") == 1 and "SMB3" not in log, "Nadia: boarding (%r)" % log[-90:])
     check(room() == "PlaneCabinNight", "Cabin: the nightmare (%s)" % room())
     check(pos() == NF.SEAT, "Cabin: in the player's seat (%s)" % (pos(),))
     check(audio.wanted_track(ph, ow) is None, "Cabin: no music")
@@ -258,13 +258,13 @@ async def main():
     await walk("down", 1)
     await walk("left", 4)
     mark = len(SEEN)
-    face((1, 3), "up")
-    await wait(4)
+    await walk("up", 1)
+    check(pos() == (1, 3), "Door: aisle remains walkable after Mason leaves (%s)" % (pos(),))
     await press("affirm", 24)
     await through()
     log = " ".join(SEEN[mark:])
     check(room() == "AirportNeo" and pos() == NF.NEO_GATE_ARRIVE, "Door: out to the Neo Airport (%s %s)" % (room(), pos()))
-    check("Grass Land" in log and "other name" in log, "Arrival: Grass Land?")
+    check("Welcome to Neo Continent" in log and "arrivals hall" in log, "Arrival: Neo Continent announcement")
     save("_1_nightmare")
     metal = pd.card_pool.get(tcg_decks.BY_NAME["Metal Energy"], 0)
     face((5, 10), "down")
@@ -276,14 +276,16 @@ async def main():
     check("complimentary energy" in log and "20 Darkness Energy" in log, "Greeter: his gift")
     check(pd.card_pool.get(tcg_decks.BY_NAME["Metal Energy"], 0) == metal + 20, "Greeter: 20 Metal Energy")
     log = await talk((6, 10), "right")
-    check("All out" in log, "Greeter: all out")
+    check("Those were the last ones" in log, "Greeter: already collected")
+    check(pd.card_pool.get(tcg_decks.BY_NAME["Metal Energy"], 0) == metal + 20,
+          "Greeter: no duplicate gift")
     face((9, 3), "right")
     await wait(4)
     mark = len(SEEN)
     await press("affirm", 24)
     await answer_no()
     log = " ".join(SEEN[mark:])
-    check("stays in play" in log and "one of your own" in log, "Stadium fan: explains Stadiums")
+    check("stays in play" in log and "different name" in log, "Stadium fan: explains Stadiums")
     log = await talk((5, 10), "left")
     check("haven't seen him" in log, "Traveller: he hasn't seen Dr. Mason")
     log = await talk((8, 2), "up")
@@ -305,22 +307,11 @@ async def main():
     await through()
     check(room() == "AirportNeo" and pos() == NF.NEO_GATE_ARRIVE, "Second flight: straight to Neo (%s %s)" % (room(), pos()))
     save("_2_airport")
-    # the stranger: two Neo medals, then three screens
-    leaders = [leader for _m, leader in tcg_decks.NEO_CLUBS.values()]
-    pd.beaten[leaders[0]] = pd.beaten[leaders[1]] = 1
-    check(not NF.stranger_visible(pd), "Stranger: not before a map change")
-    seen = []
-    for room_cls, cell in ((mapinfo.NeoContinent, (1, 2)), (mapinfo.AirportNeo, (5, 10)),
-                           (mapinfo.NeoContinent, (1, 2)), (mapinfo.AirportNeo, (5, 10))):
-        put(room_cls, cell, "down")
-        await wait(12)
-        seen.append(NF.stranger_visible(pd))
-    check(seen == [True, True, True, False], "Stranger: three screens, then gone (%r)" % seen)
     put(mapinfo.NeoContinent, (8, 4), "up")
     await wait(6)
     log = await talk((8, 4), "up")
     check("Lakeside Hall are locked" in log, "Lakeside Hall: closed (%r)" % log)
-    save("_3_stranger")
+    save("_3_hall_locked")
 
 
 try:

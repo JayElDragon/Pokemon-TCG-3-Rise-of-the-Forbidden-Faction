@@ -321,6 +321,8 @@ class Context:
         raw = d["opponent_deck"]
         authored = TD.NPC_DECKS.get(self.opp_name)
         encounter = d.get("achievement_encounter")
+        pd = getattr(self.phase_handler, "achievement_pd", None)
+        ng_plus = bool(pd and pd.event_flags.get("ng_plus"))
         classroom_rival = (self.opp_name == "Rolando" and encounter == TD.RIVAL_CLASSROOM_ENCOUNTER
                            and raw == TD.RIVAL_CLASSROOM_DECK[1])
         story_deck = TD.story_deck_override(self.opp_name, level, raw, encounter)
@@ -328,6 +330,24 @@ class Context:
             candidate, replaced = story_deck, True
         else:
             candidate, replaced = select(self.opp_name, level, raw, authored)
+        # Reflection is a literal deck copy (or a deck selected by the player).
+        # It learns the same AI and opener, but its deck is part of the puzzle.
+        if ng_plus and encounter != "reflection":
+            from tcg.ng_plus_bosses import signature
+            from tcg.ng_plus_decks import select as select_ng_plus
+            role = d.get("speech_profile") or encounter
+            bespoke = signature(self.opp_name, role, raw, level=level)
+            if bespoke is None and self.opp_name in TD.MASTERS:
+                from tcg.ng_plus_leaders import signature as leader_signature
+                bespoke = leader_signature(self.opp_name, level)
+            candidate = (bespoke if bespoke is not None else
+                         select_ng_plus(self.opp_name, level, candidate, role, unlimited_mode=TD.unlimited()))
+            from tcg.ng_plus_balance import club_curve
+            candidate = club_curve(self.opp_name, level, candidate)
+            if pd.event_flags.get("credits_done"):
+                from tcg.ng_plus_postgame import apply as postgame_deck
+                candidate = postgame_deck(self.opp_name, level, candidate, role, encounter)
+            replaced = True
         player_deck, opponent_deck, difficulty = TD.duel_rules(d["player_deck"], candidate,
                                                                d.get("difficulty", "standard"))
         source = (TD.forbidden_sit_out(raw) if TD.unlimited() == 2 else raw) if replaced else opponent_deck
@@ -335,7 +355,7 @@ class Context:
         if not replaced and ((authored and raw == authored[1]) or (
                 self.opp_name == "Rolando" and any(raw == dk for _, dk in TD.RIVAL_DECKS))):
             opponent_deck = opponent_variant(opponent_deck, level, style)
-        ai = AIController(level, personality=style, veteran=difficulty == "hard")
+        ai = AIController(level, personality=style, veteran=difficulty == "hard", ng_plus=ng_plus)
         ai.on_think = self.ai_think
         hooks = {
             "on_log": self.on_log, "on_coin": self.on_coin, "on_hit": self.on_hit, "on_attack": self.on_attack,
@@ -345,6 +365,8 @@ class Context:
             "on_draw": self.on_draw,
         }
         self.game = Game([player_deck, opponent_deck], [HumanController(self), ai], hooks)
+        if ng_plus:
+            self.game.opening_basic_min = {1: 2}
         # 6 Prize cards only against the big duellists (club leaders, Neo leaders, Grand Masters, Malinda...);
         # everyone else plays with 4, so ordinary duels are quicker
         import tcg_decks
@@ -353,11 +375,12 @@ class Context:
         neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in getattr(tcg_decks, "FF_BASE", ())
         base_prizes = 6 if classroom_rival or name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
         self.game.prize_count = save_difficulty.duel_prize_count(level, base_prizes)
-        pd=getattr(self.phase_handler,"achievement_pd",None)
         if pd is not None:
             import achievements
             self.achievement_battle=achievements.Battle(pd,self.game,self.opp_name,player_deck,opponent_deck,
-                getattr(self.phase_handler,"achievement_place",""),d.get("achievement_encounter",""))
+                getattr(self.phase_handler,"achievement_place",""),d.get("achievement_encounter",""),
+                selected_spec=d["player_deck"],
+                copied_deck=encounter == "reflection" and raw == d["player_deck"])
             self.game.hooks["on_achievement"]=self.achievement_battle.event
         audio.sfx("shuffle")
         self.anims = []
@@ -831,8 +854,11 @@ class Context:
             self.push("pick_act", U.ListMenu(entries, "Retreat costs %d Energy. Switch with which Pokemon?" % cost))
         elif which == "Power":
             pa = [x for x in acts if x.kind in ("power", "stadium")]
-            entries = [U.Entry(T.label(x.label), x, card=x.target.card if x.target else None, mon=x.target,
-                               help=card_help(x.target.card) if x.target and x.kind == "power" else "") for x in pa]
+            entries = [U.Entry(T.label(x.label), x,
+                               card=x.stadium_card if x.kind == "stadium" else x.target.card if x.target else None,
+                               mon=x.target if x.kind == "power" else None,
+                               help=card_help(x.stadium_card if x.kind == "stadium" else x.target.card)
+                               if x.kind == "stadium" or x.target else "") for x in pa]
             self.push("pick_act", U.ListMenu(entries, "Pokemon Powers and Stadium"))
         elif which == "Check":
             self.push("check", U.ListMenu(self.check_entries(), "Check the duel", wrap=False))
@@ -1375,7 +1401,7 @@ class Context:
             sa = [x for x in acts if x.kind == "stadium"]
             ents = [U.Entry(T.label(x.label), x, card=g.stadium.card, help=card_help(g.stadium.card)) for x in sa]
             ents.append(U.Entry("Check card", ("card", g.stadium.card), card=g.stadium.card, help=card_help(g.stadium.card)))
-            self.push("monact", U.ListMenu(ents, T.clean("Stadium: " + g.stadium.card.name)))
+            self.push("monact", U.ListMenu(ents, T.clean("Shared Stadium: " + g.stadium.card.name)))
 
     def view_hand_card(self, card):
         hand = self.game.players[0].hand

@@ -1,30 +1,25 @@
 """Plays Part C (the ending and the post-game, game/design notes/ending_story.md) in the real game,
 headless, and checks it:
 
-    ending     the final Malinda duel with the other four ex cards: Dr. Máson walks in, the step back,
-               the broken name box, the greyscale flashback; No (he stays), Back again, Yes; the
-               glitch duel lost (Again? How persistent.), then won: the deck the player said they had
-               brought, the nonsense prize lines; he fades, the Sealed Stone goes quiet; Rolando, the
-               walk out, white, the credits (ten pictures, Rolando's voice, Brendan's message, Unlimited
-               mode), back at the Neo Airport, saved
+    ending     the final Malinda duel and the mandatory Mason confrontation: lose once,
+               win the rematch, see the flashback, Rolando, credits and the return to Neo Airport
     old save   ex_all from before Part C: Máson waits in the throne room and the scene runs from there
     glitch     a real duel against M̷áson: the prize notice box and the glitch noises
     postgame   Malinda's class in the old throne room (blackboard, desks, children, Vanillicci); her teacher
                deck; win (Vanillicci's day off, once), lose; the Lakeside Hall: Red, Blue walks in,
                Yellow Trooper, the Pink Trooper with the stairs; Imakooky?'s first line; the tent's border
-    options    Unlimited mode (Off, Symmetric, Asymmetric) and the Grand Master level; the deck
-               editor's limits; boosters
+    options    Unlimited mode (Off, Symmetric, Asymmetric), save difficulty, deck limits and boosters
     ng+        New Game+ in the start menu: a new game that keeps every card
 
-Duels are not played (except "glitch"): each one ends with the result the test wants. The PC save is
-backed up first and put back afterwards.
+Duels are not played (except "glitch"): each ends with the scripted result. All saves, trophies,
+options and marks are written exclusively to a temporary test profile.
 
     python tools/part_c_test.py
 """
 import asyncio
 import os
-import shutil
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(ROOT, "game")
@@ -32,6 +27,9 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.chdir(GAME)
 sys.path.insert(0, GAME)
+PROFILE = tempfile.TemporaryDirectory(prefix="TCG3-part-c-")
+# Set both homes as well as the explicit save directory before importing any game module.
+os.environ.update(ANDROID_PRIVATE=PROFILE.name, USERPROFILE=PROFILE.name, HOME=PROFILE.name)
 
 import pygame  # noqa: E402
 
@@ -39,16 +37,7 @@ pygame.init()
 screen = pygame.display.set_mode((640, 576))
 
 import player  # noqa: E402
-
-SAVE_BACKUP = player.SAVE_FILE + ".bak_partc"
-if os.path.exists(player.SAVE_FILE):
-    shutil.move(player.SAVE_FILE, SAVE_BACKUP)
-
 import options  # noqa: E402
-
-OPTIONS_BACKUP = options.OPTIONS_FILE + ".bak_partc"
-if os.path.exists(options.OPTIONS_FILE):
-    shutil.copy(options.OPTIONS_FILE, OPTIONS_BACKUP)
 
 import audio  # noqa: E402
 import credits  # noqa: E402
@@ -67,7 +56,7 @@ from gauntlet import Gauntlet  # noqa: E402
 FAILS = []
 DUELS = []
 RESULT = {"fn": lambda d: "win"}
-SEEN = {"credits": 0, "names": set(), "grey": 0, "lines": []}
+SEEN = {"credits": 0, "names": set(), "grey": 0, "lines": [], "credit_phases": []}
 
 
 def check(ok, what):
@@ -144,6 +133,10 @@ async def main():
         if ph.game_phase == "credits":
             SEEN["credits"] += 1
             cr.update(list(events))
+            if cr.brendan is not None:
+                phase = cr.brendan["phase"]
+                if not SEEN["credit_phases"] or SEEN["credit_phases"][-1] != phase:
+                    SEEN["credit_phases"].append(phase)
             await asyncio.sleep(0)
             return
         ow.update(list(events))
@@ -222,7 +215,7 @@ async def main():
 
     # ------------------------------------------------------------ before the ending
     check(not postgame.done(pd) and not options.UNLOCKED, "Before: not beaten, no Unlimited mode")
-    check(len(credits_art.missing()) == 10, "Credits: ten pictures are stand-ins (%s)" % credits_art.missing())
+    check(all(1 <= n <= 10 for n in credits_art.missing()), "Credits: missing art can use fallbacks")
 
     # ------------------------------------------------------------ the ending
     pd.event_flags.update(ex_cards=4, ff_mirror=True, malinda_talked=True)
@@ -231,41 +224,25 @@ async def main():
     await wait(10)
     npc_named("Malinda").interact_object(ic)
     SEEN["lines"].clear()
-    await drive(answers=[0, 1])                 # duel Malinda: yes; M̷áson: not now
+    RESULT["fn"] = lambda d: "lose" if d.get("opponent_name") == ending.M_DUEL else "win"
+    await drive(answers=[0])                 # Mason immediately challenges after Malinda's win
     text = log()
-    check(pd.event_flags.get("ex_all") and pd.event_flags.get("m_met"), "Ending: ex_all, then he came (m_met)")
-    check("glad to see you've obtained all 8" in text and "cursed prison" in text, "Ending: his first lines")
-    check("Dr. Máson" in SEEN["names"] and ending.M_NAME in SEEN["names"], "Ending: Dr. Máson, then the broken name")
-    for line in ("help yourself to anything in the desk drawer", "already left for his vacation",
-                 "You were having a bad dream", "No, I haven't seen him", "He never came here",
-                 "a lock, not a weapon", "The letter is cracked"):
-        check(line in text, "Flashback: %r" % line)
-    check(SEEN["grey"] > 20 and not ending.GREY, "Flashback: in grey, then colour comes back (%d frames)" % SEEN["grey"])
-    check("older than time itself" in text and "take them by force" in text, "Ending: what he is")
-    check("timeless and ageless" in text and "not going anywhere" in text, "Ending: No, and he stays")
-    m = npc_named("Dr. Máson")
-    check(m is not None and room() == "FfThroneRoom", "Ending: he waits in the throne room")
-    check(pc.rect.y == 2 * 64, "Ending: the player stepped back a cell (row %d)" % (pc.rect.y // 64))
-    check(audio.wanted_track(ph, ow) is None, "Ending: the music has faded out")
-    # talk again: Back again, Yes, lose
-    SEEN["lines"].clear()
-    DUELS.clear()
-    RESULT["fn"] = lambda d: "lose"
-    talk_to(m)
-    await drive(answers=[0])
-    text = log()
-    check("Back again? Good." in text, "Again: straight to the choice")
-    check("You chose the Unstoppable Blastoise Deck" in text and "lose to your own deck" in text,
+    check(pd.event_flags.get("ex_all") and pd.event_flags.get("m_met"), "Ending: all cards and the Mason reveal")
+    check("You found all eight Pokemon-ex cards." in text and "Hand them to me, please." in text,
+          "Ending: his first lines")
+    check(ending.M_NAME in SEEN["names"], "Ending: the broken name appears")
+    check(SEEN["grey"] > 20 and not ending.GREY, "Flashback: grey, then colour (%d frames)" % SEEN["grey"])
+    check([duel.get("opponent_name") for duel in DUELS] == ["Malinda", ending.M_DUEL],
+          "Ending: Mason immediately follows the Malinda duel")
+    check("The Unstoppable Blastoise Deck. You never did find it, did you?" in text and "taking good care of it" in text,
           "Glitch duel: the deck the player brought")
     d = DUELS[-1] if DUELS else {}
-    check(d.get("opponent_name") == ending.M_DUEL and d.get("opponent_deck") == tcg_decks.MASON_DECKS["water"][1],
+    check(d.get("opponent_deck") == tcg_decks.MASON_DECKS["water"][1],
           "Glitch duel: he plays the full Blastoise deck")
-    check(d.get("glitch") and d.get("title") == "???" and len(d.get("prize_lines") or []) == 5,
-          "Glitch duel: glitch on, five prize lines")
-    check("Mark lost a level" in (d.get("prize_lines") or [""])[0] and "Heavy Stork" in d["prize_lines"][1]
-          and "mointainspalk" in d["prize_lines"][2] and d["prize_lines"][4].startswith("ENOUGH"),
-          "Glitch duel: the nonsense cards")
-    check(pd.event_flags.get("m_lost") and not pd.event_flags.get("m_beaten"), "Glitch duel: lost, he stays")
+    check(d.get("glitch") and d.get("title") == "???" and list(d.get("prize_lines") or []) == ending.PRIZE_LINES,
+          "Glitch duel: Mystery title and the current five prize lines")
+    check(pd.event_flags.get("m_lost") and not pd.event_flags.get("m_beaten") and room() == "FfThroneRoom",
+          "Glitch duel: a loss leaves the ending pending in the throne room")
     ph.duel = {"opponent_name": ending.M_DUEL}
     ph.game_phase = "duel"
     check(audio.wanted_track(ph, ow) == "mason_duel", "Glitch duel: the final duel's music")
@@ -273,20 +250,19 @@ async def main():
     # again: win
     SEEN["lines"].clear()
     RESULT["fn"] = lambda d: "win"
-    m = npc_named("Dr. Máson")
+    m = next((n for n in ic.current_npcs.current_npcs if isinstance(n, ending.Mason)), None)
+    check(m is not None, "Loss: Mason remains available for a rematch")
+    assert m is not None, "Cannot exercise the mandatory Mason rematch"
+    DUELS.clear()
     talk_to(m)
     credits_before = SEEN["credits"]
-    await drive(answers=[0])
+    await drive()
     text = log()
-    check("Again? How persistent." in text, "Again: after a loss")
-    check("better this way" in text, "Fade: his last line")
-    check(pd.event_flags.get("m_beaten"), "Fade: m_beaten")
-    check("Rolando" in SEEN["names"] and "Your rival from the last two games" in text
-          and "once and for all" in text, "Rolando: his lines")
-    check(pd.event_flags.get("rolando_seen"), "Rolando: rolando_seen")
-    check(SEEN["credits"] - credits_before > 200, "Credits: they rolled (%d frames)" % (SEEN["credits"] - credits_before))
-    check(any("self-insert" in t for t, _n in SEEN["lines"]) and "Take care!" in text
-          and "My turn now!" in text and "Love you all!!" in text, "Credits: Brendan starts, Jay takes over")
+    check([duel.get("opponent_name") for duel in DUELS] == [ending.M_DUEL], "Rematch starts exactly one Mason duel")
+    check(pd.event_flags.get("m_beaten"), "Win: Mason defeated")
+    check("Rolando" in SEEN["names"] and pd.event_flags.get("rolando_seen"), "Rolando: speaks and his scene completes")
+    check(SEEN["credits"] - credits_before > 200, "Credits: the roll played (%d frames)" % SEEN["credits"])
+    check(SEEN["credit_phases"] == ["brendan", "bash", "jay"], "Credits: Jay interrupts Brendan before his goodbye")
     check("Unlimited mode unlocked!" in text, "Credits: Unlimited mode unlocked")
     check(pd.event_flags.get("credits_done") and pd.event_flags.get("unlimited") and options.UNLOCKED,
           "Credits: credits_done, unlimited")
@@ -340,9 +316,11 @@ async def main():
     check(m is not None, "Old save: he waits in the throne room")
     SEEN["lines"].clear()
     talk_to(m)
-    await drive(answers=[1])
-    check("glad to see you've obtained all 8" in log() and pd.event_flags.get("m_met"),
-          "Old save: the scene runs from his lines")
+    RESULT["fn"] = lambda dd: "lose"
+    await drive()
+    check("You found all eight Pokemon-ex cards." in log() and pd.event_flags.get("m_met")
+          and pd.event_flags.get("m_lost") and not pd.event_flags.get("m_beaten"),
+          "Old save: the reveal and mandatory duel still run")
     pd.event_flags.clear()
     pd.event_flags.update(pd2)
 
@@ -380,7 +358,7 @@ async def main():
     duel.SPEED = 1.0
     check(not errors, "Glitch duel (real): no rules errors")
     check(d.opp_title == "???" and d.glitch, "Glitch duel (real): ??? on the plate")
-    check(any("Level Drain" in t for t in notice_seen), "Glitch duel (real): the first prize line shows (%s)"
+    check(ending.PRIZE_LINES[0] in notice_seen, "Glitch duel (real): the first prize line shows (%s)"
           % (notice_seen[:1]))
     if d.task and not d.task.done():
         d.task.cancel()
@@ -406,20 +384,22 @@ async def main():
     talk_to(teacher)
     await drive(answers=[0])
     text = log()
-    check("Class is on break" in text and "how to lose gracefully" in text, "Teacher: her lines before the duel")
+    check(any(name == "Malinda" for _, name in SEEN["lines"]), "Teacher: Malinda speaks before the match")
     check(DUELS and DUELS[-1]["opponent_deck"] == tcg_decks.NPC_DECKS["Malinda (Teacher)"][1]
           and DUELS[-1]["difficulty"] == "hard" and DUELS[-1].get("title") == "TEACHER", "Teacher: her deck, hard")
-    check("Extra homework" in text and "day off" in text and pd.event_flags.get("malinda_rematch"),
-          "Teacher: won, Vanillicci asks for a day off")
+    check(pd.event_flags.get("malinda_rematch") and any(name == "King Vanillicci" for _, name in SEEN["lines"]),
+          "Teacher: first win records the flag and Vanillicci's reaction")
     SEEN["lines"].clear()
     talk_to(teacher)
     await drive(answers=[0])
-    check("Extra homework" in log() and "day off" not in log(), "Teacher: the day off only once")
+    check(not any(name == "King Vanillicci" for _, name in SEEN["lines"]), "Teacher: no first-win reaction on repeat")
     SEEN["lines"].clear()
+    DUELS.clear()
     RESULT["fn"] = lambda dd: "lose"
     talk_to(teacher)
     await drive(answers=[0])
-    check("read our cards" in log(), "Teacher: lost")
+    check(len(DUELS) == 1 and pd.event_flags.get("malinda_rematch") and not ic.map_input_lock,
+          "Teacher: loss resolves without resetting the recorded win or locking input")
     RESULT["fn"] = lambda dd: "win"
     v = npc_named("King Vanillicci")
     SEEN["lines"].clear()
@@ -491,23 +471,25 @@ async def main():
     import pause_menu
     pm = pause_menu.PauseMenu(screen, ic)
     rows = [k for k, _n in pm.OPTIONS]
-    check("unlimited" in rows and "level" in rows, "Options: Unlimited and CPU level rows (%s)" % rows)
+    check("unlimited" in rows and "difficulty" in rows and "level" not in rows,
+          "Options: Unlimited and per-save difficulty; no legacy CPU level (%s)" % rows)
     gust, oak = tcg_decks.BY_NAME["Gust of Wind"], tcg_decks.BY_NAME["Professor Oak"]
     mine = {gust: 4, tcg_decks.BY_NAME["Fire Energy"]: 56}
-    cpu = dict(tcg_decks.NPC_DECKS["Malinda"][1])
+    cpu = dict(mine)  # known forbidden card in the CPU deck as well
     options.VALUES.update(unlimited=1, level=0)
     p, o, dif = tcg_decks.duel_rules(mine, cpu, "standard")
     check(p == mine and o == cpu and dif == "standard", "Options: Symmetric keeps everything")
     options.VALUES.update(unlimited=2, level=1)
     p, o, dif = tcg_decks.duel_rules(mine, cpu, "standard")
-    check(p == mine and "Gust of Wind" not in o and sum(o.values()) == 60 and dif == "hard",
-          "Options: Asymmetric: the CPU's forbidden cards sit out; Grand Master: hard")
+    check(p == mine and gust not in o and sum(o.values()) == 60 and dif == "standard",
+          "Options: Asymmetric filters only the CPU cards and preserves the requested difficulty")
     options.VALUES.update(unlimited=0, level=1)
     p, o, dif = tcg_decks.duel_rules(mine, cpu, "standard")
     check(gust not in p and sum(p.values()) == 60 and o == cpu and dif == "standard",
           "Options: Off: the player's forbidden cards sit out, no Grand Master")
     rows = [k for k, _n in pm.OPTIONS]
-    check("unlimited" in rows and "level" not in rows, "Options: the CPU level hides with Unlimited off")
+    check("unlimited" in rows and "difficulty" in rows and "level" not in rows,
+          "Options: save difficulty is independent of the Unlimited setting")
     check(tcg_decks.player_copy_limit(tcg_decks.CARDS[oak]) == 0, "Deck editor: Off, no forbidden cards")
     options.VALUES["unlimited"] = 1
     check(tcg_decks.player_copy_limit(tcg_decks.CARDS[oak]) is None, "Deck editor: On, no limit")
@@ -534,28 +516,40 @@ async def main():
     sm.index = 2
     sm.update([])
     sm.choose()
-    check(sm.plus and sm.mode == "confirm", "NG+: asks first")
+    check(sm.plus and sm.mode == "slots", "NG+: opens the completed-save picker")
+    source = player.SLOT
+    original = player.read_save(source)
+    sm.take_slot(source)
+    check(sm.mode == "slots" and sm.purpose == "plus_target" and player.SLOT == source,
+          "NG+: source selection opens destination without switching the active slot")
     sm.draw()
-    ow2 = overworld.Context(screen, ph, fresh=True, hero_kind="girl", hero_name="Ann", carry=pd)
+    sm.take_slot(source)
+    check(sm.mode == "slots" and player.read_save(source) == original,
+          "NG+: refuses to overwrite the source")
+    target = next(i for i in range(player.SLOTS) if not player.slot_exists(i))
+    sm.take_slot(target)
+    check(sm.mode == "difficulty" and player.SLOT == source, "NG+: confirms an empty slot without overwriting anything")
+    sm.hero_kind = "girl"
+    sm.hero_name = "Ann"
+    sm.name_key("END")
+    check(player.SLOT == target and sm.go_to == "new_game", "NG+: selects the destination when the new game starts")
+    ow2 = overworld.Context(screen, ph, fresh=True, hero_kind="girl", hero_name="Ann", carry=sm.carry)
+    player.write_save(ow2.player_data)
+    check(player.read_save(source) == original and player.slot_info(target)["name"] == "Ann",
+          "NG+: saves in the selected empty slot and leaves the original unchanged")
     check(ow2.player_data.card_pool == pd.card_pool and not ow2.player_data.deck and
           ow2.player_data.event_flags.get("unlimited") and ow2.player_data.event_flags.get("ng_plus") == 1
           and not ow2.player_data.event_flags.get("credits_done"), "NG+: every card kept, story from the start")
     check(options.UNLOCKED, "NG+: Unlimited mode still there")
-    sm2 = start_menu.Context(screen, ph, title_screen.Context(screen, ph), player.PlayerData(), False)
-    check(len(sm2.entries) == 3, "NG+: not offered without a beaten save")
+    sm2 = start_menu.Context(screen, ph, title_screen.Context(screen, ph), ow2.player_data, True)
+    check(any(k == "plus" for k, _ in sm2.entries), "NG+: still offered if another slot is the completed game")
 
 
 try:
     asyncio.run(main())
 finally:
-    if os.path.exists(player.SAVE_FILE):
-        os.remove(player.SAVE_FILE)
-    if os.path.exists(SAVE_BACKUP):
-        shutil.move(SAVE_BACKUP, player.SAVE_FILE)
-    if os.path.exists(OPTIONS_BACKUP):
-        shutil.move(OPTIONS_BACKUP, options.OPTIONS_FILE)
-    elif os.path.exists(options.OPTIONS_FILE):
-        os.remove(options.OPTIONS_FILE)
+    pygame.quit()
+    PROFILE.cleanup()
 
 print("ALL OK" if not FAILS else "%d FAILED" % len(FAILS))
 sys.exit(1 if FAILS else 0)

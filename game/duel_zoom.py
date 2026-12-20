@@ -423,7 +423,7 @@ def italic(s, txt, pos, font, col):
 
 
 class CardView:
-    """A read-only card sheet: left/right changes card, up/down changes section."""
+    """A read-only card sheet: left/right changes tab; tap or swipe changes card."""
     zoomview = True
     card_rect = pygame.Rect(20, 104, 224, 310)
     panel_rect = pygame.Rect(258, 20, 364, 486)
@@ -506,9 +506,7 @@ class CardView:
     def handle(self, presses, taps, swipe=None):
         for b in presses:
             if b in ("left", "right"):
-                self.flip(-1 if b == "left" else 1)
-            elif b in ("up", "down"):
-                self.select_section((self.section + (-1 if b == "up" else 1)) % len(self._sections))
+                self.select_section((self.section + (-1 if b == "left" else 1)) % len(self._sections))
             elif b in ("cancel", "start"):
                 return ("cancel",)
             elif b == "affirm":
