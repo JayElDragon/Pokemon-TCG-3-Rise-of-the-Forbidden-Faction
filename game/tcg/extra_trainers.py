@@ -575,6 +575,7 @@ async def play(g, p, o, c, act, L):
     elif tk in ("quiz1", "quiz2", "quiz3"):
         await quiz(g, p, o, c, tk)
     elif tk == "charity":
+        await g._hook("on_attach", p, p.active, c)
         p.active.tools.append(Obj(card=g.pull_from_discard(p, c), expires=NEVER, back=True))
         L("attach", {"m": p.active.name})
     elif tk == "lastResortBlaine":
@@ -633,6 +634,7 @@ async def play(g, p, o, c, act, L):
         p.flags.recall = p.active.id
         L("played")
     elif tk == "sabrinasEsp":
+        await g._hook("on_attach", p, m, c)
         m.tools.append(Obj(card=g.pull_from_discard(p, c), expires=g.turn))
         L("attach", {"m": m.name})
     elif tk == "tickling":
@@ -672,6 +674,7 @@ async def play(g, p, o, c, act, L):
         p.discard += top
         g.plog(p, "log.tx.trash", {"n": n})
     elif tk == "brocksProtection":
+        await g._hook("on_attach", p, m, c)
         m.tools.append(Obj(card=g.pull_from_discard(p, c), expires=NEVER))
         L("attach", {"m": m.name})
     elif tk == "erikasKindness":
@@ -711,6 +714,7 @@ async def play(g, p, o, c, act, L):
             g.plog(o, "log.tx.declined")
             L("drew", {"n": g.draw(p, 1)})
     elif tk == "ninjaTrick":
+        await g._hook("on_attach", p, m, c)
         m.tools.append(Obj(card=g.pull_from_discard(p, c), expires=NEVER))
         L("attach", {"m": m.name})
     elif tk == "masterBall":

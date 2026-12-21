@@ -246,3 +246,25 @@ def restore_lounge_stools(image, club):
                     image.set_at((dst_x + x, dst_y + y), pixel)
     return image
 
+
+# GBC club entrance and lobby permission cells, scaled to our 16 px art grid.
+# Keep these overrides separate from ROOMS so existing lounge NPC placements
+# continue using their original furniture footprint.
+_NORTH_DOOR_CORNERS = {"Fighting", "Fire", "Grass", "Lightning", "Rock", "Science"}
+_RIGHT_DOOR_INNER_EDGE = {"Fire", "Lightning", "Psychic"}
+
+
+def movement_rows(club, kind):
+    rows = [list(row) for row in ROOMS[club, kind]]
+    if kind == "Lobby":
+        walkable = [(0, 3)]  # floor at the upper edge of the side entrance
+        if club in _NORTH_DOOR_CORNERS:
+            walkable += [(3, 1), (6, 1)]
+    else:
+        walkable = [(15, 6)]  # mixed floor/wall above the door back to the lobby
+        if club in _RIGHT_DOOR_INNER_EDGE:
+            walkable.append((14, 6))
+        walkable += [(x, y) for x in (4, 7) for y in (9, 10)]  # stools, not the table
+    for x, y in walkable:
+        rows[y][x] = "."
+    return ["".join(row) for row in rows]

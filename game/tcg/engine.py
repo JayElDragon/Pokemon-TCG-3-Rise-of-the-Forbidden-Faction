@@ -569,18 +569,20 @@ class Game:
         def lbl(key, params=None):
             return ("act." + key, params or {})
 
+        # Same-name evolutions from different sets are separate hand choices.
+        # Copies of the exact same printing can still share one action.
         for c in p.hand:
             if c.kind == "pokemon":
                 if c.stage == 0 and len(p.bench) < self.bench_max() and once("bench" + c.name):
                     add("bench", lbl("bench", {"c": C(c)}), {"card": c})
                 if c.stage == 0 and self.turn > 2:
                     for m in mons:
-                        if XN.baby_evolves(m, c) and XP.can_evolve(self, m) and not m.effects.noEvolve and m.played_turn < self.turn and once("evo%s%d" % (c.name, m.id)):
+                        if XN.baby_evolves(m, c) and XP.can_evolve(self, m) and not m.effects.noEvolve and m.played_turn < self.turn and once(("evolve", c.id, m.id)):
                             add("evolve", lbl("evolve", {"from": m.name, "s": self.slot(p, m), "to": c.name}), {"card": c, "target": m})
                 if c.stage > 0:
                     for m in mons:
                         gio = p.flags.giovanni == m.id
-                        if m.name == c.evolvesFrom and XP.can_evolve(self, m) and not m.effects.noEvolve and (gio or (self.turn > 2 and m.played_turn < self.turn)) and once("evo%s%d" % (c.name, m.id)):
+                        if m.name == c.evolvesFrom and XP.can_evolve(self, m) and not m.effects.noEvolve and (gio or (self.turn > 2 and m.played_turn < self.turn)) and once(("evolve", c.id, m.id)):
                             add("evolve", lbl("evolve", {"from": m.name, "s": self.slot(p, m), "to": c.name}), {"card": c, "target": m})
             elif c.kind == "energy":
                 if not p.flags.energy:

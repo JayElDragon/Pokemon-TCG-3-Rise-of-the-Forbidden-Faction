@@ -238,7 +238,7 @@ def duel_background(opponent):
 
 
 def plays(a, c):
-    """Does action a play hand card c? The engine lists one action per card NAME (once per name), so a second
+    """Does action a play hand card c? Equivalent copies of the same printing can share one action, so a second
     Fire Energy or a second Potion counts as the same card (user, 2026-12-16: 'can't attach my Fire Energy')."""
     for x in (a.card, a.card2):
         if x is c or (x is not None and getattr(x, "id", None) == getattr(c, "id", 0) and x.name == c.name):
@@ -338,6 +338,7 @@ class Context:
         self.support_caster = None
         self.mon_rects = {}
         self.anims = []   # board animations (duel_anims)
+        self.tool_origin = None
         self.turn_index = 0
         self.cursor = ("hand", 0)
         self.hint = ""          # what the pointing hand is over
@@ -443,6 +444,7 @@ class Context:
             "on_attach": self.on_attach, "on_bench": self.on_bench, "on_turn": self.on_turn, "on_mulligan": self.on_mulligan,
             "on_game_over": self.on_game_over, "on_retreat": self.on_retreat,
             "on_retreat_pay": self.on_retreat_pay, "on_draw": self.on_draw,
+            "on_tool_used": self.on_tool_used,
         }
         self.game = Game([player_deck, opponent_deck], [HumanController(self), ai], hooks)
         if ng_plus:
@@ -664,6 +666,13 @@ class Context:
     async def on_trainer(self, p, card):
         await self.flush_callouts()
         audio.sfx("trainer")
+        self.tool_origin = None
+        if p.idx == 0 and DA.is_equipment(card) and card in p.hand:
+            hand = self.glide.get(id(card))
+            rect = (pygame.Rect(*(round(v) for v in hand)) if hand
+                    else self.hand_rect(p.hand.index(card), len(p.hand)))
+            self.tool_origin = (card, B.R(rect).center)
+            return  # the successful attachment supplies its own card animation
         if p.idx == 1:
             self.zoom = {"card": card, "label": T.clean("%s played %s" % (self.opp_name, card.name)),
                          "t0": pygame.time.get_ticks()}
@@ -672,21 +681,6 @@ class Context:
         else:
             self.anim("trainer", 0.9, card=card, side=0)
             await wait(0.9)
-        await self.tool_boost(p, card)
-
-    async def tool_boost(self, p, card):
-        name = getattr(card, "name", "")
-        if "PlusPower" in name or "Defender" in name:
-            m = p.active
-            await wait(0.15)
-            for x in (p.active,) + tuple(p.bench):
-                if x is not None and any(t.card is card for t in x.tools):
-                    m = x
-            if m is not None:
-                plus = "PlusPower" in name
-                self.boost(m, "+10 POWER!" if plus else "DEFENSE UP!", (255, 110, 60) if plus else (80, 160, 255))
-                audio.sfx("evolve" if plus else "heal")
-                await wait(0.9)
 
     async def on_ko(self, p, m):
         await self.flush_callouts()
@@ -798,8 +792,18 @@ class Context:
         self.announce_power(p, card)
 
     async def on_attach(self, p, m, card):
-        # Tools have their own trainer/boost animation. Only genuine Energy
-        # should play the Energy effect, sound and wait.
+        if DA.is_equipment(card):
+            rect = self.mon_rects.get(m.id)
+            if rect is not None and SPEED > 0:
+                start = self.hand_center(p.idx)
+                if self.tool_origin and self.tool_origin[0] is card:
+                    start = self.tool_origin[1]
+                    self.tool_origin = None
+                slot = DA.tool_slot(rect, min(len(m.tools), 3))
+                self.anim("tool_equip", .72, start=start, slot=slot, card=card)
+                audio.sfx("place")
+                await wait(.72)
+            return
         if getattr(card, "kind", None) != "energy":
             return
         audio.sfx("energy")
@@ -808,6 +812,15 @@ class Context:
             self.anim("energy", ENERGY_SECS, start=self.hand_center(p.idx), end=r.center, rect=r,
                       typ=getattr(card, "energyType", None) or "Colorless")
         await wait(ENERGY_SECS)
+
+    async def on_tool_used(self, p, m, card, amount):
+        rect = self.mon_rects.get(m.id)
+        if rect is not None and SPEED > 0:
+            index = next((i for i, t in enumerate(m.tools) if t.card is card), 0)
+            self.anim("tool_used", .65, card=card, slot=DA.tool_slot(rect, min(index, 3)),
+                      rect=rect, amount=amount)
+            audio.sfx("heal")
+            await wait(.65)
 
     async def on_bench(self, p, card):
         audio.sfx("place")
@@ -1547,6 +1560,8 @@ class Context:
             where = "Active" if m in (me.active, g.players[1].active) else "Bench"
             label = T.clean("%s %s %s  %d/%d HP" % ("Your" if mine else "Opp.", where, mon_name(m), m.hp_left, m.max_hp))
             notice = DZ.power_notice(m.card, m)
+            if m.tools:
+                return label + " / " + T.clean(", ".join(t.card.name for t in m.tools))
             return label + (" / Power: " + notice[0] if notice else "")
         if key[0] == "discard":
             pile = g.players[key[1]].discard
@@ -1833,6 +1848,9 @@ class Context:
             rect[att] = rect[att].move(0, st["lunge"])
             rect[1 - att] = rect[1 - att].move(st["shake"], st["shake_y"])
         my_turn = self.mode == "turn" and not self.stack
+        # The card is temporarily in the engine discard while resolving its effect.
+        flying = {id(a["card"]) for a in self.anims if a["kind"] == "tool_equip"
+                  and 0 <= pygame.time.get_ticks() - a["t0"] < a["dur"]}
         # opponent
         B.plate(s, self.layout.OPP_PLATE, self.portrait, T.clean(self.opp_name)[:10].upper(), self.opp_title, (176, 40, 56))
         B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
@@ -1843,7 +1861,8 @@ class Context:
             B.card_back(s, (oh.x + 34 + i * 5, oh.y + 2, 7, 9))
         B.text(s, str(len(op.hand)), (oh.right - 4, oh.y - 2), B.GOLD, right=True)
         B.bench(s, self.layout.OPP_BENCH, op.bench, rects)
-        B.piles(s, self.layout.OPP_PILES, len(op.deck), op.discard)
+        B.piles(s, self.layout.OPP_PILES, len(op.deck),
+                [c for c in op.discard if id(c) not in flying] if flying else op.discard)
         # middle
         B.stadium(s, self.layout.OPP_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 1 else None,
                   compact=self.layout.compact)
@@ -1897,7 +1916,8 @@ class Context:
                    center_label=True, danger=True)
         # you
         B.bench(s, self.layout.YOU_BENCH, me.bench, rects)
-        B.piles(s, self.layout.YOU_PILES, len(me.deck), me.discard)
+        B.piles(s, self.layout.YOU_PILES, len(me.deck),
+                [c for c in me.discard if id(c) not in flying] if flying else me.discard)
         B.stadium(s, self.layout.YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None,
                   compact=self.layout.compact)
         B.prizes(s, self.layout.YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES))
@@ -1953,6 +1973,12 @@ class Context:
         if st:
             att = self.fx["attacker"]
             self.fx["fx"].draw(s, tick, rect[1 - att], rect[att])
+        using = {id(a["card"]) for a in self.anims if a["kind"] == "tool_used"
+                 and 0 <= now - a["t0"] < a["dur"]}
+        for p in (op, me):
+            for mon in g.all_mons(p):
+                if mon.id in rects and mon.tools:
+                    DA.draw_equipment(s, B.R(rects[mon.id]), mon.tools, using)
         if my_turn and getattr(self, "aim", None):     # where the card can go: each one framed, breathing
             k = 0.5 + 0.5 * math.sin(now / 160.0)
             for key, r in self.targets():

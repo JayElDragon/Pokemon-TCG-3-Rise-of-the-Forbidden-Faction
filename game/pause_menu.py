@@ -404,7 +404,7 @@ class PauseMenu:
 
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
-                    ("text", "Text speed"), ("bold_text", "Text weight"), ("duel", "Duel speed"),
+                    ("text", "Text speed"), ("bold_text", "Text Weight"), ("duel", "Duel speed"),
                     ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("touchedit", "Edit touch pad")]
     ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
@@ -429,7 +429,7 @@ class PauseMenu:
         "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
         "trophy_alerts": "Show the trophy pop-up and play its jingle. Off still unlocks and saves trophies.",
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
-        "bold_text": "Bold thickens the pixel text for smaller screens without changing its size.",
+        "bold_text": "Bold is the default. Normal restores the original pixel text. Both use the same size.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
                   "Game Boy Color picture alone. Use View to switch the layout on Android.",

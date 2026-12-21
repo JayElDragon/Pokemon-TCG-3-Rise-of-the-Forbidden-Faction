@@ -1622,7 +1622,7 @@ def _make_lounge(club):
 
     def lobby_init(self):
         self.bg_image = picture("lobby")
-        self.obstacles = _grid_obstacles(club_rooms.ROOMS[club, "Lobby"])
+        self.obstacles = _grid_obstacles(club_rooms.movement_rows(club, "Lobby"))
         self.interact_object_triggers = []
         self.step_triggers = [
             exit_class((256, 512, 128, 64), island_xy, "down", TcgIsland),
@@ -1642,7 +1642,7 @@ def _make_lounge(club):
 
     def lounge_init(self):
         self.bg_image = picture("lounge")
-        self.obstacles = _grid_obstacles(club_rooms.ROOMS[club, "Lounge"])
+        self.obstacles = _grid_obstacles(club_rooms.movement_rows(club, "Lounge"))
         self.interact_object_triggers = [LoungeCounter]
         self.step_triggers = [exit_class((960, 448, 64, 64), (64, 4 * 64), "right", lambda: holder["lobby"])]
         self.npcs = clerks + visitors

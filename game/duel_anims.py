@@ -8,6 +8,7 @@ the name says board units. Everything snaps to the 2x2 board grid so it stays pi
 """
 import math
 import os
+from functools import lru_cache
 
 import pygame
 
@@ -355,6 +356,117 @@ def draw_retreat_pay(s, a, f, now):
 
 DRAW["retreat_pay"] = draw_retreat_pay
 
+
+# Native 9x9 board glyphs. Shape and palette both distinguish the equipment.
+BERRY = (".444..4..", "44...44..", "...444...", "..12221..", ".1233321.",
+         ".1233221.", ".1222221.", "..12221..", "...111...")
+TOOL_ART = {
+    "goldBerry": ("#e99c32", "#ffe795", BERRY),
+    "berry": ("#e05265", "#ffc1b7", BERRY),
+    "miracleBerry": ("#a174e9", "#edd2ff", (".444..4..", "44...44..", "...444...", "..12221..",
+                   ".1223221.", ".1233321.", ".1223221.", "..12221..", "...111...")),
+    "balloonBerry": ("#70befa", "#d9f5ff", ("..11111..", ".1232221.", "123222221", "122222221",
+                      "122222221", ".1222221.", "..11111..", "....4....", "...44....")),
+    "focusBand": ("#e76a57", "#ffdb8c", (".........", ".1111111.", "122222221", "123434321",
+                    "122222221", ".1111111.", "...44.4..", "..44..44.", ".........")),
+    "expAll": ("#5ac9ab", "#e0ffb0", ("....3....", "...323...", "..32223..", "332222233",
+                ".3223223.", "..23232..", "..32.23..", "..3...3..", ".........")),
+    "counterClaws": ("#f49c68", "#fff2bb", ("......3.3", ".....32.2", "....32222", "....2222.",
+                       "...3222..", "..3222...", ".32222...", ".2222....", "..11.....")),
+    "pokemonEx": ("#db9df5", "#fff1ad", ("....3....", "...323...", "..32423..", ".3242423.",
+                  "324444423", ".3242423.", "..32423..", "...323...", "....3....")),
+    "magnifier": ("#70adff", "#d5ffff", ("..2222...", ".233332..", "23343332.", "23333332.",
+                   "23333332.", ".233332..", "..222224.", "......244", ".......22")),
+    "plusPower": ("#fa8a4f", "#ffe398", ("....32...", "...32....", "..322....", ".322222..",
+                   "3222333..", "...32....", "..32.....", ".32......", "3........")),
+    "defender": ("#6ca8f9", "#cceafd", ("111111111", "122242221", "123343321", "123343321",
+                  ".1224221.", ".1222221.", "..12221..", "...121...", "....1....")),
+    "charity": ("#ed7aaa", "#ffdeed", (".........", ".33...33.", "3233.3233", "322332223",
+                 "322222223", ".3222223.", "..32223..", "...323...", "....3....")),
+    "sabrinasEsp": ("#bd8ef7", "#f6ceff", ("....3....", "...323...", "..32.23..", ".32...23.",
+                    "32..4..23", ".32...23.", "..32.23..", "...323...", "....3....")),
+    "brocksProtection": ("#d19d71", "#fbe5ac", ("...333...", "..32223..", "..34223..", ".3242223.",
+                         ".3242223.", "322222223", "322222223", ".3333333.", ".........")),
+    "ninjaTrick": ("#9ba1dc", "#f2dcff", (".......3.", "......33.", ".....323.", "....323..",
+                    "...323...", ".3323....", "..433....", ".44......", "44.......")),
+}
+
+
+def is_equipment(card):
+    return getattr(card, "tkind", None) in TOOL_ART
+
+
+def tool_slot(rect, index):
+    size = 22 if rect.w >= 100 else 18
+    r = pygame.Rect(0, 0, size, size)
+    r.topright = (rect.right - 3 - (index % 2) * (size + 2),
+                  rect.y + (30 if size == 22 else 18) + (index // 2) * (size + 2))
+    return r
+
+
+@lru_cache(maxsize=64)
+def tool_stamp(kind, size):
+    accent, flash, art = TOOL_ART.get(kind, TOOL_ART["defender"])
+    tile = pygame.Surface((11, 11), pygame.SRCALPHA)
+    tile.fill((23, 22, 54))
+    pygame.draw.rect(tile, pygame.Color(accent), tile.get_rect(), 1)
+    col = {"1": (106, 58, 100), "2": pygame.Color(accent), "3": pygame.Color(flash),
+           "4": (182, 239, 146)}
+    for y, row in enumerate(art):
+        for x, pixel in enumerate(row):
+            if pixel in col:
+                tile.set_at((x + 1, y + 1), col[pixel])
+    return pygame.transform.scale(tile, (size, size))
+
+
+def draw_equipment(s, rect, tools, using):
+    for i, item in enumerate(tools[:4]):
+        r = tool_slot(rect, i)
+        if i == 3 and len(tools) > 4:
+            pygame.draw.rect(s, B.INK, r)
+            pygame.draw.rect(s, B.GOLD, r, 1)
+            count = B.SMALL_FONT.render("+" + str(len(tools) - 3), False, B.WHITE)
+            s.blit(count, count.get_rect(center=r.center))
+        elif id(item.card) not in using:
+            s.blit(tool_stamp(item.card.tkind, r.w), r)
+
+
+def draw_tool_equip(s, a, f, now):
+    slot = a["slot"]
+    card = a["card"]
+    if f < .66:
+        k = smooth(f / .66)
+        x, y = arc(a["start"], slot.center, k, 45)
+        w, h = lerp(72, slot.w, k), lerp(100, slot.h, k)
+        if k < .82:
+            img = card_img(card, w, h)
+            pygame.draw.rect(s, B.GOLD, img.get_rect(center=(snap(x), snap(y))).inflate(4, 4), 2)
+            blit_center(s, img, (x, y))
+        else:
+            blit_center(s, tool_stamp(card.tkind, max(slot.w, snap(w))), (x, y))
+    else:
+        k = (f - .66) / .34
+        s.blit(tool_stamp(card.tkind, slot.w), slot)
+        burst(s, slot.center, k, 5, 32, B.GOLD)
+        pygame.draw.rect(s, B.WHITE if k < .18 else B.GOLD, slot.inflate(4, 4), 2)
+
+
+def draw_tool_used(s, a, f, now):
+    slot, rect, card = a["slot"], a["rect"], a["card"]
+    fade = max(0.0, 1 - max(0.0, f - .27) / .73)
+    col = (183, 250, 138)
+    if fade:
+        mark = tool_stamp(card.tkind, slot.w).copy()
+        mark.set_alpha(round(255 * fade))
+        s.blit(mark, slot)
+    burst(s, slot.center, f, 7, 43, col)
+    if f < .26:
+        pygame.draw.rect(s, B.WHITE, slot.inflate(4, 4), 2)
+    label(s, "+%d HP" % a["amount"] if a["amount"] else "CURED",
+          (rect.centerx, rect.centery - round(37 * ease_out(f))), col)
+
+
+DRAW.update(tool_equip=draw_tool_equip, tool_used=draw_tool_used)
 
 def draw(s, anims, now):
     for a in list(anims):

@@ -134,10 +134,12 @@ async def start_turn(g):
                     n = 40 if k == "goldBerry" else 20
                     if m.damage >= n:
                         m.damage -= n
+                        await g._hook("on_tool_used", q, m, t.card, n)
                         XT().drop_tools(q, m, k)
                         g.plog(q, "log.tx.n.berry", {"c": C(t.card), "m": m.name, "n": n})
                 elif k == "miracleBerry" and m.conditions():
                     m.status = Obj()
+                    await g._hook("on_tool_used", q, m, t.card, 0)
                     XT().drop_tools(q, m, k)
                     g.plog(q, "log.tx.n.miracle", {"c": C(t.card), "m": m.name})
 
