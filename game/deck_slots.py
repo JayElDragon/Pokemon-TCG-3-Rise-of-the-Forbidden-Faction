@@ -1,5 +1,5 @@
 """The four deck slots, before the deck editor (user, 2026-12-16, after a reference picture of theirs: a card per
-deck with its box, its main Energy types, how many cards, and a shared actions menu).
+deck with its box, its main Energy types, how many cards, and Edit / Copy / Delete).
 
 Draws on its own 1024x576 canvas like the editor and the album (display.want_canvas)."""
 import math
@@ -30,6 +30,8 @@ TYPE_WORD = {"Fire": "Blaze", "Water": "Tide", "Grass": "Leaf", "Lightning": "Vo
              "Fighting": "Brawl", "Darkness": "Shade", "Metal": "Steel", "Colorless": "Normal"}
 CARD_RECTS = [pygame.Rect(24 + (i % 2) * 500, 104 + (i // 2) * 196, 476, 180) for i in range(SLOTS)]
 BACK = pygame.Rect(24, 506, 190, 52)
+BUTTONS = ("edit", "copy", "delete")
+
 
 
 # The dark Decks layout uses the same native pixel glyphs as Trophies.
@@ -265,6 +267,34 @@ def deck_box(s, center, col, typ, empty=False, bob=0, cover="", mark=None):
     s.blit(img, img.get_rect(center=(center[0] + 6, center[1] + bob)))
 
 
+def icon_button(s, rect, kind, sel, enabled=True):
+    face = GOLD if sel else (PANEL_L if enabled else (28, 32, 52))
+    pygame.draw.rect(s, INK, rect.move(0, 4), border_radius=10)
+    pygame.draw.rect(s, face, rect, border_radius=10)
+    pygame.draw.rect(s, GOLD if sel else (EDGE if enabled else (70, 74, 100)), rect, 2, border_radius=10)
+    col = INK if sel else (WHITE if enabled else (80, 84, 110))
+    cx, cy = rect.center
+    if kind == "edit":                       # a pencil
+        body = [(cx - 6, cy + 10), (cx - 10, cy + 6), (cx + 6, cy - 10), (cx + 10, cy - 6)]
+        pygame.draw.polygon(s, col, [body[0], body[1], body[2], body[3]][::1], 0)
+        pygame.draw.polygon(s, col, [(cx - 6, cy + 10), (cx - 10, cy + 6), (cx - 13, cy + 13)])   # the tip
+        pygame.draw.line(s, face, (cx + 2, cy - 6), (cx + 6, cy - 2), 2)                          # the band
+    elif kind == "copy":                     # two sheets
+        pygame.draw.rect(s, col, (cx - 12, cy - 12, 16, 18), 3, border_radius=3)
+        pygame.draw.rect(s, face, (cx - 4, cy - 4, 16, 18), border_radius=3)
+        pygame.draw.rect(s, col, (cx - 4, cy - 4, 16, 18), 3, border_radius=3)
+    else:                                    # a bin
+        pygame.draw.rect(s, col, (cx - 9, cy - 6, 18, 18), 3, border_radius=2)
+        pygame.draw.line(s, col, (cx - 13, cy - 9), (cx + 12, cy - 9), 3)
+        pygame.draw.line(s, col, (cx - 4, cy - 13), (cx + 3, cy - 13), 3)
+        for x in (cx - 3, cx + 3):
+            pygame.draw.line(s, col, (x, cy - 2), (x, cy + 8), 2)
+
+
+def button_rects(card):
+    return {k: pygame.Rect(card.right - 196 + i * 62, card.bottom - 60, 54, 46) for i, k in enumerate(BUTTONS)}
+
+
 class DeckSlots:
     def __init__(self, pd):
         self.pd = pd
@@ -274,11 +304,12 @@ class DeckSlots:
         pd.decks[getattr(pd, "deck_slot", 0)] = dict(pd.deck)
         self.canvas = pygame.Surface((W, H)).convert()
         self.i = getattr(pd, "deck_slot", 0)      # the slot under the cursor
+        self.part = "card"                         # "card" or one of BUTTONS
         self.result = None                         # ("edit", slot) or "back"
         self.ask = None                            # {"slot": i, "yes": bool} while asking to delete
         self.pick = None                           # {"slot": i, "k": theme index} while choosing a box type
         self.naming = None                         # {"slot": i, "old": name} while the keyboard is up
-        self.menu = None                           # {"slot": i, "k": row} while the actions menu is open
+        self.menu = None                           # {"slot": i, "k": row} while the pad's A menu is open
         if not getattr(pd, "deck_names", None):
             pd.deck_names = ["", "", "", ""]
         self.note = ""
@@ -336,10 +367,10 @@ class DeckSlots:
             self.ask = {"slot": i, "yes": False}
             audio.sfx("select")
 
-    # ------------------------------------------------------------ the shared actions menu
+    # ------------------------------------------------------------ the pad's menu
     # (user, 2026-12-17: the cross moves between the decks only; A opens what you can do with one)
     MENU_LABELS = {"use": "Duel with this deck", "edit": "Edit Deck", "rename": "Rename Deck", "type": "Box & type",
-                   "copy": "Copy Deck", "delete": "Delete Deck", "close": "Cancel"}
+                   "copy": "Copy", "delete": "Delete", "close": "Cancel"}
 
     def menu_items(self, i):
         deck = self.pd.decks[i]
@@ -465,6 +496,7 @@ class DeckSlots:
                 elif no.collidepoint(pos):
                     self.answer(False)
             return
+        parts = ["card"] + list(BUTTONS)
         for b in presses:
             if b in ("cancel", "start"):
                 self.result = "back"
@@ -472,12 +504,15 @@ class DeckSlots:
             elif b == "select":
                 self.open_themes(self.i)
             elif b == "affirm":
+                self.part = "card"
                 self.open_menu(self.i)
                 return
             elif b in ("left", "right"):                    # the cross: from deck to deck, nothing else
+                self.part = "card"
                 self.i ^= 1
                 audio.sfx("move")
             elif b in ("up", "down"):
+                self.part = "card"
                 self.i = (self.i + 2) % SLOTS
                 audio.sfx("move")
         for pos in taps:
@@ -489,9 +524,24 @@ class DeckSlots:
                 if not card.collidepoint(pos):
                     continue
                 self.i = i
-                # A tap anywhere on an occupied deck behaves like A. No
-                # card art/name/old shortcut can edit or rename on that tap.
-                self.open_menu(i)
+                for kind, r in button_rects(card).items():
+                    if r.inflate(6, 6).collidepoint(pos):
+                        self.part = kind
+                        if kind == "edit":
+                            self.open_menu(i)
+                            if self.menu:
+                                self.menu["k"] = self.menu_items(i).index("edit")
+                        else:
+                            self.act(i, kind)
+                        return
+                self.part = "card"
+                if self.name_rect(card).collidepoint(pos) and self.pd.decks[i]:
+                    self.start_naming(i)                # the name: type a new one
+                    return
+                if pygame.Rect(card.x + 10, card.y + 10, 140, card.h - 20).collidepoint(pos) and self.pd.decks[i]:
+                    self.open_themes(i)                 # the box: choose its type
+                else:
+                    self.use(i)
                 return
 
     def answer(self, yes):
@@ -757,16 +807,14 @@ class DeckSlots:
                 slots_text(s, "%d/60" % n, (r.x + 160, r.bottom - 50), U.F24, WHITE if n == DECK_SIZE else (240, 110, 90))
             else:
                 slots_text(s, "Empty", (r.x + 160, r.bottom - 50), U.F24, DIM)
-                slots_text(s, "Tap or press A to build", (r.x + 160, r.y + 74), U.F16, DIM)
+                slots_text(s, "Press A to build", (r.x + 160, r.y + 74), U.F16, DIM)
             if i == self.pd.deck_slot and deck:              # the deck you duel with
                 badge = pygame.Rect(r.right - 112, r.y + 14, 98, 28)
                 pygame.draw.rect(s, (52, 150, 76), badge, border_radius=8)
                 pygame.draw.rect(s, (150, 230, 160), badge, 2, border_radius=8)
                 slots_text(s, "In Use", (badge.centerx, badge.y + 5), U.F16, WHITE, center=True)
-            br = pygame.Rect(r.right - 128, r.bottom - 58, 112, 43)
-            pygame.draw.rect(s, PANEL_L, br, border_radius=7)
-            pygame.draw.rect(s, EDGE if sel else DIM, br, 2, border_radius=7)
-            slots_text(s, "Options" if deck else "Build", (br.centerx, br.y + 11), U.F16, WHITE, center=True)
+            for kind, br in button_rects(r).items():
+                icon_button(s, br, kind, sel and self.part == kind, enabled=bool(deck) or kind == "edit")
         # back, and the line of the moment
         pygame.draw.rect(s, PANEL_L, BACK, border_radius=12)
         pygame.draw.rect(s, EDGE, BACK, 2, border_radius=12)

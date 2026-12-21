@@ -68,7 +68,7 @@ class HumanFixture:
         pd.decks[0]=dict(pd.deck)
 
 GAME=ROOT/"game"
-captures=ROOT/"capture"
+captures=Path(os.environ.get("TCG_QA_CAPTURE", ROOT/"capture"))
 if "--capture" in sys.argv:
     captures.mkdir(exist_ok=True)
 
@@ -130,32 +130,42 @@ def touch_checks(ic):
             ]
             pm.update(display.handle(controls.handle(display.unrotate(events))))
     r=deck_slots.CARD_RECTS[1]
-    for p in ((r.x+20,r.y+65),(r.x+190,r.y+25),(r.right-22,r.bottom-25),r.center):
-        tap(*p)
-        assert pm.mode=="decks" and pm.slots.menu=={"slot":1,"k":0},p
-        assert pd.deck_slot==0 and not pm.slots.naming
-        assert {'use','edit','rename','type','copy','delete'}<=set(pm.slots.menu_items(1))
-        if p==r.center and "--capture" in sys.argv:
-            import deck_slots_art
-            pygame.image.save(deck_slots_art.draw(pm.slots),str(captures/"V66 - Deck Options.png"))
-        pm.update([press(pygame.K_x)])
-        assert not pm.slots.menu
-    tap(*r.center)
+    pencil=deck_slots.button_rects(r)["edit"]
+    # Render the live pause screen, never the unused alternative cream demo renderer.
+    if "--capture" in sys.argv:
+        pygame.image.save(pm.slots.draw(),str(captures/"Decks - original design.png"))
+    tap(*pencil.center)
+    assert pm.mode=="decks" and pm.slots.menu["slot"]==1
+    assert pd.deck_slot==0 and not pm.slots.naming and pm.slots.part=="edit"
+    assert pm.slots.menu_items(1)[pm.slots.menu["k"]]=="edit"
+    assert {'use','edit','rename','type','copy','delete'}<=set(pm.slots.menu_items(1))
+    if "--capture" in sys.argv:
+        pygame.image.save(pm.slots.draw(),str(captures/"Decks - original style Edit menu.png"))
     menu=pm.slots.menu_rects()[1]
     tap(*menu[pm.slots.menu_items(1).index("edit")].center)
     assert pm.mode=="deck" and pm.editor.slot==1 and pd.deck_slot==0
     pm.open_deck()
     display.set_canvas(pm.slots.canvas)
-    tap(*deck_slots.CARD_RECTS[0].center)
-    assert pm.slots.menu["slot"]==0 and 'use' not in pm.slots.menu_items(0)
+    tap(*pencil.center)
+    menu=pm.slots.menu_rects()[1]
+    tap(*menu[pm.slots.menu_items(1).index("rename")].center)
+    assert pm.mode=="decks" and pm.slots.naming["slot"]==1 and not pm.slots.menu
+    pm.slots.stop_naming(False)
+    tap(*deck_slots.button_rects(r)["copy"].center)
+    assert pd.decks[2]==pd.decks[1] and not pm.slots.menu
+    tap(*deck_slots.button_rects(r)["delete"].center)
+    assert pm.slots.ask["slot"]==1 and not pm.slots.menu
     pm.update([press(pygame.K_x)])
-    tap(*deck_slots.CARD_RECTS[2].center)
-    assert pm.mode=="deck" and pm.editor.slot==2 and not pd.decks[2]
+    assert not pm.slots.ask and pd.decks[1]
+    # The standalone Pencil on an empty slot still builds directly.
+    empty=deck_slots.CARD_RECTS[3]
+    tap(*deck_slots.button_rects(empty)["edit"].center)
+    assert pm.mode=="deck" and pm.editor.slot==3 and not pd.decks[3]
     pm.open_deck()
     pm.update([press()])
     assert pm.mode=="decks" and pm.slots.menu["slot"]==0
     display.set_canvas(None)
-    print("PASS Deck Slots: real Pause menu touch down/up dispatch, cover/name/body/cue; shared options; empty, edit, controller cancel.",flush=True)
+    print("PASS Deck Slots: original design and shortcuts; live touch opens Edit/Rename actions, then editor or keyboard.",flush=True)
 
 async def main():
     phase=Phase()
