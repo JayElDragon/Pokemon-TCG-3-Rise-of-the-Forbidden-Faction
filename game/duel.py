@@ -109,6 +109,29 @@ INTRO_MS = 2100            # the VS screen when a duel starts
 OUTRO_MS = 520            # the fade out when it ends
 
 
+def visible_vs_portrait(face):
+    """Real art can be dark; blank, transparent and almost solid black are placeholders."""
+    if face is None:
+        return False
+    sample = pygame.transform.scale(face, (16, 16))
+    visible = [sample.get_at((x, y)) for y in range(16) for x in range(16)]
+    return sum(c.a and max(c.r, c.g, c.b) >= 50 for c in visible) >= 12
+
+
+def vs_sprite_pose(source):
+    """Fit the original standing sprite with integer scaling and no distortion."""
+    if source is None:
+        return None
+    if source.get_colorkey() is not None:
+        source = source.convert_alpha()
+    rect = source.get_bounding_rect(min_alpha=128)
+    if not rect:
+        return None
+    im = source.subsurface(rect)
+    zoom = max(1, 128 // max(im.get_size()))
+    return pygame.transform.scale_by(im, zoom)
+
+
 def bench_slot(side, i):
     return B.bench_slot_rect(YOU_BENCH if side == 0 else OPP_BENCH, i)
 
@@ -371,6 +394,14 @@ class Context:
             self.portrait = portraits.find(d.get("opponent_name"))
         import hero
         self.my_portrait = hero.portrait()      # the protagonist picked on New Game
+        self.intro_sprite = None
+        if not visible_vs_portrait(self.portrait):
+            import portraits
+            sprite = d.get("vs_sprite")
+            if sprite is None:
+                sprite = portraits.find_sprite(self.opp_name)
+            self.intro_sprite = vs_sprite_pose(sprite)
+
         import tcg_decks
         club = tcg_decks.CLUB_OF.get(self.opp_name)
         self.opp_title = club.upper() if club else d.get("title", "")
@@ -414,7 +445,10 @@ class Context:
             candidate, replaced = select(self.opp_name, level, raw, authored)
         # Reflection is a literal deck copy (or a deck selected by the player).
         # It learns the same AI and opener, but its deck is part of the puzzle.
-        if ng_plus and encounter != "reflection":
+        # ProJerry already has an authored list for each encounter and tier.
+        # Keep the opponent identity in NG+; its AI still uses NG+ behavior.
+        if ng_plus and encounter != "reflection" and not (
+                self.opp_name == "ProJerry" and (d.get("speech_profile") or "").startswith("projerry_")):
             from tcg.ng_plus_bosses import signature
             from tcg.ng_plus_decks import select as select_ng_plus
             role = d.get("speech_profile") or encounter
@@ -457,7 +491,7 @@ class Context:
         name = self.opp_name
         neo = any(name in m for m, _l in tcg_decks.NEO_CLUBS.values()) or name in getattr(tcg_decks, "FF_BASE", ())
         base_prizes = 6 if classroom_rival or name in tcg_decks.BOSSES or name.startswith("Malinda") else (4 if neo else 3)
-        self.game.prize_count = save_difficulty.duel_prize_count(level, base_prizes)
+        self.game.prize_count = save_difficulty.duel_prize_count(level, d.get("encounter_prizes", base_prizes))
         if pd is not None:
             import achievements
             self.achievement_battle=achievements.Battle(pd,self.game,self.opp_name,player_deck,opponent_deck,
@@ -1910,7 +1944,7 @@ class Context:
         flying = {id(a["card"]) for a in self.anims if a["kind"] == "tool_equip"
                   and 0 <= pygame.time.get_ticks() - a["t0"] < a["dur"]}
         # opponent
-        B.plate(s, self.layout.OPP_PLATE, self.portrait, T.clean(self.opp_name)[:10].upper(), self.opp_title, (176, 40, 56))
+        B.plate(s, self.layout.OPP_PLATE, self.portrait, T.clean(self.opp_name).upper(), self.opp_title, (176, 40, 56))
         B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
         oh = self.layout.OPP_HAND
         B.panel(s, oh)
@@ -1949,7 +1983,7 @@ class Context:
         cur = g.current
         if cur is not None and g.phase != "over":
             mine = cur.idx == 0
-            B.turn_banner(s, self.layout.TURN_Y, max(1, g.turn), "YOUR TURN" if mine else T.clean(self.opp_name)[:9].upper(), mine)
+            B.turn_banner(s, self.layout.TURN_Y, max(1, g.turn), "YOUR TURN" if mine else T.clean(self.opp_name).upper(), mine)
         if my_turn:
             only_end = all(a.kind == "end" for a in self.req.get("actions", []))
             button(s, self.layout.END_BTN, "END TURN", self.cursor == ("end",) or (only_end and (pygame.time.get_ticks() // 450) % 2 == 0),
@@ -2466,21 +2500,35 @@ class Context:
             pygame.draw.rect(s, (8, 16, 32), frame.inflate(10, 10))
             pygame.draw.rect(s, (255, 220, 120), frame.inflate(6, 6))
             pygame.draw.rect(s, (8, 16, 32), frame)
-            if img is not None:
+            sprite = getattr(self, "intro_sprite", None) if top else None
+            if sprite is not None:
+                # A colored backdrop makes the original sprite readable, rather than a dark silhouette.
+                pygame.draw.rect(s, (104, 51, 83), frame)
+                pygame.draw.rect(s, (131, 65, 99), frame.inflate(-12, -12))
+                base = frame.bottom - 16
+                pygame.draw.ellipse(s, (92, 45, 69), (frame.centerx - 44, base - 10, 88, 16))
+                s.blit(sprite, sprite.get_rect(midbottom=(frame.centerx, base)))
+            elif img is not None:
                 s.blit(pygame.transform.scale(img, frame.size), frame.topleft)
             name = T.clean(self.opp_name).upper() if top else "YOU"
             sub = self.opp_title if top else "CHALLENGER"
             tx = slot.x - 40 if top else slot.right + 40
-            if self.layout.compact:
-                name = U.fit(name, U.F40, max(80, (W - 400) // 2))
-            img_n = pygame.transform.scale2x(U.F40.render(name, False, (255, 255, 255)))
-            ink = pygame.transform.scale2x(U.F40.render(name, False, (8, 8, 20)))
-            r = img_n.get_rect(midright=(tx, y + 80)) if top else img_n.get_rect(midleft=(tx, y + 80))
-            s.blit(ink, r.move(4, 4))
-            s.blit(img_n, r)
-            if sub:
-                U.text(s, sub, (r.right if top else r.x, r.bottom + 4), U.F32, (255, 220, 120), right=top,
-                       shadow=(0, 0, 0))
+            available = (tx - off if top else W - tx + off) - 22
+            font, lines = U.name_lines(name, (U.F40, U.F32, U.F24, U.F16), available, scale=2)
+            line_height = font.get_height() * 2
+            step = max(26, round(line_height * .62))
+            r = None
+            for i, line in enumerate(lines):
+                img_n = pygame.transform.scale2x(U.render(line, font, U.WHITE))
+                ink = pygame.transform.scale2x(U.render(line, font, (8, 8, 20)))
+                cy = y + 80 + i * step - (len(lines) - 1) * step // 2
+                r = img_n.get_rect(midright=(tx, cy)) if top else img_n.get_rect(midleft=(tx, cy))
+                s.blit(ink, r.move(4, 4))
+                s.blit(img_n, r)
+            if sub and r is not None:
+                font = U.F32 if U.F32.size(sub)[0] + 3 <= available else U.F24
+                U.text(s, U.fit(sub, font, available - 3), (tx, r.bottom + (4 if len(lines) == 1 else -4)),
+                       font, (255, 220, 120), right=top, shadow=(0, 0, 0))
         if IN * 0.8 < t < OUT + 0.05:                      # VS
             v = min(1.0, (t - IN * 0.8) / 0.12)
             pop = DZ.ease_back(v)

@@ -102,6 +102,40 @@ def wrap(s, font, width):
     return lines
 
 
+def name_lines(name, fonts, width, max_lines=2, *, scale=1):
+    """Keep the complete name, wrapping at spaces before shrinking the type.
+
+    fonts lists pixel fonts largest first. Only a single unbreakable token
+    wider than the smallest font gets broken at a character boundary.
+    """
+    clean = " ".join(str(name).split())
+    if not clean:
+        return fonts[0], [""]
+    for font in fonts:
+        lines = wrap(clean, font, width // scale)
+        if len(lines) <= max_lines and all(font.size(line)[0] * scale <= width for line in lines):
+            return font, lines
+    # A very narrow layout or a long unbroken name: preserve every glyph.
+    font = fonts[-1]
+    lines, cur = [], ""
+    for word in clean.split():
+        candidate = (cur + " " + word).strip()
+        if font.size(candidate)[0] * scale <= width:
+            cur = candidate
+            continue
+        if cur:
+            lines.append(cur)
+        cur = ""
+        for ch in word:
+            if cur and font.size(cur + ch)[0] * scale > width:
+                lines.append(cur)
+                cur = ""
+            cur += ch
+    if cur:
+        lines.append(cur)
+    return font, lines
+
+
 def fit(s, font, width):
     """Cut a line to fit `width`, ending in '..' when cut."""
     if font.size(s)[0] <= width:

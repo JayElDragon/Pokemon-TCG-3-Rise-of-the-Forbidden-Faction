@@ -9,6 +9,7 @@ portrait found for each name. "Malinda (Dome)" and "Malinda (Teacher)" are Malin
 import importlib
 
 _cache = None
+_sprites = {}
 
 MODULES = ("map_npcs", "ff_base", "neo_places", "neo_clubs", "trading_post", "townsfolk", "postgame",
            "dome_midpoint", "ending")
@@ -52,23 +53,29 @@ def _build():
     except Exception:
         pass
     found = {}
+    _sprites.clear()
+
+    def read(name, cls):
+        try:
+            npc = cls()
+            pose = getattr(getattr(npc, "sprite", None), "facing_down", None)
+            if pose is not None:
+                _sprites.setdefault(name, pose)
+            return getattr(npc, "portrait", None)
+        except Exception:
+            return None
+
     # the author's own island classes (Tyler, Norton...): plain classes named after the person
     for cname, cls in vars(map_npcs).items():
         if isinstance(cls, type) and hasattr(cls, "interact_object") and not issubclass(cls, map_npcs.ClubDuellist):
-            try:
-                face = getattr(cls(), "portrait", None)
-            except Exception:
-                face = None
+            face = read(cname, cls)
             if face is not None:
                 found.setdefault(cname, face)
     for cls in _subclasses(map_npcs.ClubDuellist):
         name = getattr(cls, "name", None) or cls.__name__    # the old island classes are named after the person
         if not isinstance(name, str) or not name or found.get(name) is not None:
             continue
-        try:
-            found[name] = cls().portrait
-        except Exception:
-            found.setdefault(name, None)
+        found[name] = read(name, cls)
     return found
 
 
@@ -97,3 +104,11 @@ def find(name):
             except Exception:
                 return None
     return None
+
+
+def find_sprite(name):
+    """Standing front pose of the actual map actor, including sprite-only NPCs."""
+    global _cache
+    if _cache is None:
+        _cache = _build()
+    return _sprites.get(name) or _sprites.get(base_name(name))

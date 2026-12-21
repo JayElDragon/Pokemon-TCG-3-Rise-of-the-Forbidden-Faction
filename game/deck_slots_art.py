@@ -41,22 +41,6 @@ def flag(s,x,y,direction=1,col=P.GOLD_L):
     pygame.draw.polygon(s,col,((x,y-3),(x+direction*4,y),(x,y+3)))
 
 
-def card_icon(s,r,kind,enabled,selected):
-    panel(s,r,selected,P.NAVY if selected else P.PAPER)
-    x,y=r.center
-    fg=P.GOLD_L if selected else P.NAVY if enabled else P.GREY
-    if kind=="edit":
-        pygame.draw.line(s,fg,(x-3,y+3),(x+3,y-3),2)
-        s.set_at((x-4,y+4),fg)
-    elif kind=="copy":
-        pygame.draw.rect(s,fg,(x-4,y-4,5,6),1)
-        pygame.draw.rect(s,fg,(x-1,y-1,5,6),1)
-    else:
-        pygame.draw.rect(s,fg,(x-2,y-1,5,5),1)
-        pygame.draw.line(s,fg,(x-3,y-2),(x+3,y-2))
-        pygame.draw.line(s,fg,(x-1,y-3),(x+1,y-3))
-
-
 def dim(s):
     P.dim_background(s)
 
@@ -119,9 +103,11 @@ def draw(slots):
             n=sum(deck.values())
             txt(s,f"{n}/60",name_x,y+36,P.NAVY if n==D.DECK_SIZE else P.RED_D)
         else:
-            txt(s,"Press A to build",name_x,y+20,P.GREY_D)
-        for kind,b in D.button_rects(original).items():
-            card_icon(s,rect(b),kind,bool(deck) or kind=="edit",selection and slots.part==kind)
+            txt(s,"Tap or press A",name_x,y+20,P.GREY_D)
+        cue="Options" if deck else "Build"
+        cw=P.text_w(cue)+8
+        strip(s,(r.right-cw-5,r.bottom-12,cw,8),P.NAVY if selection else P.CREAM)
+        center(s,cue,r.right-cw//2-5,r.bottom-12,P.CREAM if selection else P.NAVY)
 
     b=rect(D.BACK)
     panel(s,b,False,P.NAVY)

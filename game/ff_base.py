@@ -371,32 +371,7 @@ GLASS = [type("FfGlass%d" % x, (Glass,), {"__init__": (lambda x: lambda self: Gl
          for x in range(1, 9)]
 
 
-class ProJerry(map_npcs.ClubDuellist):
-    """Optional postgame cameo, matching the sprite in the credits."""
-    name = "ProJerry"
-    sprite_row = 64
-    portrait_file = "projerry.png"
-    tile = (2, 5)
-    facing = "right"
-
-    def interact_object(self, inner_context):
-        map_helpers.dialogue_duel(
-            self, inner_context,
-            ["I filmed a duel with Timmy.",
-             "You'll see it as soon as I figure out how to edit out the duel."],
-            name_text=self.name, profile_image=self.portrait, duel=False)
-
-
-class ProJerryEarly(ProJerry):
-    """Meet ProJerry while the Challenge Hall is open early in the story."""
-    tile = (3, 12)
-
-    def interact_object(self, inner_context):
-        map_helpers.dialogue_duel(
-            self, inner_context,
-            ["I'm ProJerry. I film duels here.",
-             "The best ones are over before I remember to hit record."],
-            name_text=self.name, profile_image=self.portrait, duel=False)
+from projerry import ProJerry, ProJerryEarly
 
 
 class FfMirrorRoom:

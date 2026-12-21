@@ -299,6 +299,7 @@ def dialogue_duel(npc_self,inner_context,text,name_text=None,profile_image=None,
             inner_context.phase_handler.set_duel_data(
                 player_deck=dict(pd.deck), opponent_deck=opp_deck, opponent_name=name_text,
                 portrait=profile_image, difficulty=difficulty, progress=tcg_decks.progress(pd.beaten),
+                vs_sprite=getattr(getattr(npc_self, "sprite", None), "facing_down", None),
                 achievement_encounter="optional" if not club else "club",
                 **({"speech_profile": speech_profile} if speech_profile else {}))
             inner_context.phase_handler.set_game_phase("duel")

@@ -331,16 +331,34 @@ def plate(s, r, portrait, name, title, col):
     img = native_portrait(portrait)
     if img is not None:
         s.blit(img, P(r.x + 4, r.y + 4))
+    # The complete name belongs in the plate, not in a fixed ten-character slice.
+    import tcg_ui as U
     x = r.x + 32
-    text(s, name, (x, r.y), WHITE, INK)
+    width = (r.right - x - 4) * Z
+    font, lines = U.name_lines(name, (FONT, MID_FONT, SMALL_FONT), width - 2)
+    if len(lines) == 1 and font is FONT:
+        text(s, lines[0], (x, r.y), WHITE, INK)
+    else:
+        step = 20 if len(lines) <= 2 else 12
+        for i, line in enumerate(lines):
+            U.text(s, line, (P(x, r.y)[0], P(x, r.y)[1] + 1 + i * step), font, WHITE, shadow=INK)
     if title:
-        # a title too long for the plate (GRAND MASTER) uses the 1x font so it stays inside
-        small = text_w(title) > r.right - x - 10
-        w = text_w(title) / 2 if small else text_w(title)
-        rib = pygame.Rect(x, r.y + 17, round(w) + 6, 10)
-        fill(s, rib, col)
-        pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y), P(rib.right, rib.bottom)])
-        text(s, title, (rib.x + 3, rib.y + 1 if small else rib.y - 3), small=small)
+        if len(lines) == 1:
+            # Keep the existing ribbon style for short names.
+            small = text_w(title) > r.right - x - 10
+            w = text_w(title) / 2 if small else text_w(title)
+            rib = pygame.Rect(x, r.y + 17, round(w) + 6, 10)
+            fill(s, rib, col)
+            pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y),
+                                         P(rib.right, rib.bottom)])
+            text(s, title, (rib.x + 3, rib.y + 1 if small else rib.y - 3), small=small)
+        else:
+            # A small title under the second line keeps both words and the role visible.
+            label = U.fit(title, SMALL_FONT, width - 7)
+            w = (SMALL_FONT.size(label)[0] + 1) // 2 + 5
+            rib = pygame.Rect(x, r.bottom - 9, w, 7)
+            fill(s, rib, col)
+            text(s, label, (x + 2, rib.y - 1), small=True)
 
 
 def prizes(s, r, left, total=6):
@@ -452,13 +470,22 @@ def buttons(s, x, y, options, sel, active=True):
 
 def turn_banner(s, y, n, msg, mine):
     col = (40, 80, 200) if mine else (176, 40, 56)
-    w = max(58, round(text_w(msg)) + 8)
+    import tcg_ui as U
+    font, lines = U.name_lines(msg, (FONT, MID_FONT, SMALL_FONT), 330)
+    w = max(58, round(max(font.size(line)[0] for line in lines) / Z) + 8)
     fill(s, (0, y, 30 + w, 15), INK)
     fill(s, (0, y + 1, 24, 13), GOLD)
     text(s, "T%d" % n, (12, y - 1), INK, center=True)
     fill(s, (24, y + 1, w, 13), col)
     pygame.draw.polygon(s, col, [P(24 + w, y + 1), P(30 + w, y + 7), P(24 + w, y + 14)])
-    text(s, msg, (24 + w / 2, y - 1), WHITE, center=True)
+    if font is FONT and len(lines) == 1:
+        text(s, msg, (24 + w / 2, y - 1), WHITE, center=True)
+    else:
+        if len(lines) > 1:
+            font = SMALL_FONT
+        cx, cy = P(24 + w / 2, y + (1 if len(lines) > 1 else 0))
+        for i, line in enumerate(lines):
+            U.text(s, line, (cx, cy + i * 12), font, WHITE, center=True)
 
 
 def stadium(s, r, card=None, *, compact=False):

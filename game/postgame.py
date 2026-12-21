@@ -26,6 +26,7 @@ import map_helpers
 import map_npcs
 import mapinfo
 import tcg_decks
+from projerry import ProJerryClassroom
 from gauntlet import Gauntlet
 
 T = 64
@@ -144,6 +145,7 @@ VANILLICCI_LINE = ("I used to be a king, you know. Now I'm a student! Being a st
 CLASS = [
     Teacher,
     ClassroomRolando,
+    ProJerryClassroom,
     _pupil("Pupil Timmy", 13, (2, 5), "up", "Lesson one: forbidden cards are forbidden. Lesson two is probably "
                                             "the same thing, but louder.", "neo/timmy.png"),
     _pupil("Pupil Rosa", 14, (6, 5), "up", "Miss Malinda says Energy Removal is a bad word. I wrote it down "

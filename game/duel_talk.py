@@ -10,6 +10,21 @@ import random
 import tcg_decks
 
 LINES = {
+    "projerry_hall": {
+        "start": ["If you hear a beep, that's the camera. Probably."],
+        "lost_mon": ["Good shot. Bad turn for me."],
+        "took_mon": ["Tell me I had the camera pointed the right way."],
+    },
+    "projerry_mirror": {
+        "start": ["I've got two angles and one chance not to embarrass myself."],
+        "lost_mon": ["Hold that frame. I need to see what I missed."],
+        "took_mon": ["The camera got that. The mirror did, too."],
+    },
+    "projerry_classroom": {
+        "start": ["Check both Benches, class. The camera's on yours, too."],
+        "lost_mon": ["That's the turn we should talk about after this."],
+        "took_mon": ["Timmy, don't zoom in yet. Watch the next turn."],
+    },
     "rolando_first": {
         "start": ["Medals tell me you can win. I want to see how you play."],
         "lost_mon": ["All right. I gave you that opening.", "I should've checked your Bench."],

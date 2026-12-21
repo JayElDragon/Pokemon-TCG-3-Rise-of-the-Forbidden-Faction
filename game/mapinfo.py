@@ -914,7 +914,7 @@ class ChallengeHall:
             map_npcs.Pip,
             map_npcs.Valeria,
             ]
-        # ProJerry moves to Malinda's classroom entrance after the credits.
+        # This first take is at the Hall; ProJerry's later duels are postgame scenes.
         import ff_base
         if not ff_base.flag("credits_done"):
             self.npcs.append(ff_base.ProJerryEarly)
