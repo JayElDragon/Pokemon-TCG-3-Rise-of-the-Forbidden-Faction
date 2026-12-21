@@ -5,7 +5,8 @@ A 16:9 screen in three windows:
   middle - your deck: every copy as a small card, grouped Pokemon / Trainers / Energy, with the count
   right  - your cards: a grid with filter tabs (All, Pokemon, Trainer, Energy), owned and in-deck counts
 
-Pad: arrows move, A adds (list) or removes (deck), SELECT changes the filter, START saves, B leaves
+Pad: arrows move (Up from the first card row reaches types, tabs and search), A selects or edits,
+SELECT changes the category, START saves, B leaves
 (asks to save if changed). Touch: tap a card to look at it, tap it again to add / remove; the buttons do
 the rest. The rules (copy limits, exactly 60, a Basic Pokemon) are the pause menu's own."""
 import pygame
@@ -68,7 +69,9 @@ class DeckEditor:
         self.canvas = pygame.Surface((W, H)).convert()
         self.filter = 0
         self.tfilter = None          # the selected Pokemon type, independent of the Energy category
-        self.win = "list"            # which window the pad is in: "list" or "deck"
+        self.win = "list"            # deck/list or the right-hand types/tabs/search controls
+        self.fi = 0                  # focused category tab
+        self.ti = 0                  # focused Pokemon type icon
         self.li = 0                  # list cursor
         self.di = 0                  # deck cursor
         self.scroll = 0.0            # list: the first row shown, in rows (fractions too: smooth scrolling)
@@ -325,6 +328,13 @@ class DeckEditor:
                     self.add(self.list[self.li])
                 elif self.win == "deck" and self.deck:
                     self.remove(self.deck[self.di])
+                elif self.win == "tabs":
+                    self.set_filter(self.fi)
+                elif self.win == "types":
+                    self.toggle_type(self.ti)
+                elif self.win == "search":
+                    self.start_typing()
+                    return
             elif b in ("up", "down", "left", "right"):
                 self.move(b)
         btn = self.buttons()
@@ -335,6 +345,7 @@ class DeckEditor:
                 self.set_query("")
                 continue
             if hit == "search":
+                self.win = "search"
                 if not self.typing:
                     self.start_typing()
                 continue
@@ -356,10 +367,8 @@ class DeckEditor:
             elif hit and hit.startswith("f"):
                 self.set_filter(int(hit[1:]))
             elif hit and hit[0] == "t" and hit[1:].isdigit():
-                t = TYPES[int(hit[1:])]
-                self.tfilter = None if self.tfilter == t else t
                 self.win = "list"
-                self.set_filter(1)  # energy icons represent Pokemon types, not the Energy tab
+                self.toggle_type(int(hit[1:]))
             else:
                 self.tap_card(pos)
         cur = (self.list[self.li] if self.win == "list" and self.list else
@@ -530,12 +539,27 @@ class DeckEditor:
         if self.list:
             self.focus = self.list[0]
 
+    def toggle_type(self, i):
+        self.ti = i
+        t = TYPES[i]
+        self.tfilter = None if self.tfilter == t else t
+        self.set_filter(1)  # icons filter Pokemon by type, not the Energy category
+
     def move(self, b):
         audio.sfx("move")
+        if self.win in ("types", "tabs", "search"):
+            self.move_filter_cursor(b)
+            return
         if self.win == "list":
             n = len(self.list)
+            if b == "up" and self.li < LIST_COLS:
+                btn = self.buttons()
+                self.ti = self.nearest_control(btn, "t", len(TYPES), self.list_rect(self.li).centerx)
+                self.win = "types"
+                return
             if not n:
-                self.win = "deck"
+                if b == "left":
+                    self.win = "deck"
                 return
             col = self.li % LIST_COLS
             if b == "left" and col == 0:
@@ -558,6 +582,36 @@ class DeckEditor:
                 return
             step = {"left": -1, "right": 1, "up": -10, "down": 10}[b]
             self.di = max(0, min(n - 1, self.di + step))
+
+    @staticmethod
+    def nearest_control(btn, prefix, count, x):
+        return min(range(count), key=lambda i: abs(btn[prefix + str(i)].centerx - x))
+
+    def move_filter_cursor(self, b):
+        btn = self.buttons()
+        step = {"left": -1, "right": 1}.get(b, 0)
+        if self.win == "types":
+            if b == "up":
+                self.fi = self.nearest_control(btn, "f", len(FILTERS), btn["t%d" % self.ti].centerx)
+                self.win = "tabs"
+            elif b == "down":
+                x = btn["t%d" % self.ti].centerx
+                n = min(len(self.list), LIST_COLS)
+                self.li = min(range(n), key=lambda i: abs(self.list_rect(i).centerx - x)) if n else 0
+                self.keep_visible()
+                self.win = "list"
+            else:
+                self.ti = max(0, min(len(TYPES) - 1, self.ti + step))
+        elif self.win == "tabs":
+            if b == "up":
+                self.win = "search"
+            elif b == "down":
+                self.ti = self.nearest_control(btn, "t", len(TYPES), btn["f%d" % self.fi].centerx)
+                self.win = "types"
+            else:
+                self.fi = max(0, min(len(FILTERS) - 1, self.fi + step))
+        elif b == "down":
+            self.win = "tabs"
 
     def update_confirm(self, presses, taps):
         opts = self.confirm_rects()
@@ -812,13 +866,17 @@ class DeckEditor:
             pygame.draw.rect(s, (255, pulse, 60), r, 3, border_radius=4)
         hint = "A: remove   SELECT: filter   START: save" if self.win == "deck" else \
                "A: add   SELECT: filter   START: save"
-        U.text(s, U.fit("Drag cards in or out, or tap twice", F24, MID.w - 16), (MID.centerx, MID.bottom - 60), F24, DIM, center=True)
+        help_line = ("Up from cards: filters and search" if self.win in ("list", "deck") else
+                     "A: choose   Arrows: move")
+        U.text(s, U.fit(help_line, F24, MID.w - 16), (MID.centerx, MID.bottom - 60), F24, DIM, center=True)
         U.text(s, U.fit(hint, F24, MID.w - 16), (MID.centerx, MID.bottom - 32), F24, DIM, center=True)
 
     def draw_right(self, s, btn, now):
         rounded(s, RIGHT, PANEL, EDGE)
         sb = btn["search"]                           # the search bar
         rounded(s, sb, (236, 238, 248) if self.typing else (34, 42, 78), GOLD if self.typing else DIM, r=8)
+        if self.win == "search" and not self.typing:
+            pygame.draw.rect(s, GOLD, sb.inflate(4, 4), 3, border_radius=8)
         ink = (20, 24, 40) if self.typing else WHITE
         cx, cy = sb.x + 17, sb.centery - 2           # a magnifying glass
         pygame.draw.circle(s, ink if self.typing else DIM, (cx, cy), 7, 2)
@@ -846,6 +904,8 @@ class DeckEditor:
             rounded(s, r, (200, 220, 60) if on else (34, 42, 78), WHITE if on else DIM, r=8)
             U.text(s, U.fit(name, F20, r.w - 4), (r.centerx, r.y + 7), F20, (20, 24, 40) if on else WHITE,
                    center=True)
+            if self.win == "tabs" and self.fi == i:
+                pygame.draw.rect(s, GOLD, r.inflate(4, 4), 3, border_radius=8)
         for i, t in enumerate(TYPES):                   # the type row
             r = btn["t%d" % i]
             on = t == self.tfilter
@@ -856,6 +916,8 @@ class DeckEditor:
                 ic = ic.copy()
                 ic.fill((110, 110, 120), special_flags=pygame.BLEND_MULT)
             s.blit(ic, ic.get_rect(center=r.center))
+            if self.win == "types" and self.ti == i:
+                pygame.draw.rect(s, GOLD, r.inflate(4, 4), 3, border_radius=8)
         s.set_clip(self.list_clip())
         for i in self.shown():
             cid = self.list[i]

@@ -242,12 +242,12 @@ class Context:
                 round((start[1] - end[1]) * (1.0 - alpha)))
 
     def _draw_wide(self, player_offset=(0, 0)):
-        """On a screen wider than the picture: the same map and characters, wider, for the sides."""
+        """Compose once at wide resolution and reuse the center for the classic view."""
         import display
         import neo_flight
         wide = display.wide_surface()
         if wide is None:
-            return
+            return False
         extra = (wide.get_width() - display.W) // 2
         ox = self.camera.x_offset + self.camera.x_offset_offset + extra
         oy = self.camera.y_offset + self.camera.y_offset_offset
@@ -273,14 +273,17 @@ class Context:
         wide.blit(bg, (ox, oy))
         if not self.player_data.currently_greyscale:
             import map_anim
-            map_anim._tick[0] -= 1          # the same frame as the picture in the middle
             map_anim.draw(wide, self.map_holder.current_map, ox, oy)
         for npc in self.current_npcs.current_npcs:
             npc.sprite.draw(wide, ox, oy, self.inner_context)
         overworld_paths.draw_player(wide, ox, oy, self.inner_context, player_offset)
-        self.animation_manager.draw(wide, extra)
-        wide.blit(self.screen, (extra, 0), pygame.Rect(0, 0, display.W, display.H))   # what is on the picture already
+        self.screen.blit(wide, (0, 0), pygame.Rect(extra, 0, display.W, display.H))
+        self.animation_manager.draw()
+        if self.animation_manager.active_animations:
+            self.animation_manager.draw(wide, extra)
+            wide.blit(self.screen, (extra, 0))  # preserve the exact center overlay
         display.show_wide()
+        return True
 
     def _update(self, event_list, movement_ticks=1):
         self.event_list[:]=event_list
@@ -292,11 +295,6 @@ class Context:
         
         player_offset = self._player_render_offset()
         self.camera.update(player_offset)
-        self.screen.blit(self.collision_manager.background_image, (self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset))
-        if not self.player_data.currently_greyscale:
-            import map_anim
-            map_anim.draw(self.screen, self.map_holder.current_map, self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset)
-
         for npc in self.current_npcs.current_npcs:
             # NPCs walk in place, as in the original; one marked `still` (Malinda in the opening) stands still
             # (user, 2026-12-16)
@@ -307,16 +305,19 @@ class Context:
                 d = getattr(sp, "facing_direction", "down")
                 if sp.image in (getattr(sp, "walking_%s_1" % d, None), getattr(sp, "walking_%s_2" % d, None)):
                     sp.image = getattr(sp, "facing_" + d, sp.image)     # off the mid-step frame
-            npc.sprite.draw(self.screen,self.camera.x_offset+self.camera.x_offset_offset, self.camera.y_offset+self.camera.y_offset_offset,self.inner_context)
-        
         keys = pygame.key.get_pressed()
-        
         import overworld_paths
-        overworld_paths.draw_player(self.screen, self.camera.x_offset+self.camera.x_offset_offset,
-                                    self.camera.y_offset+self.camera.y_offset_offset, self.inner_context, player_offset)
-
-        self.animation_manager.draw()
-        self._draw_wide(player_offset)
+        if not self._draw_wide(player_offset):
+            ox = self.camera.x_offset + self.camera.x_offset_offset
+            oy = self.camera.y_offset + self.camera.y_offset_offset
+            self.screen.blit(self.collision_manager.background_image, (ox, oy))
+            if not self.player_data.currently_greyscale:
+                import map_anim
+                map_anim.draw(self.screen, self.map_holder.current_map, ox, oy)
+            for npc in self.current_npcs.current_npcs:
+                npc.sprite.draw(self.screen, ox, oy, self.inner_context)
+            overworld_paths.draw_player(self.screen, ox, oy, self.inner_context, player_offset)
+            self.animation_manager.draw()
 
         import neo_flight
         neo_flight.draw_world(self)      # the nightmare's cabin effect

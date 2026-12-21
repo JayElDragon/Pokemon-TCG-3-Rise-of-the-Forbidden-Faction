@@ -664,7 +664,7 @@ class PsychicClubExit(BaseExitClass):
 
 class RockClub:
     def __init__(self):
-        self.bg_image=pygame.image.load(os.path.join("assets", "maps", "rock club.png"))
+        self.bg_image=pygame.image.load(os.path.join("assets", "maps", "rock club.png")).convert()  # Fully opaque PNG: avoid alpha-blending the whole room every frame.
         self.bg_image=pygame.transform.scale(self.bg_image, (self.bg_image.get_width() * 4, self.bg_image.get_height() * 4))
 
         self.obstacles=[
@@ -912,7 +912,7 @@ class ChallengeHall:
 
         self.npcs=[
             map_npcs.Pip,
-            map_npcs.Vega,
+            map_npcs.Valeria,
             ]
         # ProJerry moves to Malinda's classroom entrance after the credits.
         import ff_base

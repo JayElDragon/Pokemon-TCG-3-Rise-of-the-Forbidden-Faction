@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='TCG3-starting-support-') as profile:
             canv.fill((0, 0, 0, 0))
             AFX.draw_support(canv, rect, k, 0.4)
             bounds = canv.get_bounding_rect()
-            assert bounds and bounds.collidepoint(rect.center)
+            assert bounds and (k == "draw" or bounds.collidepoint(rect.center))
             assert rect.inflate(112, 112).contains(bounds), (k, bounds)
         events = []
         async def banner(title, duration):

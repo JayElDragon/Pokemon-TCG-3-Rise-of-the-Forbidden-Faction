@@ -375,7 +375,7 @@ class ProJerry(map_npcs.ClubDuellist):
     """Optional postgame cameo, matching the sprite in the credits."""
     name = "ProJerry"
     sprite_row = 64
-    portrait_cell = None
+    portrait_file = "projerry.png"
     tile = (2, 5)
     facing = "right"
 
@@ -384,7 +384,7 @@ class ProJerry(map_npcs.ClubDuellist):
             self, inner_context,
             ["I filmed a duel with Timmy.",
              "You'll see it as soon as I figure out how to edit out the duel."],
-            name_text=self.name, duel=False)
+            name_text=self.name, profile_image=self.portrait, duel=False)
 
 
 class ProJerryEarly(ProJerry):
@@ -396,7 +396,7 @@ class ProJerryEarly(ProJerry):
             self, inner_context,
             ["I'm ProJerry. I film duels here.",
              "The best ones are over before I remember to hit record."],
-            name_text=self.name, duel=False)
+            name_text=self.name, profile_image=self.portrait, duel=False)
 
 
 class FfMirrorRoom:

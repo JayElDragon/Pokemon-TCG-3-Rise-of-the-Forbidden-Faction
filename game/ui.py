@@ -1,10 +1,11 @@
 import pygame
 import time
 import key_mappings
+from pixel_font import Font
 
 font_height=45
-font = pygame.font.Font("./assets/pokemon-emerald.otf", font_height)
-club_font = pygame.font.Font("./assets/pokemon-emerald.otf", 60)
+font = Font("./assets/pokemon-emerald.otf", font_height)
+club_font = Font("./assets/pokemon-emerald.otf", 60)
 
 
 white = (255, 255, 255)

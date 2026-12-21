@@ -138,6 +138,22 @@ def wide_backdrop(picture, size=(1024, 576)):
     return out
 
 
+_pixel_scale = 0
+
+
+def set_pixel_scale(mode):
+    global _pixel_scale
+    if mode != _pixel_scale:
+        _pixel_scale = mode
+        relayout()
+
+
+def _fit_scale(fit):
+    # Render assets on a 4x GBC grid; e.g. 2.25 here means 9 physical pixels
+    # per GBC pixel. Only use Fit below even the smallest whole-pixel size.
+    return int(fit * 4 + 1e-9) / 4 if _pixel_scale == 1 and fit >= 0.25 else fit
+
+
 def _canvas_layout():
     c = _state.get("canvas")
     if c is None or _state["window"] is None:
@@ -146,7 +162,7 @@ def _canvas_layout():
     cw, ch = c.get_size()
     m = eff_mode()
     room = ww if m in (0, 3) else min(ww, int(wh * (4 / 3 if m == 1 else 10 / 9)))
-    k = min(room / cw, (wh * 0.64 if m == 3 else wh) / ch)
+    k = _fit_scale(min(room / cw, (wh * 0.64 if m == 3 else wh) / ch))
     w, h = int(cw * k), int(ch * k)
     y = (wh - h) // 2
     if m == 3:
@@ -265,7 +281,9 @@ def _logical(ws):
         hd = options.VALUES.get("hdcards", 1)
     except Exception:
         hd = 1
-    if hd:          # Cards: HD - always the screen's own pixels: switching on each HD screen went black (2026-12-17)
+    # The integer option must use actual pixels, rather than applying a
+    # second fractional GPU scale to an already integer-scaled picture.
+    if _pixel_scale == 1 or (hd and _pixel_scale != 2):
         return (w, h)
     short = 576 if not VIEW else 720     # 576: the 640x576 picture fits 1:1; upright it must fit across
     if min(w, h) <= short:
@@ -479,24 +497,15 @@ def _layout():
     _state["laid_for"] = (ww, wh)
     fit = min(ww / W, wh / H)
     room = _state.get("make_room")
-    sharp = False
-    if sharp:
-        scale = max(0.25, int(fit * 4) / 4.0) if fit >= 0.25 else fit
-    else:
-        scale = fit
+    scale = _fit_scale(fit)
     w, h = int(W * scale), int(H * scale)
     if room is not None and room() and wh <= ww * 1.2 and (ww - w) / 2 < 0.14 * ww:
         # touch buttons on a screen without room beside the picture (a 4:3 tablet): shrink it
         # until the bands beside it can hold them
-        if sharp:
-            while scale > 1 and (ww - w) / 2 < 0.14 * ww:
-                scale -= 0.25
-                w, h = int(W * scale), int(H * scale)
-        else:
-            scale = min(scale, ww * 0.72 / W)
-            w, h = int(W * scale), int(H * scale)
+        scale = _fit_scale(min(scale, ww * 0.72 / W))
+        w, h = int(W * scale), int(H * scale)
     if eff_mode() == 3:              # upright on an almost square screen (a foldable): leave the buttons a third
-        scale = min(scale, wh * 0.64 / H)
+        scale = _fit_scale(min(scale, wh * 0.64 / H))
         w, h = int(W * scale), int(H * scale)
     y = (wh - h) // 2
     if (_state["portrait_top"] or eff_mode() == 3) and wh > ww * 1.2:
@@ -669,7 +678,7 @@ def handheld_geom(size=None):
 def _pic_fit(shape, size=None):
     g = handheld_geom(size)
     r = g["pic"] if g else _portrait_slot(*(size or _state["window"].get_size()))
-    k = min(r.w / shape[0], r.h / shape[1])
+    k = _fit_scale(min(r.w / shape[0], r.h / shape[1]))
     w, h = int(shape[0] * k), int(shape[1] * k)
     return pygame.Rect(r.x + (r.w - w) // 2, r.y + (r.h - h) // 2, w, h)
 
@@ -822,7 +831,13 @@ def _fps_overlay(surface):
         _fps.update(text=_fps["font"].render(label, True, (252, 246, 220)), key=key)
     text = _fps["text"]
     pad = max(3, size // 5)
-    rect = text.get_rect(topright=(surface.get_width() - 2 * pad, 2 * pad))
+    if ANDROID:
+        # Use physical window coordinates, after any software rotation. Top
+        # center and a vertical inset avoid both corner masks and punch holes.
+        w, h = surface.get_size()
+        rect = text.get_rect(midtop=(w // 2, max(3 * pad, round(min(w, h) * 0.065))))
+    else:
+        rect = text.get_rect(topright=(surface.get_width() - 2 * pad, 2 * pad))
     pygame.draw.rect(surface, (20, 17, 31), rect.inflate(2 * pad, pad), border_radius=pad)
     surface.blit(text, rect)
 

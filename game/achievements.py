@@ -20,6 +20,8 @@ DIFFICULTIES = ("easy", "normal", "hard", "veryhard", "imakooky")
 NEO_SETS = ("neo1", "neo2", "neo3", "neo4")
 TROPHY_FILE = ".pokemon_tcg_gb3_achievements.json"
 COMPLETIONIST = 102
+CRY_BABY, FORFEITS_NEEDED = 103, 11
+FORFEIT_FLAG = "confirmed_forfeits"
 STATE = None
 PATH = None
 PENDING = []
@@ -240,6 +242,17 @@ def set_progress(pd, n, value, goal, notify=True):
             DIRTY = True
 
 
+def confirmed_forfeit(pd):
+    """Count one accepted surrender, never opening or cancelling the menu."""
+    if pd is None:
+        return
+    flags = pd.event_flags
+    count = int(flags.get(FORFEIT_FLAG, 0) or 0) + 1
+    flags[FORFEIT_FLAG] = count
+    set_progress(pd, CRY_BABY, count, FORFEITS_NEEDED)
+    flush()
+
+
 @lru_cache(maxsize=1)
 def collection_sets():
     import tcg_decks as D
@@ -409,6 +422,9 @@ def sync(pd, notify=True):
     set_progress(pd, 101, sum(bool(pd.event_flags.get(flag)) for flag in JAY_GIFTS.values()),
                  len(JAY_GIFTS), notify)
     charity_progress(pd, notify=notify)
+    forfeits = pd.event_flags.get(FORFEIT_FLAG, 0)
+    if forfeits:
+        set_progress(pd, CRY_BABY, forfeits, FORFEITS_NEEDED, notify)
     check_completionist(notify)
     flush()
 

@@ -9,11 +9,13 @@ import os
 
 import pygame
 
+from pixel_font import Font
+
 Z = 2
 A = "assets"
-FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 32)
-SMALL_FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 16)
-MID_FONT = pygame.font.Font(os.path.join(A, "pokemon-emerald.otf"), 24)    # the duel's messages
+FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 32)
+SMALL_FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 16)
+MID_FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 24)    # the duel's messages
 
 INK = (8, 16, 32)
 WHITE = (248, 248, 240)
@@ -354,6 +356,10 @@ def prizes(s, r, left, total=6):
 
 def prize_slot(r, i):
     r = pygame.Rect(r)
+    if r.w < 88 or r.h < 78:
+        step = (r.w - 8) // 3
+        row = (r.h - 13) // 2
+        return pygame.Rect(r.x + 4 + (i % 3) * step, r.y + 11 + (i // 3) * row, step - 2, row - 2)
     return pygame.Rect(r.x + 4 + (i % 3) * 28, r.y + 11 + (i // 3) * 33, 24, 31)
 
 
@@ -371,7 +377,7 @@ def bench_slot_rect(r, i):
     """Bench slot i of a bench panel r (board units)."""
     r = pygame.Rect(r)
     if r.h > 80:                     # a 3 + 2 grid beside the Active Pokemon (the 16:9 board)
-        w, h = 40, 50
+        w, h = min(40, (r.w - 12) // 3), (50 if r.h >= 112 else (r.h - 16) // 2)
         sx = (r.w - 3 * w) // 4
         return pygame.Rect(r.x + sx + (i % 3) * (w + sx), r.y + 6 + (i // 3) * (h + 6), w, h)
     w, h, step = 28, 40, 46
@@ -382,8 +388,11 @@ def piles(s, r, deck, discard):
     r = pygame.Rect(r)
     panel(s, r)
     d, q = pile_rects(r)
-    text(s, "Deck", (d.centerx, r.y + 1), LABEL, center=True)
-    text(s, "Disc", (q.centerx, r.y + 1), LABEL, center=True)
+    # Narrow portrait piles still fit the full label without touching the deck label.
+    small = text_w("Discard") > r.w / 2 - 2
+    y = r.y + (4 if small else 1)
+    text(s, "Deck", (d.centerx, y), LABEL, center=True, small=small)
+    text(s, "Discard", (q.centerx, y), LABEL, center=True, small=small)
     if deck:
         for i in (2, 1):
             fill(s, d.move(i, -i), INK)

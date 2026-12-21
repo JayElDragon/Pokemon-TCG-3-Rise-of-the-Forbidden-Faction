@@ -404,8 +404,8 @@ class PauseMenu:
 
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
-                    ("text", "Text speed"), ("duel", "Duel speed"),
-                    ("screen", "Screen"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
+                    ("text", "Text speed"), ("bold_text", "Text weight"), ("duel", "Duel speed"),
+                    ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("touchedit", "Edit touch pad")]
     ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
 
@@ -429,6 +429,7 @@ class PauseMenu:
         "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
         "trophy_alerts": "Show the trophy pop-up and play its jingle. Off still unlocks and saves trophies.",
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
+        "bold_text": "Bold thickens the pixel text for smaller screens without changing its size.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
                   "Game Boy Color picture alone. Use View to switch the layout on Android.",
@@ -436,7 +437,8 @@ class PauseMenu:
                    "for a smoother game on slower phones.",
         "orient": "Lock the Android view. Horizontal stays sideways. Vertical stays upright.",
         "portrait_size": "Resize the game picture in Vertical view. Left/Right previews it live. No stretching.",
-        "fps": "Show the measured frames per second in the top-right corner.",
+        "pixel_scale": "Integer keeps pixels uniform. Fit fills the screen. Fast lowers render resolution on Android.",
+        "fps": "Show measured frames per second away from rounded screen corners.",
         "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
                  "Off: never.",
         "touchedit": "Move the buttons on the screen, change their size and how see-through they are.",

@@ -835,7 +835,13 @@ def story_npc(name, sprite_row, portrait_cell, tile, facing, talk, sheet="GB2", 
 
 # Challenge Hall
 Pip = story_npc("Pip", 77, (1, 0), (7, 9), "down", "cup_host", portrait_file="pip.png")
-Vega = story_npc("Vega", 19, (1, 3), (8, 4), "left", "cup_champion", sheet="GB3")
+class Valeria(story_npc("Valeria", 0, None, (8, 4), "left", "cup_champion",
+                        portrait_file="valeria.png")):
+    sprite_sheet = ("neo", "valeria")
+
+    def __init__(self):
+        super().__init__()
+        self.sprite.still = True  # the provided sheet has four standing views
 
 # Pokemon Dome
 class DomeGuard(story_npc("Dome Guard", 95, None, (3, 1), "down", "dome_guard")):

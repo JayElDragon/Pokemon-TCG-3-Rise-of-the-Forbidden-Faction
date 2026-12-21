@@ -82,12 +82,36 @@ from pack_art import pack_art, pick_pack, set_pack_art  # noqa: E402
 import tcg_decks  # noqa: E402
 
 
+BOX_SKIP_LABEL = "Enter / START: Skip"
+
+def box_skip_rect(height, canvas_width=None):
+    from opening_canvas import width
+    if canvas_width is None:
+        canvas_width = width() * 4
+    w = U.F24.size(BOX_SKIP_LABEL)[0] + 28
+    return pygame.Rect(canvas_width - w - 12, height - 48, w, 36)
+
+
+def draw_box_skip(s):
+    r = box_skip_rect(s.get_height(), s.get_width())
+    pygame.draw.rect(s, B.INK, r)
+    pygame.draw.rect(s, B.GOLD, r, 2)
+    label = U.F24.render(BOX_SKIP_LABEL, False, B.WHITE)
+    s.blit(label, label.get_rect(center=r.center))
+
+
 class BoosterOpening:
-    def __init__(self, screen, packs, new_ids=(), typ=None):
+    def __init__(self, screen, packs, new_ids=(), typ=None, *, fixed_canvas=False):
         self.screen = screen
-        self.viewport = Viewport(screen)
+        self.viewport = Viewport(screen, fixed_canvas=fixed_canvas)
         self.packs = [list(p) for p in packs]
-        self.new = set(new_ids)
+        # A box grants all packs together, but only the first copy is new.
+        self.first_new_pack = {}
+        new_ids = set(new_ids)
+        for i, pack in enumerate(self.packs):
+            for cid in pack:
+                if cid in new_ids:
+                    self.first_new_pack.setdefault(cid, i)
         self.fixed_type = typ
         self.input = U.Input()
         self.backdrop = None
@@ -106,6 +130,12 @@ class BoosterOpening:
         # Pokemon first, the rare ones last: the best is turned over at the end
         self.cards.sort(key=lambda c: (CARDS[c].kind != "pokemon", holo(c)))
         self.cards.sort(key=lambda c: (tier(c), holo(c)))
+        pending = {cid for cid in self.cards if self.first_new_pack.get(cid) == i}
+        self.new_slots = set()
+        for k, cid in enumerate(self.cards):
+            if cid in pending:
+                self.new_slots.add(k)
+                pending.remove(cid)
         self.best = tier(self.cards[-1]) if self.cards else 0
         self.torn = False           # the player tears the top off: a swipe across it, a tap on it, or A
         self.tear = 0.0
@@ -191,8 +221,7 @@ class BoosterOpening:
         return 344 + self._extra()*3//4 + col * (THUMB[0] + 8), 52 + row * (THUMB[1] + 12)
 
     def _extra(self):
-        from opening_canvas import width
-        return width()*4-640
+        return self.viewport.width() - 640
 
     def pack_x(self):
         return 168 + self._extra()//4
@@ -203,7 +232,8 @@ class BoosterOpening:
             return
         self.viewport.freeze(self.backdrop)
         presses, taps = self.input.read(event_list)
-        if "start" in presses and len(self.packs) > 1:
+        if len(self.packs) > 1 and ("start" in presses or
+                any(box_skip_rect(self.screen.get_height(), self.viewport.width()).collidepoint(pos) for pos in taps)):
             # a whole box: START skips the packs still to open (their cards are already yours)
             audio.sfx("back")
             self.done = True
@@ -385,6 +415,8 @@ class BoosterOpening:
         B.text(s, title, (s.get_width()//4, 6), B.GOLD, shadow=B.INK, center=True)
         if t >= browse:
             self.draw_browse(s, t)
+        if len(self.packs) > 1:
+            draw_box_skip(s)
 
     def draw_tear_hint(self, s, r, top, t):
         """The lifted part of the torn top, a dotted tear line, and a hand-drawn arrow sliding along."""
@@ -502,7 +534,7 @@ class BoosterOpening:
         if allow_hd and width == tw and not holo(cid):          # turned over: HD (the shiny ones keep their sweep)
             import display
             over = []
-            if cid in self.new:
+            if k in self.new_slots:
                 tag_w = U.F24.size("NEW")[0]
                 over = [pygame.Rect(x + width - tag_w - 10, y - 12, tag_w + 8, 22).inflate(4, 4)]
             display.hd_card(face, pygame.Rect(x, y, width, th), surf=s, over=over)
@@ -518,7 +550,7 @@ class BoosterOpening:
                 for sx, sy in ((x + 10, y + 14), (x + width - 16, y + th - 30)):
                     pygame.draw.line(s, (255, 255, 224), (sx - 5, sy), (sx + 5, sy), 2)
                     pygame.draw.line(s, (255, 255, 224), (sx, sy - 5), (sx, sy + 5), 2)
-        if cid in self.new and width > tw * 0.7:
+        if k in self.new_slots and width > tw * 0.7:
             tag = U.F24.render("NEW", False, B.INK)
             r = pygame.Rect(x + width - tag.get_width() - 10, y - 12, tag.get_width() + 8, 22)
             pygame.draw.rect(s, B.INK, r.inflate(4, 4))
@@ -544,7 +576,7 @@ class BoosterOpening:
                 a = int(80 * (1 - abs(i) / 26))
                 pygame.draw.line(band, (255, 255, 255, a), (p + i, 0), (p + i - 110, BIG[1]))
             s.blit(band, (bx, by))
-        if cid in self.new:
+        if self.sel in self.new_slots:
             tag = B.FONT.render("NEW!", False, B.INK)
             r = pygame.Rect(bx + BIG[0] - tag.get_width() - 4, by - 18, tag.get_width() + 16, 36)
             pygame.draw.rect(s, B.INK, r.inflate(4, 4))
@@ -565,21 +597,24 @@ class BoosterOpening:
         s.blit(hint, (300 + offset - hint.get_width(), 538))  # inside the info panel, not over the last row
 
 
-def reward_opening(ic, packs, *, count_as_pack=True):
+def reward_opening(ic, packs, *, count_as_pack=True, canvas=None):
     """Grant now, before the caller saves; the opening only reveals the reward."""
     pd = ic.player_data
     packs = [list(p) for p in packs]
-    new = {cid for p in packs for cid in p} - set(pd.card_pool)
+    from tcg.cards import JAY_GIFTS
+    new = {cid for p in packs for cid in p
+           if pd.card_pool.get(cid, 0) <= 0 and cid not in JAY_GIFTS}
     for p in packs:
         pd.add_cards(p)
     def make():
-        opening = BoosterOpening(ic.screen, packs, new)
+        opening = BoosterOpening(ic.screen if canvas is None else canvas, packs, new,
+                                 fixed_canvas=canvas is not None)
         if count_as_pack:
             opening.achievement_pd = pd
         return opening
     return make
 
 
-def open_packs(ic, packs):
+def open_packs(ic, packs, *, canvas=None):
     """Grant and display a purchase."""
-    return reward_opening(ic, packs)()
+    return reward_opening(ic, packs, canvas=canvas)()

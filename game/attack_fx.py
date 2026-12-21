@@ -90,13 +90,16 @@ def support_kind(atk):
         return "guard"
     if keys <= {"discard", "attachFromDiscard", "searchAttach", "searchEnergy", "flipRecoverEnergy"}:
         return "charge"
+    if keys & {"draw", "flipDraw"} and keys <= {"discard", "draw", "flipDraw"}:
+        return "draw"
     if keys <= {"discard", "callFamily", "callFriend", "draw", "flipDraw", "handReset", "helpingHand", "shuffleSelf"} or x == "callType":
         return "setup"
     return None
 
 
 SUPPORT_COLORS = {"heal": (116, 255, 168), "guard": (116, 216, 255),
-                  "charge": (255, 190, 88), "setup": (204, 157, 255)}
+                  "charge": (255, 190, 88), "setup": (204, 157, 255),
+                  "draw": (240, 211, 120)}
 
 
 def draw_support(screen, rect, kind, k):
@@ -105,6 +108,22 @@ def draw_support(screen, rect, kind, k):
     color = SUPPORT_COLORS[kind]
     pad = 56
     layer = pygame.Surface((r.w + 2 * pad, r.h + 2 * pad), pygame.SRCALPHA)
+    if kind == "draw":
+        # A card lifts next to its caster instead of lunging toward the rival.
+        # It is a cue, not a preview of which card was drawn.
+        lift = 1 - (1 - k) ** 2
+        alpha = round(255 * max(0, min(1, k * 8, (1 - k) * 5)))
+        x = min(layer.get_width() - 24, pad + r.w - 9 + round(12 * lift))
+        y = pad + r.h // 2 - 10 - round(32 * lift)
+        card = pygame.Rect(x, y, 21, 28)
+        pygame.draw.rect(layer, (19, 27, 55, alpha), card.inflate(4, 4))
+        pygame.draw.rect(layer, (*color, alpha), card)
+        pygame.draw.rect(layer, (62, 94, 160, alpha), card.inflate(-6, -6))
+        cx, cy = card.center
+        pygame.draw.rect(layer, (233, 243, 255, alpha), (cx - 4, cy - 1, 9, 3))
+        pygame.draw.rect(layer, (233, 243, 255, alpha), (cx - 1, cy - 4, 3, 9))
+        screen.blit(layer, layer.get_rect(center=r.center))
+        return
     cx, cy = layer.get_rect().center
     fade = max(0, min(1, k * 7, (1 - k) * 4))
     for j in range(3):

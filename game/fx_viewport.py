@@ -11,8 +11,9 @@ def expanded():
 
 
 class Viewport:
-    def __init__(self, screen):
+    def __init__(self, screen, *, fixed_canvas=False):
         self.screen = screen
+        self.fixed_canvas = fixed_canvas
         self.source = None
         self._background = None
         self._canvas = None
@@ -22,15 +23,18 @@ class Viewport:
             self.source = (backdrop.copy() if backdrop is not None else
                            display.wide_backdrop(self.screen, (1024, self.screen.get_height())))
 
+    def width(self):
+        return self.screen.get_width() if self.fixed_canvas else opening_canvas.width() * 4
+
     def layer(self, backdrop=None):
         self.freeze(backdrop)
-        w,h = opening_canvas.width()*4, self.screen.get_height()
+        w, h = self.width(), self.screen.get_height()
         if self._background is None or self._background.get_size() != (w,h):
             self._background = pygame.Surface((w,h)).convert()
             self._background.fill(display.BORDER)
             self._background.blit(self.source, ((w-self.source.get_width())//2, (h-self.source.get_height())//2))
             self._canvas = pygame.Surface((w,h)).convert() if w != self.screen.get_width() else self.screen
-        if self._canvas is not self.screen:
+        if self.fixed_canvas or self._canvas is not self.screen:
             display.want_canvas(self._canvas)
         return self._canvas, self._background
 

@@ -14,6 +14,7 @@ import random
 import pygame
 
 import audio
+from booster_fx import box_skip_rect, draw_box_skip
 from fx_viewport import Viewport, reach
 import board_gbc as B
 import tcg_ui as U
@@ -63,9 +64,9 @@ def label(s, text, center, col=B.GOLD):
 
 
 class _Skippable:
-    def __init__(self, screen):
+    def __init__(self, screen, *, fixed_canvas=False):
         self.screen = screen
-        self.viewport = Viewport(screen)
+        self.viewport = Viewport(screen, fixed_canvas=fixed_canvas)
         self.input = U.Input()
         self.backdrop = None
         self.t0 = None
@@ -88,7 +89,7 @@ class BoxOpening(_Skippable):
     T_DROP, T_SHAKE, T_LID, T_BURST, T_HOLD = 520, 300, 600, 1100, 500     # T_SHAKE: it settles
 
     def __init__(self, screen, set_id, opening):
-        super().__init__(screen)
+        super().__init__(screen, fixed_canvas=opening.viewport.fixed_canvas)
         import pack_art
         packs = pack_art.set_pack_sprites(set_id, 1)
         self.box = pack_art.set_box_sprite(set_id) or pack_art.set_pack_sprites(set_id)[0]
@@ -135,7 +136,8 @@ class BoxOpening(_Skippable):
         self.begin()
         presses, taps = self.input.read(event_list)
         t = super().elapsed()
-        if "start" in presses:          # START skips the animation, not the earned trophy
+        if "start" in presses or any(box_skip_rect(self.screen.get_height(), self.viewport.width()).collidepoint(pos) for pos in taps):
+            # Skip the animation, not the earned trophy or awarded cards.
             self.mark_box_opened()
             audio.sfx("back")
             audio.end_jingle("booster")
@@ -238,6 +240,7 @@ class BoxOpening(_Skippable):
                      (255, 255, 255) if k % 2 else B.GOLD)
         if t >= d4 - 200:
             label(s, "%d PACKS!" % len(self.opening.packs), (cx, 520))
+        draw_box_skip(s)
 
 
 # ---------------------------------------------------------------- medals, cup and crown

@@ -164,7 +164,7 @@ BOOKS = {
     "top": ("Rows and rows of card catalogues. One volume is open:", TIPS),
     "left": ("A shelf of duelling guides. You flip one open:", TIPS),
     "right": ("Old island newspapers. One headline catches your eye:", [
-        "\"CHALLENGE CUP: VEGA WINS AGAIN! Three years in a row!\"",
+        "\"CHALLENGE CUP: VALERIA WINS AGAIN! Three years in a row!\"",
         "\"POKEMON DOME GRAND MASTERS: Who can climb the Dome stairs?\"",
         "\"HOODED STRANGERS SEEN AT NIGHT. Card shops report missing rare cards.\"",
         "\"AIRPORT CLOSED UNTIL FURTHER NOTICE.\"",

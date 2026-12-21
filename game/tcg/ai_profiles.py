@@ -30,7 +30,7 @@ NAMED_STYLE = {
     "Midnight": "control", "J.A.": "aggressive",
     "Scarlet": "aggressive", "Ivy": "control", "Gorman": "defensive", "Silas": "combo",
     "Krona": "aggressive", "Merle": "defensive", "Lucky": "risk", "Maggus": "strategist",
-    "Vega": "strategist", "Celeste": "strategist", "Rolando": "balanced",
+    "Valeria": "strategist", "Celeste": "strategist", "Rolando": "balanced",
     "Imakooky?": "risk", "Jumbo Stevo": "defensive", "Pip": "risk", "Dome Master Pip": "risk",
 }
 

@@ -814,5 +814,13 @@
     "category": "Deck & Difficulty",
     "secret": false,
     "requirement": "Beat all duelists. Collect all cards. Earn all other trophies."
+  },
+  {
+    "id": 103,
+    "name": "Cry Baby",
+    "rarity": "UNCOMMON",
+    "category": "Duels",
+    "secret": false,
+    "requirement": "Forfeit 11 duels in a single save file."
   }
 ]

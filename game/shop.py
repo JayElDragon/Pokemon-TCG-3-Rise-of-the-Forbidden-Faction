@@ -80,15 +80,16 @@ def lounge_clerk(npc, ic):
             "20% off, packs and boxes alike.")
     else:
         say("Welcome back to the %s Club lounge! You have %s." % (npc.club, coins_text(pd.coins)))
-    g.steps.append(("overlay", lambda: Shop(ic, name)))
+    g.steps.append(("overlay", lambda: Shop(ic, name, counter_label="CLUB COUNTER")))
     g.steps.append(g.say("Good luck in there! The club's duellists are waiting.", name, portrait))
     g.start(npc)
     return g
 
 
 class Shop:
-    def __init__(self, ic, clerk_name=None):
+    def __init__(self, ic, clerk_name=None, *, counter_label="AIRPORT COUNTER"):
         self.clerk_name = clerk_name or CLERK
+        self.counter_label = counter_label
         self.ic = ic
         self.pd = ic.player_data
         self.picture = ic.screen
@@ -225,11 +226,12 @@ class Shop:
         import achievements
         achievements.bought(self.pd, cost, what)
         audio.jingle("booster")
-        self.opening = booster_fx.open_packs(self.ic, packs)
+        # Keep the same canvas, scale and virtual button geometry throughout a purchase.
+        self.opening = booster_fx.open_packs(self.ic, packs, canvas=self.canvas)
         self.opening.viewport.freeze(self.canvas)
         if what == "box":            # the box drops in and bursts open first (reward_fx)
             import reward_fx
-            self.opening = reward_fx.BoxOpening(self.picture, self.set_id, self.opening)
+            self.opening = reward_fx.BoxOpening(self.canvas, self.set_id, self.opening)
             self.opening.viewport.freeze(self.canvas)
         map_helpers.autosave(self.ic)
         self.mode = "opening"
@@ -254,7 +256,7 @@ class Shop:
     def draw_header(self, s):
         frame(s, HEAD)
         title_w = U.text(s, "CARD SHOP", (HEAD.x + 18, HEAD.y + 5), U.F40, GOLD, shadow=INK)
-        U.text(s, "AIRPORT COUNTER", (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
+        U.text(s, self.counter_label, (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
         w = U.text(s, "{:,}".format(self.pd.coins), (HEAD.right - 18, HEAD.y + 10), U.F32, WHITE, right=True)
         s.blit(coin(24), (HEAD.right - 18 - w - 32, HEAD.y + 16))
 

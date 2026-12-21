@@ -319,11 +319,10 @@ MASTERS = {master: club for club, (_m, master) in CLUBS.items()}
 # ---------------------------------------------------------------- Challenge Hall and Pokemon Dome
 # The Challenge Cup: two rounds against club members, then the reigning Cup champion.
 # The Pokemon Dome: four Grand Masters in a row, then the island's Champion.
+from tcg.valeria_deck import deck as valeria_deck
+CUP_CHAMPION = "Valeria"
 NPC_DECKS.update({
-    "Vega": ("hard", {
-        "Eevee": 4, "Vaporeon": 2, "Pidgey": 3, "Pidgeotto": 2, "Kangaskhan": 2, "Chansey": 1, "Lapras": 2,
-        "Bill": 4, "PlusPower": 2, "Super Potion": 2, "Switch": 2, "Energy Retrieval": 2, "Poké Ball": 2,
-        "Water Energy": 26, "Double Colorless Energy": 4}),
+    CUP_CHAMPION: ("hard", valeria_deck("normal")),
     "Scarlet": ("hard", {
         "Charmander": 4, "Charmeleon": 3, "Charizard": 2, "Magmar": 2, "Machop": 4, "Machoke": 3, "Hitmonchan": 2,
         "Bill": 4, "PlusPower": 3, "Super Potion": 2, "Switch": 2, "Energy Retrieval": 2,
@@ -360,7 +359,6 @@ NPC_DECKS.update({
         "Potion": 4, "Bill": 2,
         "Grass Energy": 35}),
 })
-CUP_CHAMPION = "Vega"
 CUP_MEDALS = 2          # medals needed to enter the Challenge Cup
 GRAND_MASTERS = ("Scarlet", "Ivy", "Gorman", "Silas")
 CHAMPION = "Celeste"
@@ -988,6 +986,8 @@ _MASON_WATER_VERY_HARD = {
 
 def story_deck_override(name, level, raw, encounter):
     """Replace only the tested authored encounters, never a custom deck."""
+    if name == CUP_CHAMPION and raw == NPC_DECKS[CUP_CHAMPION][1]:
+        return valeria_deck(level)
     if level == "veryhard":
         if name == "Rolando" and raw == RIVAL_DECKS[1][1]:
             return dict(_ROLANDO_2_VERY_HARD)

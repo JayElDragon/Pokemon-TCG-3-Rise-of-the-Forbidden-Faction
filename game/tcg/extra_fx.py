@@ -237,6 +237,11 @@ async def pre(g, p, o, a, atk, ctx):
     x = fx.x
     if x == "coin":
         h, t = fx.heads or Obj(), fx.tails or Obj()
+        if (h.status or t.status) and (set(h) | set(t)) <= {"status", "poison"}:
+            # This coin cannot change damage (e.g. Triple Poison). Resolve it only
+            # after finding out whether the defender survived the actual hit.
+            ctx.status_only_coin = True
+            return True
         ctx.heads = await g.flip("attack", {"atk": atk.name}, [label(h, a), label(t, a)])
         side = h if ctx.heads else t
         if side.plus:
@@ -428,8 +433,12 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
     fx = atk.fx
     x = fx.x
     if x == "coin":
-        side = (fx.heads if ctx.heads else fx.tails) or Obj()
-        await act(g, p, o, a, d, atk, side)
+        if not ctx.status_only_coin or alive(g, o, d):
+            if ctx.status_only_coin:
+                h, t = fx.heads or Obj(), fx.tails or Obj()
+                ctx.heads = await g.flip("attack", {"atk": atk.name}, [label(h, a), label(t, a)])
+            side = (fx.heads if ctx.heads else fx.tails) or Obj()
+            await act(g, p, o, a, d, atk, side)
         if fx.rest:
             a.effects.cantAttack = Obj(expires=g.turn + 2)
             g.log("log.x.cantAttack", {"m": a.name}, "status")
@@ -604,7 +613,7 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
             if heads and m.damage:
                 await g.heal(m, 10 * heads)
     elif x == "anyHeadsStatus":
-        if await flips(g, atk, 2, O("status", {"s": E().ST(fx.s)}), O("nothing")) and alive(g, o, d):
+        if alive(g, o, d) and await flips(g, atk, 2, O("status", {"s": E().ST(fx.s)}), O("nothing")):
             g.apply_status(d, fx.s)
     elif x == "restNext":
         a.effects.cantAttack = Obj(expires=g.turn + 2)
@@ -785,7 +794,7 @@ async def act(g, p, o, a, d, atk, side):
             o.deck.append(c)
             g.log("log.x.toTop", {"c": E().C(c), "P": E().PL(o)})
     if side.flipToAttack and alive(g, o, d):
-        d.effects.sandAttack = Obj(on=True)
+        d.effects.sandAttack = Obj(on=True, cause=atk.name)
         g.log("log.x.flipToAttack", {"m": d.name}, "status")
     if side.grow and alive(g, p, a):
         a.effects.maxHp = Obj(n=side.grow)

@@ -232,16 +232,16 @@ async def main():
     await drive(lambda n: "win", shots={3: "cup_rules", 4: "cup_choice", 6: "cup_round1", 7: "cup_round1_rival",
                                          16: "cup_final", 17: "cup_vega", 20: "cup_won", 22: "cup_prize"})
     print("cup duels:", seen["duels"])
-    assert len(seen["duels"]) == 3 and seen["duels"][-1] == "Vega", seen["duels"]
+    assert len(seen["duels"]) == 3 and seen["duels"][-1] == "Valeria", seen["duels"]
     assert pd.event_flags.get("cup_wins") == 1
     seen["duels"].clear()
     pip.interact_object(ic)
     await drive(lambda n: "lose" if len(seen["duels"]) == 2 else "win", shots={12: "cup_lost"})
     assert len(seen["duels"]) == 2, seen["duels"]
     assert pd.event_flags.get("cup_wins") == 1
-    vega = npc("Vega")
-    pc.rect.x, pc.rect.y = vega.rect.x - 64, vega.rect.y
-    vega.interact_object(ic)
+    valeria = npc("Valeria")
+    pc.rect.x, pc.rect.y = valeria.rect.x - 64, valeria.rect.y
+    valeria.interact_object(ic)
     await drive(lambda n: "win", shots={1: "vega_talk"})
 
     # 3. the Pokemon Dome

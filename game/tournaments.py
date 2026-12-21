@@ -96,14 +96,13 @@ def cup_host(npc, ic):
             final = i == len(rivals) - 1
             if final:
                 if wins:
-                    opener = "I've had time to think about our last final. Let's see if I learned anything."
-                    won = "You held on to the Cup. I'll be back for it."
-                    title = "The final! Back for another shot at the Cup... VEGA!"
+                    opener = "I watched our last match again. I know where I went wrong. Let's see if you do."
+                    won = "Good call holding that last card. I won't give you that opening next time."
+                    title = "The final! Back for another shot at the Cup... VALERIA!"
                 else:
-                    opener = ("So you're the one everybody's talking about. I've held this Cup for three years. "
-                              "Let's see if you can take it from me!")
-                    won = "...Unbelievable. The Cup is yours. Hold it high, you earned it!"
-                    title = "The final! Defending the Cup for the fourth year... VEGA!"
+                    opener = "Two rounds down. I watched both. You don't waste a turn. Neither do I."
+                    won = "I thought I had you on that last turn. Nice play. The Cup's yours."
+                    title = "The final! Three-time champion VALERIA!"
             else:
                 opener = "Good luck out there! But not too much luck, okay?"
                 won = "You're really good! Win the whole thing!"
@@ -137,10 +136,10 @@ def cup_host(npc, ic):
 def cup_champion(npc, ic):
     g = Gauntlet(ic)
     wins = ic.player_data.event_flags.get("cup_wins", 0)
-    line = ("I'm Vega, three-time Challenge Cup champion. Talk to Pip to enter. If you win two rounds, "
-            "I'll be waiting for you in the final." if not wins else
-            "You beat me fair and square. I'm training every day for our next final!")
-    g.steps.append(g.say(line, "Vega", npc.portrait))
+    line = ("I'm Valeria. Pip handles sign-ups. Win two rounds and we'll play in the final."
+            if not wins else
+            "Pip keeps asking when I'm taking the Cup back. I told him to put my name down and find out.")
+    g.steps.append(g.say(line, npc.name, npc.portrait))
     g.start(npc)
 
 

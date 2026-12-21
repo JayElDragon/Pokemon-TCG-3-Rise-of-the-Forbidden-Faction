@@ -194,6 +194,10 @@ class PlayerData:
         marks = [(list(m)[:2] if m else None) for m in (d.get("marks") or [])][:4]
         self.deck_marks = marks + [None for _ in range(4 - len(marks))]
         self.beaten = d.get("beaten", {})
+        if "Vega" in self.beaten:  # name used by older saves for the Cup champion
+            from tcg_decks import CUP_CHAMPION
+            legacy_wins = self.beaten.pop("Vega")
+            self.beaten[CUP_CHAMPION] = max(self.beaten.get(CUP_CHAMPION, 0), legacy_wins)
         self.coins = d.get("coins", 0)
         if not d.get("flags", {}).get("coins_x10"):        # the economy went x10 (2026-12-16): old saves too
             self.coins *= 10

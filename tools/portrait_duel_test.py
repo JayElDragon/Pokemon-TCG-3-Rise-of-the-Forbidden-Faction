@@ -1,0 +1,85 @@
+import asyncio,os,sys,tempfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+dest=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else None
+if dest:
+ dest.mkdir(parents=True,exist_ok=True)
+profile=tempfile.TemporaryDirectory(prefix="TCG3-portrait-duel-")
+os.environ.update(SDL_VIDEODRIVER="dummy",SDL_AUDIODRIVER="dummy",ANDROID_PRIVATE=profile.name)
+os.chdir(ROOT/"game");sys.path.insert(0,os.getcwd())
+import pygame
+pygame.init()
+import board_gbc as B
+import duel,display,tcg_decks as decks
+from types import SimpleNamespace
+from tcg.engine import Mon,make_card
+from tcg.cards import BY_NAME
+logical=pygame.display.set_mode((1080,2400))
+display._state.update(window=logical,surface=pygame.Surface((640,576)).convert())
+def make(name):
+ return Mon(make_card(BY_NAME[name]),1)
+def check_rect(r,size):
+ assert pygame.Rect((0,0),size).contains(B.R(r)),(r,size)
+async def main():
+ cases=[(True,2,(640,576)),(True,1,(768,576)),(True,0,(1024,576)),(False,2,(1024,576))]
+ for portrait,mode,size in cases:
+  display.ANDROID=True
+  display.VIEW=int(portrait)
+  display.set_screen_mode(mode)
+  display._layout()
+  ph=SimpleNamespace(duel={'opponent_name':'Rolando','player_deck':decks.STARTERS['fire'][1],'opponent_deck':decks.RIVAL_DECKS[0][1]})
+  ctx=duel.Context(display._state['surface'],ph)
+  ctx.start()
+  ctx.task.cancel()
+  assert ctx.canvas.get_size()==size,(portrait,mode,ctx.canvas.get_size())
+  ctx.intro=None
+  g=ctx.game
+  a,b=g.players
+  g.turn,g.current,g.phase=6,a,'main'
+  a.active,b.active=make("Charizard"),make("Pikachu")
+  a.bench=[make(n) for n in ("Squirtle","Charmander","Growlithe","Clefairy","Rattata")]
+  b.bench=[make(n) for n in ("Bulbasaur","Doduo","Jigglypuff","Ponyta","Mewtwo")]
+  a.hand=[make_card(BY_NAME[n]) for n in ("Bill","Fire Energy","Water Energy","Charmeleon","Potion")]
+  b.hand=[make_card(BY_NAME["Bill"])]*5
+  a.prizes,b.prizes=[make_card(BY_NAME["Bill"])]*6,[make_card(BY_NAME["Bill"])]*6
+  a.active.status.confused=True
+  b.active.status.poisoned=True
+  a.active.energy=[make_card(BY_NAME["Fire Energy"])]*3
+  ctx.mode='turn';ctx.req={'actions':g.legal_actions(a)}
+  ctx.cursor=('mon',a.active.id)
+  ctx.ticker=["A duel on TCG Island. The board is ready."]
+  for _ in range(16):ctx.draw()
+  display.set_canvas(ctx.canvas)
+  if portrait:
+   r=display.picture_rect()
+   assert abs(r.w/r.h-size[0]/size[1])<.005,(r,size)
+  for key,r in ctx.targets():
+   if key[0] in ('mon','discard','end','stadium'):check_rect(r,size)
+  if ctx.layout.compact:
+   for side,r in ((0,ctx.layout.YOU_PRIZES),(1,ctx.layout.OPP_PRIZES)):
+    assert max(B.prize_slot(r,i).bottom for i in range(6))<=r.bottom
+    for i in range(5):check_rect(ctx.bench_slot(side,i),size)
+  r=display.picture_rect()
+  end=B.R(ctx.layout.END_BTN).center
+  xy=(r.x+round(end[0]*r.w/size[0]),r.y+round(end[1]*r.h/size[1]))
+  back=display._to_game(xy)
+  assert B.R(ctx.layout.END_BTN).collidepoint(back),(xy,back,end)
+  v=asyncio.get_running_loop().create_future();ctx.future=v
+  ctx.handle([], [back]);assert v.done() and v.result().kind=='end'
+  ctx.future=None
+  ctx.mode='turn'
+  ctx.cursor=('mon',a.active.id)
+  ctx.handle(['right'],[])
+  assert ctx.cursor!=('mon',a.active.id)
+  ctx.cursor=('mon',a.active.id)
+  ctx.handle(['select'],[])
+  assert ctx.stack and ctx.stack[-1][0]=='zoom'
+  ctx.draw()
+  if dest and portrait and mode!=0:pygame.image.save(ctx.canvas,dest/f'zoom-{mode}.png')
+  ctx.stack.clear()
+  ctx.mode='turn';ctx.req={'actions':g.legal_actions(a)}
+  ctx.draw()
+  if dest and portrait:pygame.image.save(ctx.canvas,dest/f'board-{mode}.png')
+  print('OK',portrait,mode,size,'D-pad and real taps, complete board, SELECT card detail',flush=True)
+asyncio.run(main())
+

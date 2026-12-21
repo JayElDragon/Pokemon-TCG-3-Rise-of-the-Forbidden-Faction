@@ -276,9 +276,12 @@ def plan_active(game, p):
     me = p.active
     if not me or not p.bench:
         return me
-    best = max(p.bench, key=lambda m: position_value(game, p, m))
+    choices = [m for m in p.bench if m.id not in (p.flags.retreat_left or ())]
+    if not choices:
+        return me
+    best = max(choices, key=lambda m: position_value(game, p, m))
     cost = game.retreat_cost(p, me)
-    stuck = me.status.asleep or me.status.paralyzed or p.flags.retreat
+    stuck = me.status.asleep or me.status.paralyzed or me.id in (p.flags.retreat_failed or ())
     if stuck or len(me.energy_types) < cost:
         return me
     gain = position_value(game, p, best) - position_value(game, p, me) - cost * RETREAT_COST
@@ -463,7 +466,11 @@ class AIController:
         await self._think()
         token = _decision_cache.set({})
         try:
-            return await self._select(game, p, actions)
+            # Cycling between free-retreat Pokemon wastes actions; don't go back
+            # to an Active the CPU already deliberately retreated this turn.
+            left = p.flags.retreat_left or ()
+            choices = [a for a in actions if a.kind != "retreat" or a.target.id not in left]
+            return await self._select(game, p, choices or actions)
         finally:
             _decision_cache.reset(token)
 

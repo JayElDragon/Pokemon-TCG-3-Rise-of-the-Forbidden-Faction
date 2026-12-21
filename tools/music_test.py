@@ -158,7 +158,7 @@ class FakeOW:
         self.player_data = type("P", (), {"event_flags": dict(opening_cutscene=True, **flags)})()
 for opp, cls, flags, want in (
         ("Rory", mapinfo.FireClub, {}, "duel"), ("Blaise", mapinfo.FireClub, {}, "grandmaster_tcg"),
-        ("Vega", mapinfo.ChallengeHall, {}, "cup_vega"), ("Scarlet", mapinfo.PokemonDomeInterior, {}, "grandmaster_tcg"),
+        ("Valeria", mapinfo.ChallengeHall, {}, "cup_vega"), ("Scarlet", mapinfo.PokemonDomeInterior, {}, "grandmaster_tcg"),
         ("Celeste", mapinfo.PokemonDomeInterior, {}, "champion_celeste"),
         ("Malinda", mapinfo.PokemonDomeInterior, {}, "malinda_dome"),
         ("Malinda", ff_base.FfThroneRoom, {}, "ff_leader"),

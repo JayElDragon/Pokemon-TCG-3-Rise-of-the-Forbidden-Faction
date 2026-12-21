@@ -146,6 +146,7 @@ async def main():
     ra = [a for a in g.legal_actions(p) if a.kind == "retreat"]
     check(bool(ra), "Confused: can still retreat")
     if ra:
+        coins(True)
         await g.perform(p, ra[0])
         check(p.active is not old and not old.status.confused and not old.status.poisoned,
               "Retreat: the Pokemon going to the Bench loses its conditions")

@@ -46,7 +46,7 @@ ISLAND_CLUBS.update({k + suffix: v for k, v in list(ISLAND_CLUBS.items()) for su
 MAP_TRACKS.update({k: "club_" + v.lower() for k, v in ISLAND_CLUBS.items()})
 # duels with a theme of their own, by the opponent's name (the rest: see duel_track)
 DUEL_TRACKS = {
-    "Vega": "cup_vega", "Celeste": "champion_celeste", "Midnight": "master_midnight",
+    "Valeria": "cup_vega", "Celeste": "champion_celeste", "Midnight": "master_midnight",
     "Malinda (Teacher)": "malinda_teacher", "Máson": "mason_duel", "M̷áson": "mason_duel",
     "Imakooky?": "dance", "Pink Trooper": "card_troopers_boss",
     "Red Trooper": "rangers", "Blue Trooper": "rangers", "Yellow Trooper": "rangers",

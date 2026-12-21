@@ -601,7 +601,7 @@ class Game:
         a = p.active
         cost = self.retreat_cost(p, a) if a else 0
         stuck = a and (a.status.asleep or a.status.paralyzed)
-        if a and not p.flags.retreat and p.bench and not stuck and not a.effects.noRetreat and not XT.no_retreat(a) and not XPN.no_retreat(self, p, a) and len(a.energy_types) >= cost:
+        if a and a.id not in (p.flags.retreat_failed or ()) and p.bench and not stuck and not a.effects.noRetreat and not XT.no_retreat(a) and not XPN.no_retreat(self, p, a) and len(a.energy_types) >= cost:
             for b in p.bench:
                 add("retreat", lbl("retreat", {"from": a.name, "to": b.name}), {"target": b, "cost": cost})
 
@@ -1068,8 +1068,17 @@ class Game:
             if paid:
                 await self._hook("on_retreat_pay", p, a, paid)
                 p.discard += paid
+            # GBC rules: pay first, then check confusion even for a free retreat.
+            # Tails keeps that Pokemon Active and prevents another try with it this turn.
+            if a.status.confused and not await self.flip(
+                    "confusedRetreat", {"m": a.name},
+                    [("coin.o.retreatGoes", {}), ("coin.o.retreatFails", {})]):
+                p.flags.retreat_failed = (p.flags.retreat_failed or set()) | {a.id}
+                self.plog(p, "log.retreatFailed", {"m": a.name})
+                return False
             XTN.on_retreat(self, p, a)
             trapped = a.effects.retreatTrap
+            p.flags.retreat_left = (p.flags.retreat_left or set()) | {a.id}
             self.swap_active(p, act.target)
             if trapped:
                 await XN.retreat_trap(self, p, a)
@@ -1699,9 +1708,11 @@ class Game:
             return
         await XT.on_attacked(self, p, o)
         if a.effects.sandAttack:
-            if not await self.flip("sand", {"m": a.name}, [O("attackGoes"), O("miss")]):
+            cause = a.effects.sandAttack.cause or "an effect"
+            params = {"m": a.name, "atk": cause}
+            if not await self.flip("sand", params, [O("attackGoes"), O("miss")]):
                 await self.hit(a, o.active, 0, ["miss"])
-                self.log("log.sandMiss", {"m": a.name}, "status")
+                self.log("log.sandMiss", params, "status")
                 return
         if fx.metronome:
             lst = [x for x in self.attacks_of(o.active) if not x.fx.metronome]
@@ -1874,40 +1885,42 @@ class Game:
             ss = as_list(s)
             return O("status", {"s": ST(ss[0]), "s2": ST(ss[1]) if len(ss) > 1 else None})
 
-        for s in as_list(fx.status):
-            self.apply_status(d, s)
-        if fx.flipStatus and await flip(st_opt(fx.flipStatus), O("nothing")):
-            for s in as_list(fx.flipStatus):
+        # Only skip coins whose sole purpose is a condition on the defeated defender.
+        if X.alive(self, o, d):
+            for s in as_list(fx.status):
                 self.apply_status(d, s)
-            if fx.toxic:
-                d.status.poisoned = 2
-                self.log("log.toxic", {"m": d.name}, "status")
-        if heads1 and fx.headsStatus:
-            self.apply_status(d, fx.headsStatus)
-        if heads1 is False and fx.tailsStatus:
-            self.apply_status(d, fx.tailsStatus)
-        if fx.flipStatusEither:
-            hs, ts = fx.flipStatusEither
-            self.apply_status(d, hs if await flip(O("status", {"s": ST(hs)}), O("status", {"s": ST(ts)})) else ts)
-        if fx.flipStatusChoice and await flip(O("statusChoice"), O("nothing")):
-            lst = fx.statusList or ["asleep", "confused", "paralyzed", "poisoned"]
-            score = {"paralyzed": 4, "asleep": 3, "confused": 2, "poisoned": 1}
-            i = await self.pick(p, "status", "prompt.gen.title", "prompt.q.status",
-                                [Obj(id=s, label=("st." + s, {}), ai=score[s]) for s in lst], {"c": atk.name}, "")
-            self.apply_status(d, i if i in lst else "paralyzed")
-        if fx.bothHeadsStatus:
-            heads = 0
-            for k in range(2):
-                if await self.flip("multi", {"atk": atk.name, "i": k + 1, "n": 2, "so": heads}, [st_opt(fx.bothHeadsStatus), O("nothing")]):
-                    heads += 1
-            if heads == 2:
-                for s in as_list(fx.bothHeadsStatus):
+            if fx.flipStatus and await flip(st_opt(fx.flipStatus), O("nothing")):
+                for s in as_list(fx.flipStatus):
                     self.apply_status(d, s)
-        if fx.mirrorMove and a.effects.lastHit:
-            for s in list(a.effects.lastHit.statuses):
-                self.apply_status(d, s)
+                if fx.toxic:
+                    d.status.poisoned = 2
+                    self.log("log.toxic", {"m": d.name}, "status")
+            if heads1 and fx.headsStatus:
+                self.apply_status(d, fx.headsStatus)
+            if heads1 is False and fx.tailsStatus:
+                self.apply_status(d, fx.tailsStatus)
+            if fx.flipStatusEither:
+                hs, ts = fx.flipStatusEither
+                self.apply_status(d, hs if await flip(O("status", {"s": ST(hs)}), O("status", {"s": ST(ts)})) else ts)
+            if fx.flipStatusChoice and await flip(O("statusChoice"), O("nothing")):
+                lst = fx.statusList or ["asleep", "confused", "paralyzed", "poisoned"]
+                score = {"paralyzed": 4, "asleep": 3, "confused": 2, "poisoned": 1}
+                i = await self.pick(p, "status", "prompt.gen.title", "prompt.q.status",
+                                    [Obj(id=s, label=("st." + s, {}), ai=score[s]) for s in lst], {"c": atk.name}, "")
+                self.apply_status(d, i if i in lst else "paralyzed")
+            if fx.bothHeadsStatus:
+                heads = 0
+                for k in range(2):
+                    if await self.flip("multi", {"atk": atk.name, "i": k + 1, "n": 2, "so": heads}, [st_opt(fx.bothHeadsStatus), O("nothing")]):
+                        heads += 1
+                if heads == 2:
+                    for s in as_list(fx.bothHeadsStatus):
+                        self.apply_status(d, s)
+            if fx.mirrorMove and a.effects.lastHit:
+                for s in list(a.effects.lastHit.statuses):
+                    self.apply_status(d, s)
         if fx.sandAttack:
-            d.effects.sandAttack = Obj(expires=self.turn + 1)
+            d.effects.sandAttack = Obj(expires=self.turn + 1, cause=atk.name)
 
         async def drop_energy():
             en = await self.choose_energy(p, d, d.energy, "prompt.q.removeWhichEnergy", "")

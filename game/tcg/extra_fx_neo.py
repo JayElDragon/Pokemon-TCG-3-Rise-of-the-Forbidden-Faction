@@ -500,7 +500,7 @@ async def side_act(g, p, o, a, d, atk, side):
         d.effects.noRetreat = Obj(expires=g.turn + 1)
         g.log("log.n.pinned", {"m": d.name}, "status")
     if side.sandLong and alive(g, o, d):
-        d.effects.sandAttack = Obj(on=True)
+        d.effects.sandAttack = Obj(on=True, cause=atk.name)
         g.log("log.x.flipToAttack", {"m": d.name}, "status")
     if side.oppAll:
         await F().snipe(g, p, a, g.all_mons(o), side.oppAll)
@@ -743,7 +743,7 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
             await g.hit(a, d, n)
             d.damage = max(d.damage, d.max_hp)
             g.log("log.n.perish", {"m": d.name}, "ko")
-    elif x == "flip2Status":
+    elif x == "flip2Status" and alive(g, o, d):
         heads = await F().flips(g, atk, 2, O("heads"), O("zero"))
         if alive(g, o, d) and heads:
             g.apply_status(d, fx.both if heads == 2 else fx.one)
@@ -1026,7 +1026,7 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
             i = await g.pick(p, "status", "prompt.gen.title", "prompt.q.status",
                              [Obj(id=s, label=("st." + s, {}), ai=score[s]) for s in lst], {"c": atk.name}, "")
             g.apply_status(d, i if i in lst else "asleep")
-    elif x == "flip3Status":
+    elif x == "flip3Status" and alive(g, o, d):
         heads = await F().flips(g, atk, 3, O("heads"), O("zero"))
         if heads and alive(g, o, d):
             g.apply_status(d, ("asleep", "confused", "paralyzed")[heads - 1])

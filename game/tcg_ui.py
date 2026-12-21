@@ -8,14 +8,15 @@ import os
 import pygame
 
 import key_mappings
+import pixel_font
 from android_paths import image_exists
 
 pygame.font.init()
 FONT_PATH = os.path.join("assets", "pokemon-emerald.otf")
-F16 = pygame.font.Font(FONT_PATH, 16)
-F24 = pygame.font.Font(FONT_PATH, 24)
-F32 = pygame.font.Font(FONT_PATH, 32)
-F40 = pygame.font.Font(FONT_PATH, 40)
+F16 = pixel_font.Font(FONT_PATH, 16)
+F24 = pixel_font.Font(FONT_PATH, 24)
+F32 = pixel_font.Font(FONT_PATH, 32)
+F40 = pixel_font.Font(FONT_PATH, 40)
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -62,7 +63,7 @@ _text_cache = {}
 
 
 def render(s, font=F24, color=BLACK):
-    key = (s, id(font), color)
+    key = (s, id(font), color, pixel_font.BOLD)
     img = _text_cache.get(key)
     if img is None:
         if len(_text_cache) > 2000:

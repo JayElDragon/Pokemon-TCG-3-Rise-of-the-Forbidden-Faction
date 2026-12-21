@@ -8,6 +8,7 @@ animations by awaiting asyncio.sleep, so the duel moves at a readable pace.
 import asyncio
 import math
 import os
+from types import SimpleNamespace
 
 import pygame
 
@@ -51,12 +52,47 @@ OPP_PILES = pygame.Rect(DA.OPP_PILES)
 YOU_PILES = pygame.Rect(DA.YOU_PILES)
 OPP_STADIUM = pygame.Rect(448, 82, 34, 46)
 YOU_STADIUM = pygame.Rect(108, 178, 34, 46)
-END_BTN = pygame.Rect(420, 138, 90, 26)
+END_BTN = pygame.Rect(420, 138, 46, 26)
+FORFEIT_BTN = pygame.Rect(468, 138, 42, 26)
 MENU_BTN = pygame.Rect(420, 138, 90, 26)
 YOU_PLATE = pygame.Rect(420, 248, 90, 36)
 HAND_X, HAND_W, HAND_Y = 96, 320, 252
 HAND_CARD = (44, 62)
 LIFT_CARD = (58, 80)
+# The portrait shell uses a different board, not a scaled or cropped 16:9 image.
+# Keep the 640x576 popup coordinate system centered in every version.
+_LAYOUT_FIELDS = (
+    "CANVAS MID_X OPP_PLATE OPP_HAND OPP_PRIZES TURN_Y YOU_PRIZES LOG_BOX "
+    "OPP_BENCH YOU_BENCH OPP_ACTIVE YOU_ACTIVE OPP_PILES YOU_PILES "
+    "OPP_STADIUM YOU_STADIUM END_BTN FORFEIT_BTN MENU_BTN YOU_PLATE "
+    "HAND_X HAND_W HAND_Y HAND_CARD LIFT_CARD"
+).split()
+WIDE_LAYOUT = SimpleNamespace(**{k: globals()[k] for k in _LAYOUT_FIELDS}, compact=False)
+
+
+def _portrait_layout(width):
+    dx = (width // 2 - 320) // 2
+    specs = {
+        "OPP_PLATE": (2, 2, 116, 32), "OPP_HAND": (122, 6, 88, 13),
+        "OPP_PRIZES": (2, 39, 62, 70), "OPP_BENCH": (68, 36, 116, 91),
+        "OPP_ACTIVE": (186, 25, 56, 104), "OPP_PILES": (244, 2, 74, 64),
+        "OPP_STADIUM": (269, 82, 35, 46), "YOU_PILES": (2, 151, 64, 62),
+        "YOU_STADIUM": (17, 224, 34, 27), "YOU_ACTIVE": (70, 150, 60, 100),
+        "YOU_BENCH": (132, 155, 116, 91), "YOU_PRIZES": (252, 158, 66, 68),
+        "LOG_BOX": (225, 231, 93, 55), "YOU_PLATE": (2, 254, 72, 32),
+        "END_BTN": (224, 133, 48, 22), "FORFEIT_BTN": (274, 133, 44, 22),
+        "MENU_BTN": (224, 133, 94, 22),
+    }
+    return SimpleNamespace(**{k: pygame.Rect(x + dx, y, w, h)
+                              for k, (x, y, w, h) in specs.items()},
+                           CANVAS=(width, 576), MID_X=(width - 640) // 2, TURN_Y=132,
+                           HAND_X=76 + dx, HAND_W=144, HAND_Y=252,
+                           HAND_CARD=(40, 56), LIFT_CARD=(50, 68), compact=True)
+
+
+PORTRAIT_LAYOUTS = {1: _portrait_layout(768), 2: _portrait_layout(640)}
+
+
 BOTTOM = pygame.Rect(4, 456, 632, 116)   # screen rect used by the menus' help box
 TURN_OPTIONS = ("Hand", "Attack", "Power", "Retreat", "Check", "End Turn")   # the submenus open_sub() knows
 COIN_TOSS = 1.7           # seconds in the air
@@ -90,14 +126,16 @@ def mid_rect(r):
     return B.R(r).move(-MID_X, 0)
 
 
-def button(s, r, label, on, *, center_label=False):
+def button(s, r, label, on, *, center_label=False, danger=False):
     r = pygame.Rect(r)
     edge = B.GOLD if on else B.PANEL_EDGE
     B.fill(s, r.inflate(-2, 0), edge)
     B.fill(s, r.inflate(0, -2), edge)
-    B.fill(s, r.inflate(-2, -2), (56, 64, 128) if on else B.PANEL)
+    fill = ((126, 53, 67) if on else (70, 39, 58)) if danger else ((56, 64, 128) if on else B.PANEL)
+    B.fill(s, r.inflate(-2, -2), fill)
     if center_label:
-        ink = B.FONT.render(label, False, B.WHITE)
+        fit = next((f for f in (B.FONT, U.F24, U.F16) if f.size(label)[0] <= B.R(r).w - 12), U.F16)
+        ink = fit.render(label, False, B.WHITE)
         bounds = ink.get_bounding_rect()
         cx, cy = B.R(r).center
         s.blit(ink, (cx - bounds.centerx, cy - bounds.centery))
@@ -227,13 +265,49 @@ class HumanController:
 class Context:
     def __init__(self, screen, phase_handler):
         self.picture = screen                                 # the 640x576 picture (the rest of the game)
-        self.canvas = pygame.Surface(CANVAS).convert()        # the duel's own 16:9 screen
-        self.screen = self.canvas
-        self.mid = self.canvas.subsurface((MID_X, 0, 640, 576))   # the pop-ups, designed for 640 wide
+        self.layout = None
+        self.set_layout()
+
         self.phase_handler = phase_handler
         self.input = U.Input()
         self.bg_cache = {}
         self.reset()
+
+    def set_layout(self):
+        import display
+        layout = PORTRAIT_LAYOUTS.get(display.MODE, WIDE_LAYOUT) if display.eff_mode() == 3 else WIDE_LAYOUT
+        if layout is self.layout:
+            return
+        self.layout = layout
+        self.canvas = pygame.Surface(layout.CANVAS).convert()
+        self.screen = self.canvas
+        self.mid = self.canvas.subsurface((layout.MID_X, 0, 640, 576))
+
+    def bench_slot(self, side, i):
+        r = self.layout.YOU_BENCH if side == 0 else self.layout.OPP_BENCH
+        return B.bench_slot_rect(r, i)
+
+    def stadium_slot(self, stadium):
+        return self.layout.YOU_STADIUM if stadium.owner == 0 else self.layout.OPP_STADIUM
+
+    def discard_slot(self, side):
+        r = self.layout.YOU_PILES if side == 0 else self.layout.OPP_PILES
+        return B.pile_rects(r)[1]
+
+    def mid_rect(self, r):
+        return B.R(r).move(-self.layout.MID_X, 0)
+
+    def hand_center(self, side):
+        if not self.layout.compact:
+            return DA.HAND[side]
+        x = self.layout.OPP_HAND.centerx if side else self.layout.HAND_X + self.layout.HAND_W // 2
+        y = self.layout.OPP_HAND.centery if side else 280
+        return B.P(x, y)
+
+    def prize_center(self, side):
+        if not self.layout.compact:
+            return DA.PRIZES[side]
+        return B.P(*(self.layout.YOU_PRIZES if side == 0 else self.layout.OPP_PRIZES).center)
 
     # ------------------------------------------------------------ lifecycle
     def reset(self):
@@ -285,6 +359,7 @@ class Context:
         self.result_t0 = 0
 
     def start(self):
+        self.set_layout()
         d = self.phase_handler.duel
         T.NAMES[1] = d.get("opponent_name") or "Opponent"
         self.opp_name = T.NAMES[1]
@@ -473,13 +548,13 @@ class Context:
         if SPEED <= 0 or self.game.phase == "setup":
             return
         side = p.idx
-        deck = B.pile_rects(YOU_PILES if side == 0 else OPP_PILES)[0]
+        deck = B.pile_rects(self.layout.YOU_PILES if side == 0 else self.layout.OPP_PILES)[0]
         now = pygame.time.get_ticks()
         duration = max(1, math.ceil(DRAW_SECS * 1000 * SPEED))
         start = max(now, self.next_draw_at)
         for c in cards:
             self.anim("fly", DRAW_SECS, card=c if side == 0 else None, flip=side == 0,
-                      start=B.P(*deck.center), end=DA.HAND[side],
+                      start=B.P(*deck.center), end=self.hand_center(side),
                       size=(66, 92) if side == 0 else (28, 40), lift=70, land=side == 0)
             self.anims[-1]["t0"] = start
             if side == 0:
@@ -508,7 +583,7 @@ class Context:
         await self.flush_callouts()
         out = h_out if heads else t_out
         title = T.clean(T.t("coin.why." + why, params or {})) if why else "Flip a coin!"
-        if why not in ("first",):
+        if why not in ("first", "sand"):
             title = "Flip a coin!"            # just that (user, 2026-12-16); what it does is on the plates
         detail = ""
         mon = getattr(self.game, "attacking", None) if self.game else None
@@ -566,12 +641,12 @@ class Context:
             return
         mine = p.idx == 0
         # TCG Legacy's hero cut-in: the attacker's card fills the screen in front of its energy circle
-        self.hero = DZ.Hero(a.card, a.card.type, mid_rect(YOU_ACTIVE if mine else OPP_ACTIVE), title, "")
+        self.hero = DZ.Hero(a.card, a.card.type, self.mid_rect(self.layout.YOU_ACTIVE if mine else self.layout.OPP_ACTIVE), title, "")
         audio.sfx("select")
         await wait(self.hero.duration / 1000.0)
         self.hero = None
-        fx = AFX.AttackFX.for_attack(a.card.type, atk.name, YOU_ACTIVE if mine else OPP_ACTIVE,
-                                     OPP_ACTIVE if mine else YOU_ACTIVE, upward=mine)
+        fx = AFX.AttackFX.for_attack(a.card.type, atk.name, self.layout.YOU_ACTIVE if mine else self.layout.OPP_ACTIVE,
+                                     self.layout.OPP_ACTIVE if mine else self.layout.YOU_ACTIVE, upward=mine)
         self.fx = {"fx": fx, "t0": pygame.time.get_ticks(), "attacker": p.idx}
         audio.sfx("attack")
         # the impact sound lands on the animation's hit frame
@@ -682,7 +757,7 @@ class Context:
         audio.sfx("prize")
         mine = p.idx == 0
         # mine was already turned over on the prize stage: it flies face up
-        self.anim("fly", 0.6, card=card if mine else None, flip=False, start=DA.PRIZES[p.idx], end=DA.HAND[p.idx],
+        self.anim("fly", 0.6, card=card if mine else None, flip=False, start=self.prize_center(p.idx), end=self.hand_center(p.idx),
                   size=(56, 78) if mine else (28, 40), lift=50)
         await wait(0.6)
         if mine and self.prize_lines:
@@ -730,7 +805,7 @@ class Context:
         audio.sfx("energy")
         r = self.mon_rects.get(m.id)
         if r is not None:
-            self.anim("energy", ENERGY_SECS, start=DA.HAND[p.idx], end=r.center, rect=r,
+            self.anim("energy", ENERGY_SECS, start=self.hand_center(p.idx), end=r.center, rect=r,
                       typ=getattr(card, "energyType", None) or "Colorless")
         await wait(ENERGY_SECS)
 
@@ -741,7 +816,7 @@ class Context:
                          "t0": pygame.time.get_ticks()}
             await wait(0.9)
             self.zoom = None
-        self.anim("fly", 0.4, card=card, start=DA.HAND[p.idx], end=DA.bench_slot(p.idx, len(p.bench)), size=(80, 100),
+        self.anim("fly", 0.4, card=card, start=self.hand_center(p.idx), end=B.R(self.bench_slot(p.idx, min(len(p.bench), 4))).center, size=(80, 100),
                   lift=30, ease=True)
         await wait(0.4)
         self.announce_power(p, card)
@@ -751,8 +826,8 @@ class Context:
             return
         rect = self.mon_rects.get(mon.id)
         if rect is None:
-            rect = B.R(YOU_ACTIVE if p.idx == 0 else OPP_ACTIVE)
-        start, end = rect.center, B.R(discard_slot(p.idx)).center
+            rect = B.R(self.layout.YOU_ACTIVE if p.idx == 0 else self.layout.OPP_ACTIVE)
+        start, end = rect.center, B.R(self.discard_slot(p.idx)).center
         first = pygame.time.get_ticks()
         for i, card in enumerate(cards):
             self.anim("retreat_pay", 0.58, card=card, start=start, end=end, lift=55, size=(57, 78),
@@ -764,7 +839,7 @@ class Context:
     async def on_retreat(self, p):
         audio.sfx("retreat")
         mine = p.idx == 0
-        self.anim("retreat", 0.45, side=p.idx, rect=B.R(YOU_ACTIVE if mine else OPP_ACTIVE), **{"from": 58 if mine else -58})
+        self.anim("retreat", 0.45, side=p.idx, rect=B.R(self.layout.YOU_ACTIVE if mine else self.layout.OPP_ACTIVE), **{"from": 58 if mine else -58})
         await wait(0.45)
 
     async def on_turn(self, p):
@@ -922,8 +997,44 @@ class Context:
                              help=card_help(g.stadium.card)))
         e.append(U.Entry("Duel log", ("log",)))
         if self.mode == "turn":
-            e.append(U.Entry("Resign the duel", ("resign",), help="Give up this duel. It counts as a loss."))
+            e.append(U.Entry("Forfeit duel", ("resign",), help="Give up the duel and lose coins."))
         return e
+
+    def forfeit_cost(self):
+        pd = getattr(self.phase_handler, "achievement_pd", None)
+        coins = max(0, int(pd.coins)) if pd is not None else 0
+        return min(100, max(1, coins // 10)) if coins else 0
+
+    def open_forfeit(self):
+        if self.mode != "turn" or self.game.winner:
+            return
+        cost = self.forfeit_cost()
+        title = "Forfeit? Lose the duel and %d coin%s." % (cost, "" if cost == 1 else "s")
+        if not cost:
+            title = "Forfeit? You lose the duel. No coins to deduct."
+        self.push("resign", U.ListMenu([
+            U.Entry("Keep playing", False),
+            U.Entry("Yes, forfeit", True, help=title),
+        ], title))
+
+    def confirm_forfeit(self):
+        g = self.game
+        end = next((a for a in self.req.get("actions", ()) if a.kind == "end"), None)
+        if self.mode != "turn" or g.winner or end is None:
+            return
+        cost = self.forfeit_cost()
+        g.set_winner(g.players[1], "reason.resign", {"coins": cost})
+        pd = getattr(self.phase_handler, "achievement_pd", None)
+        if pd is not None:
+            import achievements
+            import player
+            pd.coins -= cost
+            achievements.confirmed_forfeit(pd)
+            try:
+                player.write_save(pd)
+            except OSError as exc:
+                print("Could not save forfeit penalty:", exc)
+        self.answer(end)
 
     def push(self, kind, menu, data=None):
         self.stack.append((kind, menu, data))
@@ -1008,7 +1119,7 @@ class Context:
                 for i in reversed(range(len(me.hand))):
                     r = self.hand_rect(i, len(me.hand))
                     if self.cursor == ("hand", i):
-                        r = pygame.Rect((0, 0) + LIFT_CARD); r.midbottom = (self.hand_rect(i, len(me.hand)).centerx, 286)
+                        r = pygame.Rect((0, 0) + self.layout.LIFT_CARD); r.midbottom = (self.hand_rect(i, len(me.hand)).centerx, 286)
                     if r.collidepoint(bx, by):
                         hit = i
                         break
@@ -1057,11 +1168,11 @@ class Context:
             t = a.target
             if t is not None:
                 if t is me.active:
-                    out.append((YOU_ACTIVE, a))
+                    out.append((self.layout.YOU_ACTIVE, a))
                 elif t in me.bench:
-                    out.append((bench_slot(0, me.bench.index(t)), a))
+                    out.append((self.bench_slot(0, me.bench.index(t)), a))
             elif a.kind == "bench":
-                out.append((pygame.Rect(YOU_BENCH), a))       # anywhere on the Bench
+                out.append((pygame.Rect(self.layout.YOU_BENCH), a))       # anywhere on the Bench
             else:
                 out.append((pygame.Rect(60, 120, 200, 132), a))      # a Trainer: anywhere on your side
         return out
@@ -1087,13 +1198,13 @@ class Context:
         for r, a in self.drop_targets(drag["card"]):
             pygame.draw.rect(s, B.GOLD, B.R(r).inflate(6, 6), 3)
         bx, by = drag["pos"][0] / B.Z, drag["pos"][1] / B.Z
-        big = pygame.Rect((0, 0) + LIFT_CARD)
+        big = pygame.Rect((0, 0) + self.layout.LIFT_CARD)
         big.center = (int(bx), int(by) - 20)          # above the finger, so it can be seen
         B.face(s, big, drag["card"], selected=True)
 
     def handle(self, presses, taps):
         board_taps = taps
-        taps = [(x - MID_X, y) for (x, y) in taps]       # the pop-ups live on the 640-wide middle
+        taps = [(x - self.layout.MID_X, y) for (x, y) in taps]       # the pop-ups live on the 640-wide middle
         if self.mode == "turn" and not self.top() and not (self.coin or self.banner or self.zoom or self.hero
                                                          or self.notice):
             self.handle_turn(presses, board_taps)
@@ -1227,20 +1338,18 @@ class Context:
             if not v:
                 return
             if v[0] == "pile":
-                cards = list(reversed(v[1]))
-                ents = [U.Entry(T.clean(T.card_name(c)), None, card=c, help=card_help(c)) for c in cards] or [U.Entry("(empty)", None, enabled=False)]
-                self.push("view", U.ListMenu(ents, v[2]))
+                self.open_discard(v[1], v[2])
             elif v[0] == "log":
                 ents = [U.Entry(s, None) for s, _k in self.log[-200:]] or [U.Entry("(empty)", None)]
                 self.push("view", U.ListMenu(ents, "Duel log", font=U.F16, row_h=22, index=len(ents) - 1))
             elif v[0] == "resign":
-                self.push("resign", U.ListMenu([U.Entry("No", False), U.Entry("Yes, resign", True)], "Really resign this duel?"))
+                self.open_forfeit()
+        elif kind == "discard":
+            if v is not None:
+                self.view_card(card=v, cards=[(v, None, card_help(v), None)])
         elif kind == "resign":
             if v:
-                g = self.game
-                g.set_winner(g.players[1], "reason.resign", {})
-                end = next(a for a in self.req["actions"] if a.kind == "end")
-                self.answer(end)
+                self.confirm_forfeit()
             else:
                 self.pop()
 
@@ -1252,10 +1361,10 @@ class Context:
         return None
 
     def hand_rect(self, i, n):
-        w, h = HAND_CARD
-        step = min(w + 6, (HAND_W - w) / (n - 1)) if n > 1 else 0
-        x0 = HAND_X + (HAND_W - (w + step * (n - 1))) / 2
-        return pygame.Rect(round(x0 + i * step), HAND_Y, w, h)
+        w, h = self.layout.HAND_CARD
+        step = min(w + 6, (self.layout.HAND_W - w) / (n - 1)) if n > 1 else 0
+        x0 = self.layout.HAND_X + (self.layout.HAND_W - (w + step * (n - 1))) / 2
+        return pygame.Rect(round(x0 + i * step), self.layout.HAND_Y, w, h)
 
     def targets(self):
         """What the pointing hand can rest on: [(key, board rect)], in reading order."""
@@ -1266,23 +1375,24 @@ class Context:
             spots = []
             for side, pl in ((1, op), (0, me)):
                 for i, m in enumerate(pl.bench):
-                    spots.append((m, bench_slot(side, i)))
+                    spots.append((m, self.bench_slot(side, i)))
                 if pl.active:
-                    spots.append((pl.active, OPP_ACTIVE if side == 1 else YOU_ACTIVE))
+                    spots.append((pl.active, self.layout.OPP_ACTIVE if side == 1 else self.layout.YOU_ACTIVE))
             return [(("mon", m.id), r) for m, r in spots if m.id in self.aim["acts"]]
         for i, m in enumerate(op.bench):
-            t.append((("mon", m.id), bench_slot(1, i)))
-        t.append((("discard", 1), discard_slot(1)))
+            t.append((("mon", m.id), self.bench_slot(1, i)))
+        t.append((("discard", 1), self.discard_slot(1)))
         if op.active:
-            t.append((("mon", op.active.id), OPP_ACTIVE))
+            t.append((("mon", op.active.id), self.layout.OPP_ACTIVE))
         if g.stadium:
-            t.append((("stadium",), stadium_slot(g.stadium)))
+            t.append((("stadium",), self.stadium_slot(g.stadium)))
         if me.active:
-            t.append((("mon", me.active.id), YOU_ACTIVE))
-        t.append((("end",), END_BTN))
+            t.append((("mon", me.active.id), self.layout.YOU_ACTIVE))
+        t.append((("end",), self.layout.END_BTN))
+        t.append((("forfeit",), self.layout.FORFEIT_BTN))
         for i, m in enumerate(me.bench):
-            t.append((("mon", m.id), bench_slot(0, i)))
-        t.append((("discard", 0), discard_slot(0)))
+            t.append((("mon", m.id), self.bench_slot(0, i)))
+        t.append((("discard", 0), self.discard_slot(0)))
         n = len(me.hand)
         for i in range(n):
             t.append((("hand", i), self.hand_rect(i, n)))
@@ -1376,6 +1486,15 @@ class Context:
                 self.use_target(self.cursor)
                 return
         for pos in taps:
+            # Accept clicks on the Discard label and count as well as the top card.
+            for side, panel in enumerate((self.layout.YOU_PILES, self.layout.OPP_PILES)):
+                zone = pygame.Rect(panel)
+                zone.left = panel.centerx
+                zone.width = panel.right - zone.left
+                if B.R(zone).collidepoint(pos):
+                    self.cursor = ("discard", side)
+                    self.use_target(self.cursor)
+                    return
             for k, r in reversed(self.targets()):       # the hand's cards overlap: the top one first
                 rr = B.R(r.move(0, -12) if k == self.cursor and k[0] == "hand" else r)
                 if rr.collidepoint(pos):
@@ -1402,7 +1521,7 @@ class Context:
                     self.view_card(mon=m, cards=rows, show_power=True)
         elif kind == "stadium" and self.game.stadium:
             st = self.game.stadium
-            self.view_card(card=st.card, cards=[(st.card, None, card_help(st.card), stadium_slot(st))])
+            self.view_card(card=st.card, cards=[(st.card, None, card_help(st.card), self.stadium_slot(st))])
         elif kind == "discard":
             self.use_target(key)
 
@@ -1431,13 +1550,15 @@ class Context:
             return label + (" / Power: " + notice[0] if notice else "")
         if key[0] == "discard":
             pile = g.players[key[1]].discard
-            return "%s discard pile (%d)" % ("Your" if key[1] == 0 else T.clean(self.opp_name) + "'s", len(pile))
+            return "%s discard (%d): Open pile" % ("Your" if key[1] == 0 else "Opp.", len(pile))
         if key[0] == "stadium":
             return T.clean("Stadium: " + g.stadium.card.name) if g.stadium else ""
         if key[0] == "end":
             return "End your turn"
+        if key[0] == "forfeit":
+            return "Forfeit the duel and lose coins"
         if key[0] == "menu":
-            return "Duel log, check and resign"
+            return "Duel log, check and forfeit"
         return ""
 
     def use_target(self, key):
@@ -1450,6 +1571,9 @@ class Context:
         if kind == "end":
             audio.sfx("select")
             self.answer(next(a for a in acts if a.kind == "end"))
+        elif kind == "forfeit":
+            audio.sfx("select")
+            self.open_forfeit()
         elif kind == "menu":
             audio.sfx("select")
             self.open_sub("Check")
@@ -1478,17 +1602,20 @@ class Context:
             audio.sfx("select")
             pile = g.players[key[1]].discard
             title = "Your discard pile" if key[1] == 0 else "%s's discard pile" % self.opp_name
-            if pile:
-                cards = [(c, None, card_help(c), discard_slot(key[1])) for c in reversed(pile)]
-                self.view_card(card=cards[0][0], cards=cards)
-            else:
-                audio.sfx("error")
+            self.open_discard(pile, title)
         elif kind == "stadium" and g.stadium:
             audio.sfx("select")
             sa = [x for x in acts if x.kind == "stadium"]
             ents = [U.Entry(T.label(x.label), x, card=g.stadium.card, help=card_help(g.stadium.card)) for x in sa]
             ents.append(U.Entry("Check card", ("card", g.stadium.card), card=g.stadium.card, help=card_help(g.stadium.card)))
             self.push("monact", U.ListMenu(ents, T.clean("Shared Stadium: " + g.stadium.card.name)))
+
+    def open_discard(self, pile, title):
+        # A navigable list makes every discarded card accessible by keyboard.
+        cards = [U.Entry(T.clean(T.card_name(c)), c, card=c, help=card_help(c)) for c in reversed(pile)]
+        if not cards:
+            cards = [U.Entry("(empty)", None, enabled=False, help="No discarded cards yet.")]
+        self.push("discard", U.ListMenu(cards, T.clean(title), wrap=False))
 
     def view_hand_card(self, card):
         hand = self.game.players[0].hand
@@ -1505,15 +1632,15 @@ class Context:
         me, op = g.players
         out = []
         for i, m in enumerate(op.bench):
-            out.append((m.card, m, mon_facts(m), bench_slot(1, i)))
+            out.append((m.card, m, mon_facts(m), self.bench_slot(1, i)))
         if op.active:
-            out.append((op.active.card, op.active, mon_facts(op.active), OPP_ACTIVE))
+            out.append((op.active.card, op.active, mon_facts(op.active), self.layout.OPP_ACTIVE))
         if g.stadium:
-            out.append((g.stadium.card, None, card_help(g.stadium.card), stadium_slot(g.stadium)))
+            out.append((g.stadium.card, None, card_help(g.stadium.card), self.stadium_slot(g.stadium)))
         if me.active:
-            out.append((me.active.card, me.active, mon_facts(me.active), YOU_ACTIVE))
+            out.append((me.active.card, me.active, mon_facts(me.active), self.layout.YOU_ACTIVE))
         for i, m in enumerate(me.bench):
-            out.append((m.card, m, mon_facts(m), bench_slot(0, i)))
+            out.append((m.card, m, mon_facts(m), self.bench_slot(0, i)))
         return out
 
     def view_card(self, mon=None, card=None, cards=None, rect=None, show_power=False):
@@ -1528,7 +1655,7 @@ class Context:
                 break
         powers = [a for a in self.req.get("actions", []) if a.kind == "power" and a.pkind != "xt.drop"] \
             if self.mode == "turn" else []
-        self.push("zoom", DZ.CardView(cards, idx, mid_rect(rect) if rect else None, powers=powers,
+        self.push("zoom", DZ.CardView(cards, idx, self.mid_rect(rect) if rect else None, powers=powers,
                                      show_power=show_power))
 
     def attack_row(self, m, foe, i, atk, act):
@@ -1615,17 +1742,24 @@ class Context:
                     why = " (Card: %d. Lowered this turn.)" % printed
             rows.append(DZ.Row("retreat", "Retreat", None, ["Colorless"] * cost,
                                help="Switch it with a Benched Pokemon. Costs %d Energy.%s" % (cost, why)))
+        if acts and m in me.bench:
+            # Only Switch is offered here; Retreat uses its regular menu.
+            switch = next((x for x in acts if x.kind == "trainer" and x.target is m
+                           and x.card and x.card.name == "Switch"), None)
+            if switch:
+                rows.append(DZ.Row("bench_switch", "Use Switch card", switch,
+                                   help="Play the Switch Trainer from your hand to promote this Pokemon."))
         if not rows:
             self.view_card(mon=m, show_power=True)
             return
         label = "Read card / Power" if DZ.power_notice(m.card) else "Read the card"
         rows.append(DZ.Row("check", label, help=mon_facts(m)))
-        rect = YOU_ACTIVE if m is me.active else next((r for c, mm, _h, r in self.board_cards() if mm is m), YOU_ACTIVE)
-        title = "Choose an attack" if m is me.active else "What will it do?"
-        self.push("zoom", DZ.AttackPicker(m, rows, mid_rect(rect), m.card.type, title))
+        rect = self.layout.YOU_ACTIVE if m is me.active else next((r for c, mm, _h, r in self.board_cards() if mm is m), self.layout.YOU_ACTIVE)
+        title = "Choose an attack" if m is me.active else mon_name(m) if m in me.bench else "What will it do?"
+        self.push("zoom", DZ.AttackPicker(m, rows, self.mid_rect(rect), m.card.type, title))
 
     def turn_rects(self):
-        return [B.R(END_BTN)]
+        return [B.R(self.layout.END_BTN), B.R(self.layout.FORFEIT_BTN)]
 
     # ------------------------------------------------------------ drawing
     def draw(self):
@@ -1663,16 +1797,18 @@ class Context:
             self.draw_intro()
         if self.outro is not None:
             k = min(1.0, (pygame.time.get_ticks() - self.outro) / float(OUTRO_MS))
-            sh = pygame.Surface(CANVAS)
+            sh = pygame.Surface(self.layout.CANVAS)
             sh.set_alpha(int(255 * k))
             self.canvas.blit(sh, (0, 0))
 
     def dim_sides(self, alpha):
         """Darken the side columns behind a pop-up in the middle (the pop-up darkens its own part)."""
-        sh = pygame.Surface((MID_X, CANVAS[1]), pygame.SRCALPHA)
+        if not self.layout.MID_X:
+            return
+        sh = pygame.Surface((self.layout.MID_X, self.layout.CANVAS[1]), pygame.SRCALPHA)
         sh.fill((0, 0, 0, alpha))
         self.canvas.blit(sh, (0, 0))
-        self.canvas.blit(sh, (MID_X + 640, 0))
+        self.canvas.blit(sh, (self.layout.MID_X + 640, 0))
 
     def fx_tick(self):
         if not self.fx:
@@ -1689,7 +1825,7 @@ class Context:
         B.background(s, self.background)
         tick = self.fx_tick()
         st = self.fx["fx"].state(tick) if tick is not None else None
-        rect = {0: YOU_ACTIVE, 1: OPP_ACTIVE}
+        rect = {0: self.layout.YOU_ACTIVE, 1: self.layout.OPP_ACTIVE}
         for side, off in DA.slide_offsets(self.anims, pygame.time.get_ticks()).items():
             rect[side] = rect[side].move(0, off)
         if st:
@@ -1698,18 +1834,19 @@ class Context:
             rect[1 - att] = rect[1 - att].move(st["shake"], st["shake_y"])
         my_turn = self.mode == "turn" and not self.stack
         # opponent
-        B.plate(s, OPP_PLATE, self.portrait, T.clean(self.opp_name)[:10].upper(), self.opp_title, (176, 40, 56))
-        B.prizes(s, OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
-        oh = OPP_HAND
+        B.plate(s, self.layout.OPP_PLATE, self.portrait, T.clean(self.opp_name)[:10].upper(), self.opp_title, (176, 40, 56))
+        B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
+        oh = self.layout.OPP_HAND
         B.panel(s, oh)
         B.text(s, "HAND", (oh.x + 4, oh.y - 2), B.LABEL)
         for i in range(min(7, len(op.hand))):
             B.card_back(s, (oh.x + 34 + i * 5, oh.y + 2, 7, 9))
         B.text(s, str(len(op.hand)), (oh.right - 4, oh.y - 2), B.GOLD, right=True)
-        B.bench(s, OPP_BENCH, op.bench, rects)
-        B.piles(s, OPP_PILES, len(op.deck), op.discard)
+        B.bench(s, self.layout.OPP_BENCH, op.bench, rects)
+        B.piles(s, self.layout.OPP_PILES, len(op.deck), op.discard)
         # middle
-        B.stadium(s, OPP_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 1 else None)
+        B.stadium(s, self.layout.OPP_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 1 else None,
+                  compact=self.layout.compact)
         for side, p in ((1, op), (0, me)):
             m = p.active
             r = rect[side]
@@ -1729,7 +1866,9 @@ class Context:
             pygame.draw.rect(s, (132, 153, 214), badge, 2)
             s.blit(hp, hp.get_rect(center=badge.center))
             if m.conditions():
-                B.status_tags(s, r.right + 4 if side == 1 else r.x - 53, r.y + 20, m.conditions())
+                sx = r.x + 2 if self.layout.compact else (r.right + 4 if side == 1 else r.x - 53)
+                sy = r.y + 31 if self.layout.compact else r.y + 20
+                B.status_tags(s, sx, sy, m.conditions())
             # tools on it: PlusPower adds 10 to its attack, Defender takes 20 off what it takes
             tags = []
             if side == 1 and m.tool_count("plusPower"):
@@ -1738,10 +1877,10 @@ class Context:
                 tags.append(("PLUS +%d" % (10 * m.tool_count("plusPower")), (200, 120, 20)))
             if m.tool_count("defender"):
                 tags.append(("DEF -%d" % (20 * m.tool_count("defender")), (40, 110, 190)))
-            ty = r.y + 2 if side == 1 else r.y + 36
+            ty = r.y + (70 if self.layout.compact else (2 if side == 1 else 36))
             for label, col in tags:
                 w = round(B.text_w(label)) + 8
-                tx = r.right + 3 if side == 1 else r.x - 3 - w      # your bench is to the right of yours
+                tx = r.x + 2 if self.layout.compact else (r.right + 3 if side == 1 else r.x - 3 - w)
                 B.fill(s, (tx, ty, w, 12), B.INK)
                 B.fill(s, (tx + 1, ty + 1, w - 2, 10), col)
                 B.text(s, label, (tx + 4, ty - 2))
@@ -1749,16 +1888,19 @@ class Context:
         cur = g.current
         if cur is not None and g.phase != "over":
             mine = cur.idx == 0
-            B.turn_banner(s, TURN_Y, max(1, g.turn), "YOUR TURN" if mine else T.clean(self.opp_name)[:9].upper(), mine)
+            B.turn_banner(s, self.layout.TURN_Y, max(1, g.turn), "YOUR TURN" if mine else T.clean(self.opp_name)[:9].upper(), mine)
         if my_turn:
             only_end = all(a.kind == "end" for a in self.req.get("actions", []))
-            button(s, END_BTN, "END TURN", self.cursor == ("end",) or (only_end and (pygame.time.get_ticks() // 450) % 2 == 0),
+            button(s, self.layout.END_BTN, "END TURN", self.cursor == ("end",) or (only_end and (pygame.time.get_ticks() // 450) % 2 == 0),
                    center_label=True)
+            button(s, self.layout.FORFEIT_BTN, "FORFEIT", self.cursor == ("forfeit",),
+                   center_label=True, danger=True)
         # you
-        B.bench(s, YOU_BENCH, me.bench, rects)
-        B.piles(s, YOU_PILES, len(me.deck), me.discard)
-        B.stadium(s, YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None)
-        B.prizes(s, YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES))
+        B.bench(s, self.layout.YOU_BENCH, me.bench, rects)
+        B.piles(s, self.layout.YOU_PILES, len(me.deck), me.discard)
+        B.stadium(s, self.layout.YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None,
+                  compact=self.layout.compact)
+        B.prizes(s, self.layout.YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES))
         n = len(me.hand)
         lifted = None
         dragging = getattr(self, "drag", None) if my_turn else None
@@ -1769,7 +1911,7 @@ class Context:
             alive.add(id(c))
             want = r
             if my_turn and self.cursor == ("hand", i):
-                want = pygame.Rect((0, 0) + LIFT_CARD)
+                want = pygame.Rect((0, 0) + self.layout.LIFT_CARD)
                 want.midbottom = (r.centerx, 286)
             cur = self.glide.get(id(c))
             if cur is None:
@@ -1797,16 +1939,16 @@ class Context:
         now = pygame.time.get_ticks()
         if my_turn and getattr(self, "aim", None):
             hint = T.clean("%s: choose a Pokemon. B: back" % T.card_name(self.aim["card"]))
-            B.log_box(s, LOG_BOX, B.wrap_mid(hint, LOG_BOX.w - 8)[:3], (40, 40, 110))
+            B.log_box(s, self.layout.LOG_BOX, B.wrap_mid(hint, self.layout.LOG_BOX.w - 8)[:3], (40, 40, 110))
         elif my_turn and now - self.last_log > 2500:
             hint = self.target_hint(self.cursor)
-            B.log_box(s, LOG_BOX, B.wrap_mid(hint, LOG_BOX.w - 8)[:3], (40, 40, 110))
+            B.log_box(s, self.layout.LOG_BOX, B.wrap_mid(hint, self.layout.LOG_BOX.w - 8)[:3], (40, 40, 110))
         else:
             lines = []
             for msg in self.ticker[-2:]:
-                lines += B.wrap_mid(msg, LOG_BOX.w - 8)
-            B.log_box(s, LOG_BOX, lines[-3:])
-        B.plate(s, YOU_PLATE, self.my_portrait, "YOU", "", (40, 80, 200))
+                lines += B.wrap_mid(msg, self.layout.LOG_BOX.w - 8)
+            B.log_box(s, self.layout.LOG_BOX, lines[-3:])
+        B.plate(s, self.layout.YOU_PLATE, self.my_portrait, "YOU", "", (40, 80, 200))
         # attack effect sprites over everything on the board
         if st:
             att = self.fx["attacker"]
@@ -1821,7 +1963,7 @@ class Context:
             if cr is not None:
                 bob = int(abs(math.sin(now / 180.0)) * 5)
                 if self.cursor[0] == "hand":
-                    cr = pygame.Rect((0, 0) + LIFT_CARD)
+                    cr = pygame.Rect((0, 0) + self.layout.LIFT_CARD)
                     cr.midbottom = (self.hand_rect(self.cursor[1], n).centerx, 286)
                 sr = B.R(cr)
                 if self.ptr is None:
@@ -1856,7 +1998,7 @@ class Context:
                     B.energy_tags(s, 10, 170, m.energy_types, 10)
                 if m.conditions():
                     B.status_tags(s, 10, 146, m.conditions())
-        if card is not None or kind in ("hand", "check", "view", "attack"):
+        if card is not None or kind in ("hand", "check", "view", "discard", "attack"):
             list_rect = pygame.Rect(276, 12, 356, 432)
         else:
             h = menu.gbc_height(420)
@@ -2209,7 +2351,7 @@ class Context:
         s = self.canvas
         now = pygame.time.get_ticks()
         t = (now - self.intro["t0"]) / float(INTRO_MS)
-        W, H = CANVAS
+        W, H = self.layout.CANVAS
         IN, OUT = 0.22, 0.82
         if t < IN:
             k = DZ.ease_back(t / IN)
@@ -2217,7 +2359,7 @@ class Context:
             k = 1 - DZ.ease_out((t - OUT) / (1 - OUT))
         else:
             k = 1.0
-        back = pygame.Surface(CANVAS)
+        back = pygame.Surface(self.layout.CANVAS)
         back.fill((6, 8, 20))
         back.set_alpha(int(255 * min(1.0, k * 1.2)) if t > OUT else 255)
         s.blit(back, (0, 0))
@@ -2230,7 +2372,7 @@ class Context:
         if IN * 0.8 < t < OUT + 0.05:                      # the glow, behind the plates (user, 2026-12-16)
             pop = DZ.ease_back(min(1.0, (t - IN * 0.8) / 0.12))
             c = (W // 2, H // 2)
-            ray = pygame.Surface(CANVAS, pygame.SRCALPHA)
+            ray = pygame.Surface(self.layout.CANVAS, pygame.SRCALPHA)
             for i in range(12):
                 a = now / 400.0 + i * math.tau / 12
                 pts = [c, (c[0] + 700 * math.cos(a - 0.08), c[1] + 700 * math.sin(a - 0.08)),
@@ -2258,6 +2400,8 @@ class Context:
             name = T.clean(self.opp_name).upper() if top else "YOU"
             sub = self.opp_title if top else "CHALLENGER"
             tx = (frame.x - 40 if top else frame.right + 40) + 0
+            if self.layout.compact:
+                name = U.fit(name, U.F40, max(80, (W - 400) // 2))
             img_n = pygame.transform.scale2x(U.F40.render(name, False, (255, 255, 255)))
             ink = pygame.transform.scale2x(U.F40.render(name, False, (8, 8, 20)))
             r = img_n.get_rect(midright=(tx, y + 80)) if top else img_n.get_rect(midleft=(tx, y + 80))
@@ -2301,7 +2445,7 @@ class Context:
         # the rays and the confetti over the whole wide screen, not just the middle (user, 2026-12-17)
         full = self.canvas
         fw, fh = full.get_size()
-        fcx = MID_X + cx
+        fcx = self.layout.MID_X + cx
         rays = pygame.Surface((fw, fh), pygame.SRCALPHA)
         n = 22 if win else 12
         for i in range(n):
@@ -2359,7 +2503,10 @@ class Context:
         g = self.game
         if g and g.win_reason and t > 0.6:
             key, params = g.win_reason
-            reason = "You resigned." if key == "reason.resign" else T.t(key, params)
+            reason = "You forfeited." if key == "reason.resign" else T.t(key, params)
+            if key == "reason.resign" and params.get("coins"):
+                cost = params["coins"]
+                reason += " Lost %d coin%s." % (cost, "" if cost == 1 else "s")
             for i, line in enumerate(U.wrap(T.clean(reason), U.F24, 540)[:2]):
                 U.text(s, line, (cx, cy + 172 + i * 26), U.F24, (235, 238, 255), center=True, shadow=(0, 0, 0))
         if t > 0.9 and (now // 500) % 2 == 0:
