@@ -197,16 +197,18 @@ class AttackPicker:
         """Legacy's layout: the card tilted on the left, the title pill and the rows centred on the right."""
         x, w = 292, 336
         rows = [r for r in self.rows if r.kind != "cancel"]
-        h, gap = (66, 12) if len(rows) <= 4 else (52, 8)
-        total = 52 + len(rows) * (h + gap) + 50
-        y = max(40, 236 - total // 2) + 52
+        # The extra Power row must not push Cancel under the help panel (starts at y=448).
+        gap = 10 if len(rows) <= 4 else 6
+        h = min(66 if len(rows) <= 4 else 52, (438 - 26 - 44 - 46) // max(1, len(rows)) - gap)
+        total = 44 + len(rows) * (h + gap) + 46
+        self.title_y = max(26, min(236 - total // 2, 438 - total))
+        y = self.title_y + 44
         for r in rows:
             r.rect = pygame.Rect(x, y, w, h)
             y += h + gap
         cancel = self.rows[-1]
         cancel.rect = pygame.Rect(0, 0, 190, 42)
         cancel.rect.midtop = (x + w // 2, y + 4)
-        self.title_y = max(40, 236 - total // 2)
 
     def move(self, d):
         n = len(self.rows)
@@ -254,6 +256,9 @@ class AttackPicker:
             return ("retreat",)
         if r.kind == "check":
             return ("check", self.mon)
+        if r.kind == "use_power":
+            actions = r.value
+            return ("act", actions[0]) if len(actions) == 1 else ("power_choices", actions)
         return ("act", r.value)
 
     def draw(self, s, now):
@@ -318,15 +323,16 @@ class AttackPicker:
             nx = x + 8 if r.cost or r.kind in ("attack", "retreat") else rr.x + 18
             label_w = rr.right - nx - (70 if r.right else 12)
             colr = (248, 248, 240) if r.enabled else (170, 170, 176)
-            sub = r.note and ("Not enough Energy" if "Energy" in r.note else r.note)
+            sub = ("Not enough Energy" if r.kind == "attack" and not r.enabled and "Energy" in r.note else r.note)
             sub_col = (210, 214, 220)
             if r.tag:                       # weakness / resistance: said under the name, in its colour
                 sub = r.tag + ("  -  " + sub if sub else "")
                 sub_col = r.tag_col
-            ny = rr.centery - (26 if sub else 13)
+            two_line = 19 if rr.h < 52 else 26
+            ny = rr.centery - (two_line if sub else 13)
             italic(s, U.fit(r.label, U.F24, label_w), (nx, ny), U.F24, colr)
             if sub:
-                U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + 27), U.F24, sub_col)
+                U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + two_line + 1), U.F24, sub_col)
             if r.right:
                 dcol = r.tag_col if r.tag else (248, 248, 240)
                 italic(s, r.right, (rr.right - 14 - U.F32.size(r.right)[0], rr.centery - 17), U.F32,

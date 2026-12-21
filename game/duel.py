@@ -339,6 +339,7 @@ class Context:
         self.mon_rects = {}
         self.anims = []   # board animations (duel_anims)
         self.tool_origin = None
+        self.tool_notice = None
         self.turn_index = 0
         self.cursor = ("hand", 0)
         self.hint = ""          # what the pointing hand is over
@@ -617,7 +618,7 @@ class Context:
         if frm is not None and frm.id == self.support_caster and n == 0 and "miss" in notes:
             to = frm  # A failed self-targeted move doesn't flash the enemy's card.
         if frm is not None and n > 0 and frm.tool_count("plusPower"):
-            notes = list(notes) + ["plus"]
+            self.show_tool_notice("PlusPower", "+%d damage" % (10 * frm.tool_count("plusPower")))
         self.hits.append({"mon": to.id, "n": n, "t0": pygame.time.get_ticks(), "notes": notes})
         if n:
             audio.sfx("damage_big" if n >= 60 else "damage")
@@ -789,10 +790,28 @@ class Context:
         if r is not None:
             self.anim("evolve", 1.0, rect=r, card=card)
             await wait(1.0)
-        self.announce_power(p, card)
+        # The evolved card's badge updates with the board. Do not stack a
+        # second sound, glow and toast over the evolution as if a power fired.
+
+    def show_tool_notice(self, name, detail):
+        # Use the board's existing message panel rather than floating over cards.
+        self.tool_notice = (name, detail, pygame.time.get_ticks())
+
+    def tool_notice_lines(self, now):
+        if self.tool_notice is None:
+            return ()
+        name, detail, started = self.tool_notice
+        if now - started >= 1650:
+            return ()
+        width = self.layout.LOG_BOX.w - 8
+        return [*B.wrap_mid(name, width), *B.wrap_mid(detail, width)]
 
     async def on_attach(self, p, m, card):
         if DA.is_equipment(card):
+            if card.tkind == "plusPower":
+                self.show_tool_notice("PlusPower", "+10 damage")
+            elif card.tkind == "defender":
+                self.show_tool_notice("Defender", "-20 damage taken")
             rect = self.mon_rects.get(m.id)
             if rect is not None and SPEED > 0:
                 start = self.hand_center(p.idx)
@@ -939,6 +958,32 @@ class Context:
         entries.append(U.Entry("Done", "done", help="Start the duel with these Pokemon on your Bench."))
         idx = self.menu.index if self.menu else len(entries) - 1
         self.menu = U.ListMenu(entries, "Choose the Basic Pokemon to put on your Bench (up to 5).", cancel=False, index=idx)
+
+    @staticmethod
+    def is_manual_power(action):
+        m = action.target
+        return (action.kind == "power" and m is not None
+                and action.pkind != "xt.drop" and action.pkind == m.card.powerKind
+                and bool(DZ.power_notice(m.card)))
+
+    def available_powers(self, mon=None):
+        if self.mode != "turn":
+            return ()
+        return tuple(a for a in self.req.get("actions", ()) if a.kind == "power"
+                     and (mon is None or a.target is mon) and self.is_manual_power(a))
+
+    def power_entry(self, act):
+        m = act.target
+        return U.Entry(T.label(act.label), act, card=m.card, mon=m,
+                       help=T.clean(m.card.power.text or "Pokemon Power."))
+
+    def open_power_list(self):
+        actions = self.available_powers()
+        self.push("pick_act", U.ListMenu(
+            [self.power_entry(a) for a in actions]
+            or [U.Entry("No powers available", enabled=False,
+                        help="Automatic powers work on their own. Manual powers appear only when they can be used.")],
+            "Available Pokemon Powers"))
 
     def turn_options(self):
         acts = self.req.get("actions", [])
@@ -1310,8 +1355,7 @@ class Context:
                 self.pop()
                 self.answer(r[1])
             elif r[0] == "power_choices":
-                options = [U.Entry(T.label(a.label), a, card=a.target.card, mon=a.target,
-                                   help=card_help(a.target.card)) for a in r[1]]
+                options = [self.power_entry(a) for a in r[1]]
                 self.push("pick_act", U.ListMenu(options, "Pokemon Power"))
             elif r[0] == "retreat":
                 self.pop()
@@ -1495,6 +1539,9 @@ class Context:
             elif b == "select":
                 self.read_cursor_card(self.cursor)
                 return
+            elif b == "run":  # X on a gamepad, C on the keyboard
+                self.open_power_list()
+                return
             elif b == "affirm":
                 self.use_target(self.cursor)
                 return
@@ -1512,6 +1559,11 @@ class Context:
                 rr = B.R(r.move(0, -12) if k == self.cursor and k[0] == "hand" else r)
                 if rr.collidepoint(pos):
                     self.cursor = k
+                    if k[0] == "mon":
+                        m = self.find_mon(k[1])
+                        if m is not None and self.available_powers(m) and B.power_badge_rect(r).inflate(6, 4).collidepoint(pos):
+                            self.view_card(mon=m, show_power=True)
+                            return
                     self.use_target(k)
                     return
 
@@ -1668,8 +1720,7 @@ class Context:
             if (mon is not None and m is mon) or (mon is None and c is card):
                 idx, rect = i, rect or r
                 break
-        powers = [a for a in self.req.get("actions", []) if a.kind == "power" and a.pkind != "xt.drop"] \
-            if self.mode == "turn" else []
+        powers = self.available_powers()
         self.push("zoom", DZ.CardView(cards, idx, self.mid_rect(rect) if rect else None, powers=powers,
                                      show_power=show_power))
 
@@ -1739,6 +1790,11 @@ class Context:
                 act = atk_acts.get(i)
                 row, = [self.attack_row(m, foe, i, atk, act)]
                 rows.append(row)
+        powers = self.available_powers(m)
+        if powers:
+            name, _ = DZ.power_notice(m.card)
+            rows.append(DZ.Row("use_power", "Use Power", powers, note=name,
+                               help=T.clean(m.card.power.text or "Use this Pokemon Power.")))
         # Doll discard is a Trainer action, not the Pokemon Power on a Pokemon card.
         for x in acts:
             if x.kind == "power" and x.target is m and x.pkind == "xt.drop":
@@ -1770,7 +1826,8 @@ class Context:
         label = "Read card / Power" if DZ.power_notice(m.card) else "Read the card"
         rows.append(DZ.Row("check", label, help=mon_facts(m)))
         rect = self.layout.YOU_ACTIVE if m is me.active else next((r for c, mm, _h, r in self.board_cards() if mm is m), self.layout.YOU_ACTIVE)
-        title = "Choose an attack" if m is me.active else mon_name(m) if m in me.bench else "What will it do?"
+        title = ("Pokemon actions" if powers else "Choose an attack") if m is me.active else (
+            mon_name(m) if m in me.bench else "What will it do?")
         self.push("zoom", DZ.AttackPicker(m, rows, self.mid_rect(rect), m.card.type, title))
 
     def turn_rects(self):
@@ -1848,6 +1905,7 @@ class Context:
             rect[att] = rect[att].move(0, st["lunge"])
             rect[1 - att] = rect[1 - att].move(st["shake"], st["shake_y"])
         my_turn = self.mode == "turn" and not self.stack
+        ready_powers = {a.target.id for a in self.available_powers()} if my_turn and not getattr(self, "aim", None) else set()
         # The card is temporarily in the engine discard while resolving its effect.
         flying = {id(a["card"]) for a in self.anims if a["kind"] == "tool_equip"
                   and 0 <= pygame.time.get_ticks() - a["t0"] < a["dur"]}
@@ -1876,7 +1934,7 @@ class Context:
             if st and side != self.fx["attacker"]:
                 self.fx["fx"].tint(s, r, st)
             rects[m.id] = r
-            B.power_badge(s, r, m.card)
+            B.power_badge(s, r, m.card, m.id in ready_powers)
             card_px = B.R(r)
             hp = U.F24.render(f"{m.hp_left}/{m.max_hp}", False, (255, 226, 124))
             badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 22)
@@ -1888,22 +1946,6 @@ class Context:
                 sx = r.x + 2 if self.layout.compact else (r.right + 4 if side == 1 else r.x - 53)
                 sy = r.y + 31 if self.layout.compact else r.y + 20
                 B.status_tags(s, sx, sy, m.conditions())
-            # tools on it: PlusPower adds 10 to its attack, Defender takes 20 off what it takes
-            tags = []
-            if side == 1 and m.tool_count("plusPower"):
-                # The left of our active Pokemon is reserved for Stadium.
-                # The attach/damage animations still announce PlusPower.
-                tags.append(("PLUS +%d" % (10 * m.tool_count("plusPower")), (200, 120, 20)))
-            if m.tool_count("defender"):
-                tags.append(("DEF -%d" % (20 * m.tool_count("defender")), (40, 110, 190)))
-            ty = r.y + (70 if self.layout.compact else (2 if side == 1 else 36))
-            for label, col in tags:
-                w = round(B.text_w(label)) + 8
-                tx = r.x + 2 if self.layout.compact else (r.right + 3 if side == 1 else r.x - 3 - w)
-                B.fill(s, (tx, ty, w, 12), B.INK)
-                B.fill(s, (tx + 1, ty + 1, w - 2, 10), col)
-                B.text(s, label, (tx + 4, ty - 2))
-                ty += 14
         cur = g.current
         if cur is not None and g.phase != "over":
             mine = cur.idx == 0
@@ -1915,7 +1957,7 @@ class Context:
             button(s, self.layout.FORFEIT_BTN, "FORFEIT", self.cursor == ("forfeit",),
                    center_label=True, danger=True)
         # you
-        B.bench(s, self.layout.YOU_BENCH, me.bench, rects)
+        B.bench(s, self.layout.YOU_BENCH, me.bench, rects, ready_powers=ready_powers)
         B.piles(s, self.layout.YOU_PILES, len(me.deck),
                 [c for c in me.discard if id(c) not in flying] if flying else me.discard)
         B.stadium(s, self.layout.YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None,
@@ -1960,6 +2002,8 @@ class Context:
         if my_turn and getattr(self, "aim", None):
             hint = T.clean("%s: choose a Pokemon. B: back" % T.card_name(self.aim["card"]))
             B.log_box(s, self.layout.LOG_BOX, B.wrap_mid(hint, self.layout.LOG_BOX.w - 8)[:3], (40, 40, 110))
+        elif modifier := self.tool_notice_lines(now):
+            B.log_box(s, self.layout.LOG_BOX, modifier, (50, 45, 103))
         elif my_turn and now - self.last_log > 2500:
             hint = self.target_hint(self.cursor)
             B.log_box(s, self.layout.LOG_BOX, B.wrap_mid(hint, self.layout.LOG_BOX.w - 8)[:3], (40, 40, 110))
@@ -2171,9 +2215,6 @@ class Context:
                 s.blit(fl, r.topleft)
             label = ("-%d" % h["n"]) if h["n"] else ("Miss" if "miss" in h["notes"] else "0")
             U.text(s, label, (r.centerx, r.centery - 20 - dt // 25), U.F32, (255, 230, 80), center=True, shadow=U.BLACK)
-            if "plus" in h["notes"]:
-                U.text(s, "PlusPower +10!", (r.centerx, r.centery + 14 - dt // 25), U.F24, (255, 170, 60), center=True,
-                       shadow=U.BLACK)
         m = self.mid
         if self.banner:
             b = self.banner
@@ -2205,8 +2246,8 @@ class Context:
                (r.centerx, r.y + 5), U.F24, (248, 205, 87), center=True)
         U.text(self.mid, U.fit(power + "  /  " + how, U.F32, 449),
                (r.centerx, r.y + 27), U.F32, (248, 248, 240), center=True)
-        U.text(self.mid, "Open the card and select Power for details",
-               (r.centerx, r.y + 60), U.F24, (215, 199, 250), center=True)
+        hint = "Select the Pokemon or press X for powers" if how == "Manual" else "Automatic: no button needed"
+        U.text(self.mid, U.fit(hint, U.F24, 449), (r.centerx, r.y + 60), U.F24, (215, 199, 250), center=True)
 
     def draw_callout(self, now):
         """What an effect just did, in a box over the board: one at a time, each long enough to read."""
@@ -2417,15 +2458,19 @@ class Context:
             face = self.portrait if top else self.my_portrait
             img = B.native_portrait(face)
             px = (W - 330 if top else 130) + off
-            frame = pygame.Rect(px, y + 15, 160, 160)
+            slot = pygame.Rect(px, y + 15, 160, 160)
+            # A 48px GBC portrait fills a 144px inset at clean 3x. Draw the
+            # border around that exact inset, never stretch 48 pixels to 160.
+            frame = pygame.Rect(0, 0, 144, 144)
+            frame.center = slot.center
             pygame.draw.rect(s, (8, 16, 32), frame.inflate(10, 10))
             pygame.draw.rect(s, (255, 220, 120), frame.inflate(6, 6))
             pygame.draw.rect(s, (8, 16, 32), frame)
             if img is not None:
-                s.blit(pygame.transform.scale(img, frame.size), frame)
+                s.blit(pygame.transform.scale(img, frame.size), frame.topleft)
             name = T.clean(self.opp_name).upper() if top else "YOU"
             sub = self.opp_title if top else "CHALLENGER"
-            tx = (frame.x - 40 if top else frame.right + 40) + 0
+            tx = slot.x - 40 if top else slot.right + 40
             if self.layout.compact:
                 name = U.fit(name, U.F40, max(80, (W - 400) // 2))
             img_n = pygame.transform.scale2x(U.F40.render(name, False, (255, 255, 255)))
@@ -2441,7 +2486,9 @@ class Context:
             pop = DZ.ease_back(v)
             img = U.F40.render("VS", False, (255, 230, 80))
             ink = U.F40.render("VS", False, (120, 20, 20))
-            size = (max(1, int(img.get_width() * 4 * pop)), max(1, int(img.get_height() * 4 * pop)))
+            # Keep the VS outline inside the gap between portraits, including near peak bounce.
+            scale = min(4 * pop, max(1, H - 486) / max(1, img.get_height()))
+            size = (max(1, int(img.get_width() * scale)), max(1, int(img.get_height() * scale)))
             img, ink = pygame.transform.scale(img, size), pygame.transform.scale(ink, size)
             c = (W // 2, H // 2)
             for dx, dy in ((-5, 0), (5, 0), (0, -5), (0, 6), (5, 6)):
@@ -2492,8 +2539,8 @@ class Context:
                 c = rng.choice([(255, 90, 90), (90, 200, 255), (255, 220, 80), (130, 230, 120), (240, 130, 255)])
                 w = 4 + int(4 * abs(math.sin(t * 6 + i)))
                 pygame.draw.rect(full, c, (int(x), int(y), w, 9))
-        # the medallion with your face (or theirs)
-        face = self.my_portrait if win else self.portrait
+        # Victory and Defeat both belong to the player; leave the draw unchanged.
+        face = self.my_portrait if self.result in ("win", "lose") else self.portrait
         img = B.native_portrait(face)
         mr = pygame.Rect(0, 0, 132, 132)
         mr.center = (cx, cy - 10)
@@ -2505,12 +2552,22 @@ class Context:
             pygame.draw.circle(ring, (255, 250, 220) if win else (60, 70, 120), (90, 90), 84, 4)
             pygame.draw.circle(ring, (20, 24, 50), (90, 90), 70)
             if img is not None:
-                pic = pygame.transform.scale(img, (120, 120))
-                mask = pygame.Surface((120, 120), pygame.SRCALPHA)
-                pygame.draw.circle(mask, (255, 255, 255, 255), (60, 60), 66)
-                pic = pic.convert_alpha()
-                pic.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-                ring.blit(pic, (30, 30))
+                portrait = pygame.transform.scale(img, (120, 120)).convert_alpha()
+                if self.result in ("win", "lose"):
+                    # Continue the hero's own background all the way to the
+                    # round rim, keeping the 120px portrait at its old scale.
+                    pic = pygame.Surface((140, 140), pygame.SRCALPHA)
+                    pic.fill(img.get_at((0, 0)))
+                    pic.blit(portrait, (10, 10))
+                    mask = pygame.Surface(pic.get_size(), pygame.SRCALPHA)
+                    pygame.draw.circle(mask, (255, 255, 255, 255), (70, 70), 70)
+                    pic.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+                    ring.blit(pic, (20, 20))
+                else:
+                    mask = pygame.Surface(portrait.get_size(), pygame.SRCALPHA)
+                    pygame.draw.circle(mask, (255, 255, 255, 255), (60, 60), 66)
+                    portrait.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+                    ring.blit(portrait, (30, 30))
             sz = max(1, int(180 * pop))
             ring = pygame.transform.smoothscale(ring, (sz, sz))
             s.blit(ring, ring.get_rect(center=mr.center))

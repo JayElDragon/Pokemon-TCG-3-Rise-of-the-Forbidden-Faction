@@ -31,6 +31,14 @@ HEARTS = [((240, 0, 32), (248, 248, 8))]
 GLOW = [(248, 248, 120), (248, 216, 32)]
 ROD = [(248, 216, 32), (248, 240, 104)]
 
+# Native image coordinates: just the flames on Blaise's dais, not their
+# stands, the orange tables, wall decorations or flame emblems on banners.
+_MASTER_BRAZIERS_LEFT = ((65, 32, 14, 12), (65, 48, 14, 12),
+                         (84, 29, 11, 11), (84, 53, 11, 11))
+MASTER_BRAZIERS = _MASTER_BRAZIERS_LEFT + tuple(
+    (224 - x - w, y, w, h) for x, y, w, h in _MASTER_BRAZIERS_LEFT
+)
+
 EFFECTS = {
     "TcgIsland": [("island_sea",)],
     "NeoContinent": [("neo_sea",)],
@@ -38,10 +46,7 @@ EFFECTS = {
     "CutsceneWaterClub": [("wave", POOL, None)],
     # The strands flow down the jet; the rim, pool, and grass don't pulse.
     "GrassClub": [("fountain_fall", (99, 81, 26, 35), 4)],
-    # the dais: two big braziers, two small flame stands each side; the banners' flame emblems
-    "FireClub": [("flame", (64, 16, 16, 64), 5), ("flame", (144, 16, 16, 64), 6),
-                 ("flame", (80, 26, 16, 54), 6), ("flame", (128, 26, 16, 54), 5),
-                 ("flame", (64, 112, 16, 48), 7), ("flame", (144, 112, 16, 48), 7)],
+    "FireClub": [("master_brazier", rect, 5 + i % 3) for i, rect in enumerate(MASTER_BRAZIERS)],
     # the lights run round the club: down both columns of hearts, along the banner, and the stage glows
     "LightningClub": [("chase", HEARTS, (64, 112, 15, 80), 6, 8, "v"), ("chase", HEARTS, (144, 112, 15, 80), 6, 8, "v"),
                       ("chase", HEARTS, (64, 16, 96, 14), 6, 8, "h"), ("swap", HEARTS, (32, 32, 15, 15), 12),
@@ -131,6 +136,24 @@ def _recolour(surf, mapping):
 def _warm(c):
     r, g, b = c[:3]
     return r >= 180 and b <= 110 and r >= g
+
+
+def _master_brazier_frames(bg, rect):
+    """Only the red body of each authored fire can brighten; the orange room is untouched."""
+    r = _region(bg, rect)
+    w, h = r.width // S, r.height // S
+    small = pygame.transform.scale(bg.subsurface(r), (w, h))
+    fire = [(x, y) for y in range(h) for x in range(w)
+            if tuple(small.get_at((x, y)))[:3] == FLAME[0]]
+    palette = (FLAME[0], (248, 64, 0), (248, 128, 0), (248, 192, 16))
+    shimmer = (0, 1, 2, 3, 2, 1)
+    frames = []
+    for k in range(len(shimmer)):
+        f = small.copy()
+        for x, y in fire:
+            f.set_at((x, y), palette[shimmer[(k + (x + y * 2) // 3) % len(shimmer)]])
+        frames.append(pygame.transform.scale(f, r.size))
+    return r, frames
 
 
 def _flame_frames(bg, rect, n=6):
@@ -485,6 +508,9 @@ def _build(bg, effects):
             got = _twinkle_frames(bg, e[1], e[2])
             if got:
                 parts.append((got[0], got[1], e[3], 0))
+        elif kind == "master_brazier":
+            r, frames = _master_brazier_frames(bg, e[1])
+            parts.append((r, frames, e[2], 0))
         elif kind == "flame":
             got = _flame_frames(bg, e[1])
             if got:
