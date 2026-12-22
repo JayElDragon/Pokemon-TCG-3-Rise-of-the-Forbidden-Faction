@@ -24,7 +24,7 @@ import tcg_ui as U
 from tcg import text as T
 from tcg.ai import AIController
 from tcg.cards import PRIZES
-from tcg.engine import Game, can_pay
+from tcg.engine import Game, can_pay, is_basic
 
 # Animation speed: tests set it to 0 to run duels quickly.
 SPEED = 1.0
@@ -1029,7 +1029,7 @@ class Context:
                 and not self.stack)
 
     def selection_review_kind(self):
-        """Review never answers the engine, never opens hidden hands/decks/prizes."""
+        """Review shows only the player's hand or public cards on the board."""
         if self.setup_review_available():
             return "hand"
         if self.game is None or self.game.phase in ("setup", "over"):
@@ -1079,12 +1079,53 @@ class Context:
         self.review_menu = None
         audio.sfx("back")
 
+    def opening_review_active_card(self):
+        """Return the exact eligible Basic highlighted in the real opening hand."""
+        if (self.selection_review != "hand" or not self.setup_review_available()
+                or self.mode != "prompt" or getattr(self.req.get("prompt"), "kind", None) != "setup-active"
+                or self.review_menu is None):
+            return None
+        current = self.review_menu.current
+        card = current.card if current else None
+        if card is not None and is_basic(card) and any(c is card for c in self.game.players[0].hand):
+            return card
+        return None
+
+    def confirm_opening_review(self):
+        card = self.opening_review_active_card()
+        if card is None:
+            return False
+        # Engine setup validates the selected UID against its actual Basic
+        # cards, including different printings and duplicate copies.
+        audio.sfx("select")
+        self.answer(str(card.uid))
+        return True
+
     def selection_review_input(self, presses, taps, board_taps):
         if self.selection_review == "hand":
-            if any(b in ("affirm", "cancel", "start") for b in presses) or any(SELECTION_REVIEW_RECT.collidepoint(p) for p in taps):
+            active = self.mode == "prompt" and getattr(self.req.get("prompt"), "kind", None) == "setup-active"
+            # B or START still return to the separate picker without placing a card.
+            if any(b in ("cancel", "start") for b in presses):
                 self.close_selection_review()
                 return
-            self.review_menu.handle(presses, taps)  # selecting a card only changes its preview
+            if any(SELECTION_REVIEW_RECT.collidepoint(p) for p in taps):
+                if not self.confirm_opening_review():
+                    self.close_selection_review()
+                return
+            if "affirm" in presses:
+                if active:
+                    if not self.confirm_opening_review():
+                        audio.sfx("error")
+                else:
+                    self.close_selection_review()
+                return
+            # Touch a row to inspect it. Tapping the highlighted row is
+            # deliberate selection; the explicit Choose Active button above
+            # also commits directly, never returning to the old picker.
+            r = self.review_menu.handle(presses, taps)
+            if active and r and r[0] == "select":
+                if not self.confirm_opening_review():
+                    audio.sfx("error")
             return
         if any(b in ("affirm", "cancel", "start") for b in presses) or any(B.R(self.layout.LOG_BOX).collidepoint(p) for p in board_taps):
             self.close_selection_review()
@@ -1110,7 +1151,13 @@ class Context:
             if cur and cur.card:
                 U.gbc_card(self.mid, cur.card, (20, 24))
             menu.draw(self.mid, pygame.Rect(276, 12, 356, 388), style="gbc")
-            self.review_button(SELECTION_REVIEW_RECT, "Choose Bench" if self.mode == "bench" else "Choose Active")
+            if self.mode == "bench":
+                label = "Choose Bench"
+            elif self.opening_review_active_card():
+                label = "Choose Active"
+            else:
+                label = "Back to choices"
+            self.review_button(SELECTION_REVIEW_RECT, label)
             U.gbc_help(self.mid, cur.help if cur and cur.help else "Review each card before choosing.", BOTTOM)
         else:
             cards = self.board_cards()
@@ -1745,6 +1792,17 @@ class Context:
         ts = self.targets()
         cur = self.cursor_rect(ts)
         if cur is None:
+            return
+        # On the free-action board a lone Active has no Bench to its right.
+        # End Turn is the intentional next destination, regardless of hand
+        # size, turn number or aspect ratio. Never bypass a forced choice.
+        me = self.game.players[0]
+        if (way == "right" and self.mode == "turn" and not getattr(self, "aim", None) and not self.stack
+                and not self.selection_review and me.active and not me.bench
+                and self.cursor == ("mon", me.active.id) and ("end",) in dict(ts)
+                and any(a.kind == "end" for a in self.req.get("actions", []))):
+            self.cursor = ("end",)
+            audio.sfx("move")
             return
         dx, dy = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}[way]
         best, cost = None, None

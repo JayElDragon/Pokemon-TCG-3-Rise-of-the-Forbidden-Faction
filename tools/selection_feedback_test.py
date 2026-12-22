@@ -71,11 +71,11 @@ async def run(layout):
     key(ctx,"down");assert ctx.review_menu.index==1
     menu_tap(ctx,ctx.review_menu.rows[-1][1])
     assert ctx.review_menu.index==6 and not future.done() and snapshot(ctx)==state
-    key(ctx,"affirm");assert ctx.selection_review is None and ctx.menu is old and not future.done()
+    key(ctx,"cancel");assert ctx.selection_review is None and ctx.menu is old and not future.done()
     capture(ctx,"opening-active-choice")
     old_index=old.index
     menu_tap(ctx,ctx.selection_review_rect());assert ctx.selection_review=="hand"
-    menu_tap(ctx,duel.SELECTION_REVIEW_RECT);assert ctx.menu is old and old.index==old_index
+    key(ctx,"cancel");assert ctx.menu is old and old.index==old_index
     key(ctx,"affirm");await ready(ctx,"bench")
     assert ctx.selection_review=="hand" and len(ctx.review_menu.entries)==6
     assert all(c.kind in {"pokemon","energy","trainer"} for c in me.hand)

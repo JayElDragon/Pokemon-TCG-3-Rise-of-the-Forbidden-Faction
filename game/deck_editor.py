@@ -83,7 +83,7 @@ class DeckEditor:
         self.detail = None
         self.filter = 0
         self.tfilter = None          # the selected Pokemon type, independent of the Energy category
-        self.win = "list"            # deck/list or the right-hand types/tabs/search controls
+        self.win = "list"            # deck/list, types/tabs/search, or the top-right Save button
         self.fi = 0                  # focused category tab
         self.ti = 0                  # focused Pokemon type icon
         self.li = 0                  # list cursor
@@ -365,6 +365,9 @@ class DeckEditor:
                 elif self.win == "search":
                     self.start_typing()
                     return
+                elif self.win == "save":
+                    self.save()
+                    return
             elif b in ("up", "down", "left", "right"):
                 self.move(b)
         btn = self.buttons()
@@ -580,6 +583,10 @@ class DeckEditor:
 
     def move(self, b):
         audio.sfx("move")
+        if self.win == "save":
+            if b in ("left", "down"):
+                self.win = "search"
+            return
         if self.win in ("types", "tabs", "search"):
             self.move_filter_cursor(b)
             return
@@ -645,6 +652,8 @@ class DeckEditor:
                 self.fi = max(0, min(len(FILTERS) - 1, self.fi + step))
         elif b == "down":
             self.win = "tabs"
+        elif b in ("up", "right"):
+            self.win = "save"
 
     def update_confirm(self, presses, taps):
         opts = self.confirm_rects()
@@ -741,8 +750,12 @@ class DeckEditor:
             U.text(s, "%s %d" % (label, counts[k]), (r.centerx, r.y + 6), U.F24, WHITE, center=True)
             x += chip_w + 8
         ok = self.problem() is None or (self.slot != self.active and self.problem(self.works[self.active]) is None)
-        rounded(s, btn["save"], (40, 120, 60) if ok else (50, 54, 80), GOLD if ok else DIM)
-        U.text(s, "SAVE", (btn["save"].centerx, btn["save"].y + 6), U.F24, WHITE if ok else DIM, center=True)
+        focused = self.win == "save"
+        rounded(s, btn["save"], (56, 64, 128) if focused else (40, 120, 60) if ok else (50, 54, 80),
+                GOLD if focused or ok else DIM)
+        if focused:
+            pygame.draw.rect(s, GOLD, btn["save"].inflate(4, 4), 3, border_radius=10)
+        U.text(s, "SAVE", (btn["save"].centerx, btn["save"].y + 6), U.F24, WHITE if focused or ok else DIM, center=True)
 
     def draw_left(self, s, btn):
         rounded(s, self.LEFT, PANEL, EDGE)
@@ -917,8 +930,14 @@ class DeckEditor:
                "A: add   SELECT: filter   START: save"
         help_line = ("Up from cards: filters and search" if self.win in ("list", "deck") else
                      "A: choose   Arrows: move")
-        U.text(s, U.fit("A: add/remove   X: read" if self.compact else help_line, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 60), F24, DIM, center=True)
-        U.text(s, U.fit("SELECT: filter   START: save" if self.compact else hint, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 32), F24, DIM, center=True)
+        if self.win == "save":
+            help_line, hint = "A: save deck", "Down: back to search"
+        elif self.win == "search":
+            help_line, hint = "A: search   Up: Save", "START: save"
+        elif self.compact:
+            help_line, hint = "A: add/remove   X: read", "SELECT: filter   START: save"
+        U.text(s, U.fit(help_line, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 60), F24, DIM, center=True)
+        U.text(s, U.fit(hint, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 32), F24, DIM, center=True)
 
     def draw_right(self, s, btn, now):
         rounded(s, self.RIGHT, PANEL, EDGE)
