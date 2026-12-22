@@ -32,6 +32,8 @@ class PauseMenu:
         self.medal_index = 0
         self.medal_page = 0      # 0: TCG Island, 1: Neo Continent
         self.option_index = 0
+        self.controls_draft = None
+        self.control_index = 0
         self.open = True
         self.opened_at = time.time()
         import pause_art
@@ -406,8 +408,8 @@ class PauseMenu:
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
                     ("text", "Text speed"), ("bold_text", "Text Weight"), ("duel", "Duel speed"),
                     ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
-                    ("touchedit", "Edit touch pad")]
-    ACTIONS = ("touchedit", "done")          # rows that do something instead of holding a value
+                    ("controls", "Controls")]
+    ACTIONS = ("controls", "done")          # rows that do something instead of holding a value
 
     @property
     def OPTIONS(self):
@@ -441,7 +443,7 @@ class PauseMenu:
         "fps": "Show measured frames per second away from rounded screen corners.",
         "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
                  "Off: never.",
-        "touchedit": "Move the buttons on the screen, change their size and how see-through they are.",
+        "controls": "Customize confirm, back, run and select on controller or keyboard, or edit the touch pad.",
         "done": "Save the options and go back.",
         "unlimited": "Unlimited mode. Off: forbidden cards stay forbidden. Symmetric: no limits, for you and the "
                      "CPU. Asymmetric: no limits for you only.",
@@ -468,12 +470,16 @@ class PauseMenu:
         import audio
         if key == "done":
             self.close_options()
-        elif key == "touchedit":
-            import controls
+        elif key == "controls":
+            import options
+            self.controls_draft = {k: options.VALUES[k] for k in ("gamepad_layout", "keyboard_layout")}
+            self.control_index = 0
             audio.sfx("select")
-            controls.open_editor()
 
     def update_options(self, presses, taps):
+        if self.controls_draft is not None:
+            self.update_controls(presses, taps)
+            return
         import audio
         import options
         i = self.option_index
@@ -515,6 +521,9 @@ class PauseMenu:
         self.option_index = i
 
     def draw_options(self):
+        if self.controls_draft is not None:
+            self.draw_controls()
+            return
         import board_gbc as B
         import options
         self.option_index = min(self.option_index, len(self.OPTIONS) - 1)
@@ -566,3 +575,90 @@ class PauseMenu:
             U.gbc_help(s, "Save Options to lock this view.", (4, 456, 632, 116))
         else:
             U.gbc_help(s, self.OPTION_HELP[key], (4, 456, 632, 116))
+
+
+    # Controls uses the same board art and logical input as the rest of Options.
+    # Edits are staged until Apply, so confirm/back never change mid-navigation.
+    CONTROL_ROWS = (("gamepad_layout", 0, "Pad Confirm"), ("gamepad_layout", 1, "Pad Back"),
+                    ("gamepad_layout", 2, "Pad Run"), ("gamepad_layout", 3, "Pad Select"),
+                    ("keyboard_layout", 0, "Key Confirm"), ("keyboard_layout", 1, "Key Back"),
+                    ("keyboard_layout", 2, "Key Run"), ("keyboard_layout", 3, "Key Select"),
+                    ("touch", 0, "Edit touch pad"), ("reset", 0, "Reset defaults"),
+                    ("apply", 0, "Apply / Back"))
+
+    def control_row_rect(self, i):
+        return pygame.Rect(28, 70+i*32, 584, 30)
+
+    def control_action(self, i, step=1):
+        import audio
+        import key_mappings as K
+        import options
+        key, action, _ = self.CONTROL_ROWS[i]
+        if key in self.controls_draft:
+            self.controls_draft[key] = K.swap_face(self.controls_draft[key], action, step)
+        elif key == "reset":
+            self.controls_draft.update(gamepad_layout=0, keyboard_layout=0)
+        elif key == "touch":
+            import controls
+            controls.open_editor()
+        elif key == "apply":
+            options.VALUES.update(self.controls_draft)
+            options.apply()
+            options.save()
+            self.controls_draft = None
+        audio.sfx("select")
+
+    def update_controls(self, presses, taps):
+        import audio
+        for b in presses:
+            if b in ("cancel", "start"):
+                self.controls_draft = None
+                audio.sfx("back")
+                return
+            if b in ("up", "down"):
+                self.control_index = max(0, min(len(self.CONTROL_ROWS)-1, self.control_index + (-1 if b=="up" else 1)))
+                audio.sfx("move")
+            elif b == "affirm" or (b in ("left", "right") and self.control_index < 8):
+                self.control_action(self.control_index, -1 if b=="left" else 1)
+                return
+        for pos in taps:
+            for i in range(len(self.CONTROL_ROWS)):
+                if self.control_row_rect(i).collidepoint(pos):
+                    self.control_index = i
+                    if i >= 8 or pos[0] >= 300:
+                        self.control_action(i, -1 if i<8 and pos[0]<465 else 1)
+                    return
+
+    def draw_controls(self):
+        import board_gbc as B
+        import key_mappings as K
+        from pause_art import shade_map
+        s = self.screen
+        shade_map(s)
+        B.panel(s, (6, 6, 308, 210))
+        B.text(s, "CONTROLS", (14, 6), B.GOLD, shadow=B.INK)
+        for i, (key, action, name) in enumerate(self.CONTROL_ROWS):
+            r = self.control_row_rect(i)
+            y = (r.y + 1)//2
+            sel = i == self.control_index
+            if sel:
+                pygame.draw.rect(s, (56,64,128), r)
+                pygame.draw.rect(s, B.GOLD, r, 2)
+            if key in self.controls_draft:
+                B.text(s, name, (22,y), B.WHITE if sel else B.LABEL, shadow=B.INK)
+                labels = K.PAD_GROUP_NAMES if key=="gamepad_layout" else K.KEY_GROUP_NAMES
+                text = labels[K.face_layout(self.controls_draft[key])[action]]
+                B.text(s, "<", (153,y), B.WHITE)
+                B.text(s, text, (229,y), B.WHITE, shadow=B.INK, center=True)
+                B.text(s, ">", (296,y), B.WHITE, right=True)
+            else:
+                B.text(s, name, (160,y), B.WHITE if sel else B.LABEL, shadow=B.INK, center=True)
+        if self.control_index < 8:
+            help_text = "Left/Right swaps a button with its current action. Touch A/B and game hints stay logical. Apply to save."
+        elif self.control_index == 8:
+            help_text = "Move and resize the existing touch buttons. Their actions do not change."
+        elif self.control_index == 9:
+            help_text = "Restore all keyboard and gamepad defaults. Apply to save."
+        else:
+            help_text = "Apply and save your layout. Back or Start cancels unapplied changes."
+        U.gbc_help(s, help_text, (4,456,632,116))

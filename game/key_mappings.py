@@ -1,4 +1,5 @@
 import pygame
+from itertools import permutations
 
 # Several keys per button, so the game plays the same with a keyboard, a gamepad
 # (the Android wrapper sends gamepad buttons as these keys) and the on-screen pad.
@@ -14,6 +15,37 @@ RUN = (pygame.K_LSHIFT, pygame.K_c)     # held to run (the X button on a gamepad
 
 BUTTONS = {"affirm": AFFIRM, "cancel": CANCEL, "start": START, "select": SELECT,
            "up": UP, "down": DOWN, "left": LEFT, "right": RIGHT, "run": RUN}
+
+# The same four physical face-button / keyboard alias groups can be assigned
+# to four logical actions. A permutation guarantees every action remains usable.
+FACE_ACTIONS = ("affirm", "cancel", "run", "select")
+FACE_LAYOUTS = tuple(permutations(range(4)))
+KEY_GROUPS = tuple(BUTTONS[action] for action in FACE_ACTIONS)
+KEY_GROUP_NAMES = ("Z / Ctrl / Space", "X / Alt / Backspace", "C / Shift", "A / Tab / RShift")
+PAD_GROUP_NAMES = ("A (bottom)", "B (right)", "X (left)", "Y (top)")
+
+
+def face_layout(index):
+    return FACE_LAYOUTS[index] if type(index) is int and 0 <= index < len(FACE_LAYOUTS) else FACE_LAYOUTS[0]
+
+
+def swap_face(index, action_index, step):
+    """Cycle physical group for one action, swapping the previous assignment."""
+    layout = list(face_layout(index))
+    current = layout[action_index]
+    target = (current + step) % 4
+    other = layout.index(target)
+    layout[action_index], layout[other] = layout[other], layout[action_index]
+    return FACE_LAYOUTS.index(tuple(layout))
+
+
+def set_keyboard_layout(index):
+    global AFFIRM, CANCEL, RUN, SELECT, affirm_key, cancel_key, select_key
+    for action, physical in zip(FACE_ACTIONS, face_layout(index)):
+        BUTTONS[action] = KEY_GROUPS[physical]
+    AFFIRM, CANCEL, RUN, SELECT = (BUTTONS[a] for a in FACE_ACTIONS)
+    affirm_key, cancel_key, select_key = AFFIRM[0], CANCEL[0], SELECT[0]
+
 
 # Kept for the code that names a single key.
 affirm_key = AFFIRM[0]

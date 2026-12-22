@@ -17,7 +17,7 @@ OPTIONS_KEY = "gb3_options"
 _ANDROID = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ
 # touch: the on-screen buttons, controls.TOUCH_MODES; always on by default on Android
 DEFAULTS = {"music": 7, "sfx": 8, "text": 1, "duel": 1, "screen": 0, "wide16": 1, "touch": 0 if _ANDROID else 1,
-            "unlimited": 0, "level": 0, "orient": 0, "portrait_size": PORTRAIT_DEFAULT, "hdcards": 1, "trophy_alerts": 1, "fps": 0, "pixel_scale": 0, "bold_text": 1}
+            "unlimited": 0, "level": 0, "orient": 0, "portrait_size": PORTRAIT_DEFAULT, "hdcards": 1, "trophy_alerts": 1, "fps": 0, "pixel_scale": 0, "bold_text": 1, "keyboard_layout": 0, "gamepad_layout": 0}
 TOUCH = ["On", "Auto", "Off"]                    # controls.TOUCH_MODES
 SCREENS = ["Full", "4:3", "10:9"]          # display.SCREEN_MODES (held upright: Game Boy layout by itself)          # display.SCREEN_MODES
 # Android view: fixed on startup and reapplied after saving Options.
@@ -60,7 +60,7 @@ def top(key):
     """The highest value of an option."""
     return {"music": VOLUME_STEPS, "sfx": VOLUME_STEPS, "text": len(TEXT_SPEEDS) - 1, "duel": len(DUEL_SPEEDS) - 1,
             "screen": len(SCREENS) - 1, "wide16": 1, "touch": len(TOUCH) - 1, "unlimited": len(UNLIMITED) - 1, "level": len(LEVELS) - 1,
-            "orient": len(VIEWS) - 1, "portrait_size": len(PORTRAIT_SIZES) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1, "pixel_scale": 2, "bold_text": len(TEXT_WEIGHTS) - 1}[key]
+            "orient": len(VIEWS) - 1, "portrait_size": len(PORTRAIT_SIZES) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1, "pixel_scale": 2, "bold_text": len(TEXT_WEIGHTS) - 1, "keyboard_layout": 23, "gamepad_layout": 23}[key]
 
 
 def trophy_alerts_enabled():
@@ -133,6 +133,7 @@ def apply():
     display.set_portrait_size(VALUES["portrait_size"])
     import controls
     controls.set_mode(VALUES["touch"])
+    controls.set_button_layout(VALUES["keyboard_layout"], VALUES["gamepad_layout"])
     audio.set_volumes(VALUES["music"] / VOLUME_STEPS, VALUES["sfx"] / VOLUME_STEPS)
     ui.TEXT_CPS = TEXT_SPEEDS[VALUES["text"]][1]
     duel.SPEED = DUEL_SPEEDS[VALUES["duel"]][1]

@@ -7,7 +7,7 @@ from time import perf_counter
 import os
 import random
 
-from .engine import can_pay, is_basic
+from .engine import can_pay, is_basic, XN
 from .ai_profiles import PROFILES
 from .ai_planner import Planner, missing
 
@@ -113,8 +113,18 @@ def cpu_score(game, p, a):
         stuck = me.status.asleep or me.status.paralyzed or me.status.confused
         t = a.target
         better = energy_progress(t) > energy_progress(me) or t.hp_left > me.hp_left * 1.5
+        # A safe free retreat achieves the same promotion without consuming a
+        # Switch; do not spend the Trainer just because its score is higher.
+        if a.cost == 0 and not (me.status.confused or me.effects.retreatTrap):
+            tactical = switch_score(game, p, t)
+            if tactical > 3:
+                return tactical + 4
         return 50 if (stuck or me.hp_left <= 20) and better else 1
     if k == "trainer":
+        # A Trainer's existence is not a reason to play it. This uses the
+        # same tactical threshold at every difficulty (including Easy).
+        if a.tkind == "switch":
+            return switch_score(game, p, a.target)
         if a.ai is not None:
             return a.ai
         t, m = a.tkind, a.target
@@ -123,8 +133,6 @@ def cpu_score(game, p, a):
             return 60 if m.damage >= 20 and m.hp_left <= 40 else 30 if m.damage >= 20 else 4
         if t == "superPotion":
             return 50 if m.damage >= 40 and len(m.energy) > 1 else 4
-        if t == "switch":
-            return 55 if (me.status.asleep or me.status.paralyzed or me.hp_left <= 20) and m.hp_left > 30 else 3
         if t == "gust":
             if not ba and not any(c.kind == "energy" for c in p.hand):
                 return 4
@@ -243,6 +251,124 @@ def position_value(game, p, m):
     return v
 
 
+# A voluntary Switch is a consumable resource, not a movable turn action.
+# Compare real legal attacks on both sides of the promotion, with an optional
+# attachment from the CPU's own hand. Never run an engine action during a
+# forecast; temporary positions and attachments are restored immediately.
+@memo_move
+def switch_attack_options(game, p, mon):
+    active, foe = p.active, game.opp(p).active
+    if not mon or not foe:
+        return (0., False, 0., False)
+    slot = p.bench.index(mon) if mon is not active else None
+    if slot is not None:
+        p.active, p.bench[slot] = mon, active
+
+    token = _decision_cache.set(None)
+    try:
+        def evaluate():
+            best = (0., False)
+            for i, atk in game.available_attacks(p):
+                outcome = attack_outcome(game, p, i, mon, foe)
+                fx = atk.fx
+                # A legal status/setup attack can be worthwhile even with
+                # zero printed damage; avoid overvaluing recoil and coin risk.
+                utility = (8 if fx.status else 4 if fx.flipStatus or fx.flipStatusEither else 0)
+                if fx.draw and len(p.deck) > 3:
+                    utility += min(12, fx.draw * 5)
+                if fx.callFamily or fx.callFriend:
+                    utility += 8
+                if foe.effects.shield and foe.effects.shield.kind == "all":
+                    damage = 0
+                else:
+                    damage = min(outcome["avg"], foe.hp_left)
+                chance = .5 if mon.status.confused or mon.effects.sandAttack or foe.card.baby else 1.
+                if foe.card.powerKind == "transparency" and game.power_on(foe):
+                    chance *= .5
+                recoil = fx.selfDamage or 0
+                guaranteed = (chance == 1. and not foe.effects.shield
+                              and not foe.tool_count("focusBand")
+                              and foe.card.powerKind not in ("timeTravel", "transparency")
+                              and not any(fx.get(x) for x in ("x", "req", "afterAtk", "riskyTails",
+                                         "flipSelfDamage", "flipFail", "flipAll", "metronome",
+                                         "lure", "selfDamage", "needsDefAsleep"))
+                              and outcome["min"] >= foe.hp_left)
+                if recoil >= mon.hp_left and not guaranteed:
+                    continue
+                value = max(0., (damage + utility) * chance - recoil * .5)
+                best = max(best, (value, guaranteed), key=lambda v: (v[1], v[0]))
+            return best
+
+        now = evaluate()
+        after = now
+        if not p.flags.energy and game.turn != 1 and not mon.effects.noEnergy:
+            seen = set()
+            for card in p.hand:
+                if (card.kind != "energy" or (card.special and card.name != "Double Colorless Energy")
+                        or card.name in seen or not XN.can_attach(mon, card)):
+                    continue
+                seen.add(card.name)
+                mon.energy.append(card)
+                try:
+                    after = max(after, evaluate(), key=lambda v: (v[1], v[0]))
+                finally:
+                    mon.energy.pop()
+        return (*now, *after)
+    finally:
+        _decision_cache.reset(token)
+        if slot is not None:
+            p.bench[slot], p.active = mon, active
+
+
+@memo_move
+def switch_score(game, p, target):
+    """Give Switch a positive score only for a material tactical improvement.
+
+    A tied board state, speculative future Energy, or merely being able to
+    promote another Pokémon never justifies burning a Trainer.
+    """
+    me, them = p.active, game.opp(p).active
+    if not me or not them or target not in p.bench:
+        return -12
+    try:
+        live, live_ko, prepared, prepared_ko = switch_attack_options(game, p, me)
+        new, new_ko, new_prepared, new_prepared_ko = switch_attack_options(game, p, target)
+        if live_ko or prepared_ko:
+            return -12  # keep an available reliable KO, including a known legal attachment
+        if new_ko or new_prepared_ko:
+            return 91 if new_ko else 83
+        # Stay with the Active if the same attachment could enable the same or
+        # a better attack there. Otherwise promote a meaningfully stronger one.
+        immediate_gain = new - live
+        prepared_gain = new_prepared - prepared
+        # Material gain must persist once the available attachment is considered.
+        if immediate_gain >= 12 and (prepared_gain >= 8 or p.flags.energy):
+            return 55 + min(24, immediate_gain * .5)
+        if prepared_gain >= 20 and new_prepared > 0:
+            return 52 + min(22, prepared_gain * .45)
+        # Status can make an otherwise matching Active unable to function.
+        if (me.status.asleep or me.status.paralyzed or me.status.confused or me.effects.cantAttack
+                or me.effects.noAttack or me.effects.sandAttack):
+            if new >= 6 and new > live and new_prepared >= prepared:
+                return 61 + min(16, immediate_gain * .4)
+        # Protect a damaged Pokémon when the opposing public board can KO it
+        # next turn and the new Active has a materially safer position.
+        incoming, incoming_new = threat(game, p, me), threat(game, p, target)
+        tick = (20 if me.status.poisoned and me.status.poisoned == 2 else 10 if me.status.poisoned else 0)
+        if me.status.burned:
+            tick += 10  # expected checkup damage
+        if ((incoming + tick >= me.hp_left)
+                and target.hp_left - incoming_new >= 20
+                and (incoming + tick - me.hp_left + target.hp_left - incoming_new) >= 20):
+            return 62 + min(15, max(0, target.hp_left - incoming_new - 20) * .3)
+    except Exception:
+        if os.environ.get("AI_DEBUG"):
+            raise
+        # A forecast failure is not evidence that the card should be spent.
+        return -12
+    return -12
+
+
 STATUS_WORTH = {"paralyzed": 16, "asleep": 9, "confused": 8, "poisoned": 10, "burned": 8}
 
 
@@ -295,6 +421,10 @@ def hard_score(game, p, a, sc):
     k = a.kind
     try:
         if k == "retreat" and me and them:
+            if a.cost == 0 and not (me.status.confused or me.effects.retreatTrap):
+                tactical = switch_score(game, p, a.target)
+                if tactical > 3:
+                    return max(sc, tactical + 4)
             if offense(game, p, me, them) >= them.hp_left:
                 return 1   # it can win the exchange right now: stay and attack
             gain = position_value(game, p, a.target) - position_value(game, p, me) - game.retreat_cost(p, me) * RETREAT_COST
@@ -330,8 +460,7 @@ def hard_score(game, p, a, sc):
                 return max(sc, 50)
             return sc
         if k == "trainer" and a.tkind == "switch" and a.target is not None:
-            gain = position_value(game, p, a.target) - position_value(game, p, me)
-            return max(sc, 60 + gain / 3) if gain > 18 else sc
+            return switch_score(game, p, a.target)
         if k == "trainer" and a.tkind == "plusPower" and me and them:
             dmg = offense(game, p, me, them)
             if dmg < them.hp_left <= dmg + 10:
@@ -470,6 +599,13 @@ class AIController:
             # to an Active the CPU already deliberately retreated this turn.
             left = p.flags.retreat_left or ()
             choices = [a for a in actions if a.kind != "retreat" or a.target.id not in left]
+            # Filter only AI preferences, not engine legality. This gate takes
+            # place before planner adjustments and random difficulty slips, so
+            # neither can resurrect a purposeless Switch on a score tie.
+            safe_retreats = {a.target.id for a in choices if a.kind == "retreat" and a.cost == 0
+                             and p.active and not (p.active.status.confused or p.active.effects.retreatTrap)}
+            choices = [a for a in choices if not (a.kind == "trainer" and a.tkind == "switch" and (
+                switch_score(game, p, a.target) <= 3 or a.target.id in safe_retreats))]
             return await self._select(game, p, choices or actions)
         finally:
             _decision_cache.reset(token)

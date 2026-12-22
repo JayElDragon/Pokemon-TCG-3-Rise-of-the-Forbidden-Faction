@@ -94,6 +94,8 @@ PORTRAIT_LAYOUTS = {1: _portrait_layout(768), 2: _portrait_layout(640)}
 
 
 BOTTOM = pygame.Rect(4, 456, 632, 116)   # screen rect used by the menus' help box
+SELECTION_REVIEW_RECT = pygame.Rect(190, 406, 260, 42)
+SETUP_REVIEW_RECT = pygame.Rect(190, 14, 260, 42)
 TURN_OPTIONS = ("Hand", "Attack", "Power", "Retreat", "Check", "End Turn")   # the submenus open_sub() knows
 COIN_TOSS = 1.7           # seconds in the air
 COIN_HOLD = 2.4           # the result stays up: HEADS/TAILS first, then what it does
@@ -342,6 +344,9 @@ class Context:
         self.req = {}
         self.menu = None
         self.stack = []      # submenus: (kind, menu, data)
+        self.selection_review = None
+        self.review_menu = None
+        self.review_index = 0
         self.log = []        # every log line
         self.ticker = []     # recent lines for the message box
         self.coin = None
@@ -539,6 +544,8 @@ class Context:
         self.req = req
         self.stack = []
         self.menu = None
+        self.selection_review = None
+        self.review_menu = None
         if mode == "turn" and self.game is not None and getattr(self, "turn_seen", None) != self.game.turn:
             self.turn_seen = self.game.turn          # a new turn of mine: the hand starts on my cards
             me = self.game.players[0]
@@ -552,6 +559,10 @@ class Context:
         elif mode == "call":
             self.menu = U.ListMenu([U.Entry("Heads", "heads"), U.Entry("Tails", "tails")], "", cancel=False)
             self.call_t0 = pygame.time.get_ticks()
+        # Review the actual opening hand before either setup decision. This is
+        # not an answer to the engine; the original picker remains suspended.
+        if self.setup_review_available():
+            self.open_selection_review("hand")
         return self.future
 
     def answer(self, value):
@@ -561,6 +572,8 @@ class Context:
         self.mode = None
         self.menu = None
         self.stack = []
+        self.selection_review = None
+        self.review_menu = None
         if f and not f.done():
             f.set_result(value)
 
@@ -983,6 +996,106 @@ class Context:
                 entries.append(U.Entry(str(o.id), o.id))
         self.menu = U.ListMenu(entries, title, cancel=prompt.kind == "retreatEnergy")
 
+    # ------------------------------------------------------------ read-only decision review
+    def setup_review_available(self):
+        return (self.game is not None and self.game.phase == "setup"
+                and (self.mode == "bench" or (self.mode == "prompt"
+                     and getattr(self.req.get("prompt"), "kind", None) == "setup-active"))
+                and not self.stack)
+
+    def selection_review_kind(self):
+        """Review never answers the engine, never opens hidden hands/decks/prizes."""
+        if self.setup_review_available():
+            return "hand"
+        if self.game is None or self.game.phase in ("setup", "over"):
+            return None
+        if self.stack:
+            # Only selection menus, not read-only card views or forfeit dialogs.
+            kind, menu, _ = self.top()
+            if kind in ("pick_act", "hand", "attack", "monact") and not getattr(menu, "zoomview", False):
+                return "board"
+            if isinstance(menu, DZ.AttackPicker):
+                return "board"
+            return None
+        if self.mode == "prompt" and self.menu is not None:
+            kind = getattr(self.req.get("prompt"), "kind", None)
+            if kind != "prize":
+                return "board"
+        return None
+
+    def selection_review_rect(self):
+        if self.stack and isinstance(self.top()[1], DZ.AttackPicker):
+            return pygame.Rect(14, 8, 230, 42)  # clear of the tilted card and action rows
+        if self.selection_review_kind() == "hand" or (getattr(self.menu, "zoomview", False) and not self.stack):
+            return SETUP_REVIEW_RECT
+        return SELECTION_REVIEW_RECT
+
+    def review_button(self, rect, text):
+        button(self.mid, pygame.Rect(*(v // B.Z for v in rect)), text, True, center_label=True)
+
+    def open_selection_review(self, kind):
+        self.selection_review = kind
+        self.review_index = 0
+        if kind == "hand":
+            hand = self.game.players[0].hand
+            # Every actual instance is listed, including duplicate printings,
+            # Trainers, Energy and evolutions; do not use prompt.options here.
+            entries = [U.Entry(T.clean(T.card_name(c)), card=c, help=card_help(c)) for c in hand]
+            self.review_menu = U.ListMenu(entries or [U.Entry("(empty)", enabled=False)],
+                                         "Your hand (%d)" % len(hand), row_h=38, cancel=False)
+        else:
+            self.review_menu = None
+            if self.menu and not getattr(self.menu, "zoomview", False):
+                m = getattr(self.menu.current, "mon", None)
+                self.review_index = next((i for i, row in enumerate(self.board_cards()) if row[1] is m and m is not None), 0)
+
+    def close_selection_review(self):
+        self.selection_review = None
+        self.review_menu = None
+        audio.sfx("back")
+
+    def selection_review_input(self, presses, taps, board_taps):
+        if self.selection_review == "hand":
+            if any(b in ("affirm", "cancel", "start") for b in presses) or any(SELECTION_REVIEW_RECT.collidepoint(p) for p in taps):
+                self.close_selection_review()
+                return
+            self.review_menu.handle(presses, taps)  # selecting a card only changes its preview
+            return
+        if any(b in ("affirm", "cancel", "start") for b in presses) or any(B.R(self.layout.LOG_BOX).collidepoint(p) for p in board_taps):
+            self.close_selection_review()
+            return
+        cards = self.board_cards()
+        if cards:
+            for b in presses:
+                if b in ("left", "up", "right", "down"):
+                    self.review_index = (self.review_index + (-1 if b in ("left", "up") else 1)) % len(cards)
+                    audio.sfx("move")
+            for pos in board_taps:
+                for i, row in enumerate(cards):
+                    if B.R(row[3]).collidepoint(pos):
+                        self.review_index = i
+                        audio.sfx("move")
+                        break
+
+    def draw_selection_review(self):
+        if self.selection_review == "hand":
+            U.dim(self.mid, 120)
+            menu = self.review_menu
+            cur = menu.current
+            if cur and cur.card:
+                U.gbc_card(self.mid, cur.card, (20, 24))
+            menu.draw(self.mid, pygame.Rect(276, 12, 356, 388), style="gbc")
+            self.review_button(SELECTION_REVIEW_RECT, "Choose Bench" if self.mode == "bench" else "Choose Active")
+            U.gbc_help(self.mid, cur.help if cur and cur.help else "Review each card before choosing.", BOTTOM)
+        else:
+            cards = self.board_cards()
+            if cards:
+                _, _, _, rect = cards[self.review_index % len(cards)]
+                select_glow(self.canvas, B.R(rect), pygame.time.get_ticks())
+            # Existing board log area is the explicit return control. No game
+            # actions or hidden data are made accessible by inspecting the board.
+            button(self.canvas, self.layout.LOG_BOX, "Back to choice", True, center_label=True)
+
     def open_bench(self):
         entries = []
         for c in self.req["basics"]:
@@ -1326,6 +1439,14 @@ class Context:
             return
         if self.coin or self.banner or self.zoom or self.hero:
             return
+        if self.selection_review:
+            self.selection_review_input(presses, taps, board_taps)
+            return
+        review_kind = self.selection_review_kind()
+        if review_kind and ("start" in presses or any(self.selection_review_rect().collidepoint(p) for p in taps)):
+            self.open_selection_review(review_kind)
+            audio.sfx("select")
+            return
         top = self.top()
         if top:
             self.handle_sub(top, presses, taps)
@@ -1339,6 +1460,13 @@ class Context:
                 self.answer(r[1])
             return
         if self.mode in ("prompt", "call") and self.menu:
+            # Retrieval selections have explicit touch Cancel entries. B also
+            # cancels the uncommitted plan; tapping outside a card/list cannot.
+            if (self.mode == "prompt" and "cancel" in presses
+                    and self.req["prompt"].kind in ("retrievalCost", "retrievalEnergy")):
+                self.answer(None)
+                audio.sfx("back")
+                return
             if "start" in presses and self.mode == "prompt":
                 self.push("check", U.ListMenu(self.check_entries(), "Check the duel", wrap=False))
                 return
@@ -1878,14 +2006,17 @@ class Context:
                 B.panel(s, (196, 122, 120, 22))
                 B.text(s, "Shuffling decks...", (256, 124), B.WHITE, shadow=B.INK, center=True)
         # Keep the original popup/wing treatment in classic mode.
-        overlay = self.stack[-1][1] if self.stack else self.menu if self.mode in ("prompt", "bench", "call") else None
+        overlay = None if self.selection_review else (self.stack[-1][1] if self.stack else self.menu if self.mode in ("prompt", "bench", "call") else None)
         if not expanded():
             if overlay or self.mode == "result" or self.notice or self.zoom:
                 self.dim_sides(150)
         elif self.notice or (overlay and self.mode != "call" and not getattr(overlay, "zoomview", False)):
             self.dim_sides(150)
         zoom_popup = overlay is not None and getattr(overlay, "zoomview", False)
-        if zoom_popup:
+        if self.selection_review:
+            self.draw_effects()
+            self.draw_selection_review()
+        elif zoom_popup:
             # Old hits, floating damage and effects belong behind the picker.
             self.draw_effects()
             overlay.draw(self.mid, pygame.time.get_ticks())
@@ -1895,8 +2026,11 @@ class Context:
             self.draw_call()
         elif self.mode in ("prompt", "bench", "call") and self.menu:
             self.draw_overlay(self.menu, self.mode)
-        if not zoom_popup:
+        if not zoom_popup and not self.selection_review:
             self.draw_effects()
+        review_kind = self.selection_review_kind()
+        if review_kind and not self.selection_review:
+            self.review_button(self.selection_review_rect(), "View Hand" if review_kind == "hand" else "View Board")
         if self.mode == "result":
             self.draw_result()
         if self.intro:
@@ -1938,7 +2072,7 @@ class Context:
             att = self.fx["attacker"]
             rect[att] = rect[att].move(0, st["lunge"])
             rect[1 - att] = rect[1 - att].move(st["shake"], st["shake_y"])
-        my_turn = self.mode == "turn" and not self.stack
+        my_turn = self.mode == "turn" and not self.stack and not self.selection_review
         ready_powers = {a.target.id for a in self.available_powers()} if my_turn and not getattr(self, "aim", None) else set()
         # The card is temporarily in the engine discard while resolving its effect.
         flying = {id(a["card"]) for a in self.anims if a["kind"] == "tool_equip"
@@ -2103,10 +2237,10 @@ class Context:
                 if m.conditions():
                     B.status_tags(s, 10, 146, m.conditions())
         if card is not None or kind in ("hand", "check", "view", "discard", "attack"):
-            list_rect = pygame.Rect(276, 12, 356, 432)
+            list_rect = pygame.Rect(276, 12, 356, 388 if self.selection_review_kind() else 432)
         else:
-            h = menu.gbc_height(420)
-            list_rect = pygame.Rect(110, max(20, (440 - h) // 2), 420, h)
+            h = min(380, menu.gbc_height(420)) if self.selection_review_kind() else menu.gbc_height(420)
+            list_rect = pygame.Rect(110, max(12, ((400 if self.selection_review_kind() else 440) - h) // 2), 420, h)
         menu.draw(s, list_rect, style="gbc")
         help_text = cur.help if cur else ""
         if kind == "hand" and cur and cur.value:

@@ -43,6 +43,30 @@ _s = {"installed": False, "held": {}, "touch": None, "fingers": {}, "mouse": Non
       "axes": {}, "opened": set(), "layout": None, "layout_for": None, "font": None, "font_px": 0}
 
 
+_current_button_layout = (0, 0)
+
+
+def set_button_layout(keyboard, gamepad):
+    """Logical touch buttons remain unchanged; SDL and key aliases can swap faces."""
+    global _current_button_layout
+    current = (keyboard, gamepad)
+    if current == _current_button_layout:
+        return
+    # No virtual press may survive a remap (release events may use the new map).
+    for holders in _s["held"].values():
+        holders.clear()
+    key_mappings.set_keyboard_layout(keyboard)
+    KEY.update({b: ks[0] for b, ks in key_mappings.BUTTONS.items()})
+    KEY_TO.clear()
+    KEY_TO.update({v: k for k, v in KEY.items()})
+    for action, physical in zip(key_mappings.FACE_ACTIONS, key_mappings.face_layout(gamepad)):
+        constant = getattr(pygame, "CONTROLLER_BUTTON_" + "ABXY"[physical], None)
+        if constant is not None:
+            PAD[constant] = action
+        JOY[physical] = action
+    _current_button_layout = current
+
+
 # the Touch option (options.py): 0 On (always shown; the default on Android), 1 Auto (shown on a
 # touch, hidden while a gamepad or the keyboard is used; the default on a PC), 2 Off
 TOUCH_MODES = ["On", "Auto", "Off"]

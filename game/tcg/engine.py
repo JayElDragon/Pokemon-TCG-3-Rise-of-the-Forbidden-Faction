@@ -376,6 +376,119 @@ class Game:
         i = await self.pick(p, kind, "prompt.gen.title", text, opts, params, en)
         return next((c for c in lst if str(c.uid) == i), None)
 
+    def energy_retrieval_limit(self, card):
+        """(Hand cost, maximum return, optional early stop) from the printed card rules."""
+        if card.tkind == "energyRetrieval":
+            return 1, 2, True
+        if card.tkind == "superEnergyRetrieval":
+            return 2, 4, False
+        raise ValueError("Not an Energy Retrieval trainer")
+
+    @staticmethod
+    def basic_retrieval_pool(p):
+        # In these classic sets Darkness, Metal, Rainbow, DCE, Recycle, etc. are
+        # Special Energy and cannot satisfy a request for Basic Energy.
+        return [x for x in p.discard if x.kind == "energy" and not x.special]
+
+    def can_energy_retrieval(self, p, card):
+        n, _, _ = self.energy_retrieval_limit(card)
+        return sum(x is not card for x in p.hand) >= n and bool(self.basic_retrieval_pool(p))
+
+    async def plan_energy_retrieval(self, p, card):
+        """Choose a complete trade before committing anything.
+
+        The original discard pile is captured before the hand trade, so the
+        card(s) just paid for the effect can never be retrieved immediately.
+        A physical uid is used for each choice, including identical copies.
+        Returning None (Cancel / Back / malformed selection) leaves all zones
+        unchanged, and the caller may offer the trainer again.
+        """
+        cost_n, max_return, optional = self.energy_retrieval_limit(card)
+        hand = [x for x in p.hand if x is not card]
+        pool = self.basic_retrieval_pool(p)
+        if len(hand) < cost_n or not pool:
+            return None
+        target_n = min(max_return, len(pool))
+        costs, chosen = [], []
+        cancel = Obj(id="cancel", label=("Cancel play", {}), ai=-1000)
+        for k in range(cost_n):
+            # Score only known, owned cards; keep useful resources on ties.
+            en_count = sum(x.kind == "energy" for x in hand)
+            def cost_score(x):
+                if x.kind == "trainer":
+                    return 3
+                if x.kind == "energy":
+                    return 2 if en_count > 2 and sum(y.energyType == x.energyType for y in hand if y.kind == "energy") > 1 else 0
+                return 2 if sum(y.name == x.name for y in hand) > 1 else 1
+            opts = [Obj(id=str(x.uid), card=x, ai=cost_score(x)) for x in hand] + [cancel]
+            choice = await self.pick(p, "retrievalCost", "prompt.discard1.title",
+                                     "prompt.q.discardK", opts, {"c": C(card), "k": k + 1, "n": cost_n})
+            x = next((x for x in hand if str(x.uid) == str(choice)), None)
+            if x is None:
+                return None
+            costs.append(x)
+            hand.remove(x)
+        for k in range(target_n):
+            # Prefer Basic Energy that addresses the Active's attack requirements,
+            # then the bench. Already chosen cards and remaining hand reduce need.
+            held = [x for x in hand + chosen if x.kind == "energy"]
+            def energy_score(x):
+                t = x.energyType
+                already = sum(y.energyType == t for y in held)
+                score = 1
+                for m in self.all_mons(p):
+                    need = max((a.cost.count(t) for a in (m.card.attacks or [])), default=0)
+                    missing = max(0, need - m.pay_types.count(t) - already)
+                    score += (8 if m is p.active else 3) * missing
+                    if m.card.type == t and not already:
+                        score += 2
+                return score
+            opts = [Obj(id=str(e.uid), card=e, ai=energy_score(e)) for e in pool]
+            # Standard Retrieval may stop after the first Energy; Super must
+            # take all min(4, available). Zero is not a legal trade.
+            if optional and chosen:
+                opts.append(Obj(id="done", label=("Done", {}), ai=-1))
+            opts.append(cancel)
+            choice = await self.pick(p, "retrievalEnergy", "prompt.discard1.title",
+                                     "prompt.q.tx.n.energyBack", opts,
+                                     {"c": C(card), "k": k + 1, "n": target_n})
+            if optional and chosen and choice == "done":
+                break
+            e = next((e for e in pool if str(e.uid) == str(choice)), None)
+            if e is None:
+                return None
+            chosen.append(e)
+            pool.remove(e)
+        return Obj(owner=p, card=card, costs=tuple(costs), energies=tuple(chosen), target_n=target_n)
+
+    async def resolve_energy_retrieval(self, p, act):
+        """Commit the validated trade atomically; also supports Chaos Gym's copy."""
+        c = act.card
+        plan = act.retrieval_plan
+        if plan is None or plan.owner is not p or plan.card is not c:
+            # Chaos Gym invokes play_trainer directly for the opponent's copy.
+            plan = await self.plan_energy_retrieval(p, c)
+        if plan is None:
+            return None
+        cost_n, max_return, optional = self.energy_retrieval_limit(c)
+        costs, chosen = plan.costs, plan.energies
+        eligible = self.basic_retrieval_pool(p)
+        # Recheck the entire transaction before touching either zone. No fallback
+        # autoselection, no partial costs and no newly discarded cards.
+        if (len(costs) != cost_n or len({id(x) for x in costs}) != cost_n
+                or any(x is c or x not in p.hand for x in costs)
+                or not 1 <= len(chosen) <= max_return
+                or (not optional and len(chosen) != min(max_return, len(eligible)))
+                or len({id(e) for e in chosen}) != len(chosen)
+                or any(e not in eligible or e in costs for e in chosen)):
+            return None
+        for x in costs:
+            p.discard.append(self.take_from_hand(p, x))
+        for e in chosen:
+            p.discard.remove(e)
+            p.hand.append(e)
+        return plan
+
     async def pick_number(self, p, kind, mx, text, params=None, en="", ai=lambda n: n):
         if mx <= 0:
             return 0
@@ -772,7 +885,7 @@ class Game:
             if once("lass"):
                 T("lass", {})
         elif tk == "energyRetrieval":
-            if others >= 1 and any(x.kind == "energy" for x in p.discard) and once("eretr"):
+            if self.can_energy_retrieval(p, c) and once("eretr"):
                 T("energyRetrieval", {})
         elif tk == "computerSearch":
             if others >= 2 and p.deck and once("cs"):
@@ -1004,8 +1117,16 @@ class Game:
             XTN.settle(self, p, snap)
 
     async def _perform(self, p, act):
-        XN.recycle(self)
         k = act.kind
+        if k == "trainer" and act.tkind in ("energyRetrieval", "superEnergyRetrieval"):
+            # Ask before showing/consuming the Trainer. A cancelled selection
+            # must not pay a cost or grant a played-Trainer achievement.
+            if act.card not in p.hand or act.card.tkind != act.tkind:
+                return False
+            act.retrieval_plan = await self.plan_energy_retrieval(p, act.card)
+            if act.retrieval_plan is None:
+                return False
+        XN.recycle(self)
         if k == "bench":
             await self._hook("on_bench", p, act.card)
             p.bench.append(Mon(self.take_from_hand(p, act.card), self.turn))
@@ -1176,17 +1297,9 @@ class Game:
                 shuffle(q.deck)
                 self.plog(q, "log.t.lassEach", {"n": len(tr)})
         elif tk == "energyRetrieval":
-            i = await self.ask(p, dict(kind="discard", title="prompt.discard1.title", text="prompt.discard1.text",
-                                       options=[Obj(id=str(x.uid), card=x) for x in p.hand]))
-            d = next((x for x in p.hand if str(x.uid) == i), p.hand[0])
-            p.discard.append(self.take_from_hand(p, d))
-            got = []
-            for _ in range(2):
-                idx = next((k for k in range(len(p.discard) - 1, -1, -1) if p.discard[k].kind == "energy" and not p.discard[k].special), -1)
-                if idx >= 0:
-                    got.append(p.discard.pop(idx))
-            p.hand += got
-            L("retrieval", {"d": C(d), "n": len(got)})
+            plan = await self.resolve_energy_retrieval(p, act)
+            if plan:
+                L("retrieval", {"d": C(plan.costs[0]), "n": len(plan.energies)})
         elif tk == "computerSearch":
             dropped = []
             for k in range(2):

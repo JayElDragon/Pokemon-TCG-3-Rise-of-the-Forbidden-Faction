@@ -305,7 +305,7 @@ def actions(g, p, o, c, T, once):
         if p.deck:
             X(12 if len(p.deck) > 7 else 3)
     elif tk == "superEnergyRetrieval":
-        if len(rest) >= 2 and any(basic_energy(x) for x in p.discard):
+        if g.can_energy_retrieval(p, c):
             X(40 if not any(x.kind == "energy" for x in rest) else 8)
     elif tk == "timeCapsule":
         if any(poke(x) or basic_energy(x) for x in p.discard + o.discard):
@@ -468,16 +468,9 @@ async def play(g, p, o, c, act, L):
         shuffle(p.deck)
         p.until.noTrainers = g.turn
     elif tk == "superEnergyRetrieval":
-        await XT().discard_from_hand(g, p, 2, c)
-        n = 0
-        for _ in range(4):
-            en = await g.pick_card(p, "search", [x for x in p.discard if basic_energy(x)], "prompt.q.tx.n.energyBack", {}, "")
-            if not en:
-                break
-            p.discard.remove(en)
-            p.hand.append(en)
-            n += 1
-        L("retrievedN", {"n": n})
+        plan = await g.resolve_energy_retrieval(p, act)
+        if plan:
+            L("retrievedN", {"n": len(plan.energies)})
     elif tk == "timeCapsule":
         for q in (o, p):
             pool = [x for x in q.discard if (poke(x) or basic_energy(x)) and x is not c]

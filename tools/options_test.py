@@ -19,6 +19,10 @@ import json
 import os
 import sys
 import time
+from tempfile import TemporaryDirectory
+
+_profile = TemporaryDirectory(prefix="tcg-options-regression-")
+os.environ["ANDROID_PRIVATE"] = _profile.name
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -94,11 +98,11 @@ run([key("affirm")], frames=3)
 check(m.mode == "options" and m.opts is not None and m.opts.mode == "options", "start menu: A on Options opens it")
 P = m.opts
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "text", "duel", "screen", "orient", "touch", "touchedit", "done"], "rows before the credits: %s" % rows)
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "done"], "rows before the credits: %s" % rows)
 
 
 def go_to(name):
-    for _ in range(12):
+    for _ in range(len(P.OPTIONS)+1):
         if P.OPTIONS[P.option_index][0] == name:
             return
         run([key("down" if rows.index(name) > P.option_index else "up")])
@@ -221,7 +225,12 @@ TF = controls._touch_file()
 if os.path.exists(TF):
     os.remove(TF)
 controls.load_custom()
-go_to("touchedit")
+go_to("controls")
+feed([key("affirm")])
+check(P.controls_draft is not None, "Controls submenu opens from Options")
+for _ in range(8):
+    feed([key("down")])
+check(P.CONTROL_ROWS[P.control_index][0] == "touch", "Edit touch pad reachable in Controls")
 feed([key("affirm")])
 check(controls.editing() and controls.touch_on(), "Edit touch pad: A opens the editor, buttons shown")
 before_mode, before_idx = P.mode, P.option_index
@@ -261,7 +270,9 @@ feed([key("affirm")])
 feed([finger("down", bars["reset"].center), finger("up", bars["reset"].center)])
 check("land" not in controls.CUSTOM and controls.layout()["pad"][1] == pad0, "Reset puts the buttons back")
 feed([key("cancel")])
-check(not controls.editing(), "B leaves the editor")
+check(not controls.editing() and P.controls_draft is not None, "B leaves the editor and returns to Controls")
+feed([key("cancel")])
+check(P.controls_draft is None and P.mode == "options", "B returns from Controls to Options")
 open(TF, "w").write("{broken")
 controls.load_custom()
 check(controls.CUSTOM == {} and controls._look["opacity"] == 3, "a broken layout file: the automatic layout")
@@ -333,10 +344,10 @@ P.mode = "options"
 P.option_index = 0
 m.opts, m.mode = P, "options"
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "text", "duel", "screen", "orient", "touch", "touchedit", "unlimited", "done"], "beaten: the Unlimited row appears")
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "unlimited", "done"], "beaten: the Unlimited row appears")
 step("unlimited", "right")
 rows = [k for k, _n in P.OPTIONS]
-check(options.label("unlimited") == "Symmetric" and "level" in rows, "Unlimited Symmetric: the CPU level row appears")
+check(options.label("unlimited") == "Symmetric" and "level" not in rows, "Unlimited Symmetric: obsolete CPU level row stays removed")
 check(len(P.OPTIONS) * P.ROW_H + P.ROW_Y0 <= 216, "%d rows still fit the panel" % len(P.OPTIONS))
 
 def deck_with_forbidden():
@@ -363,16 +374,30 @@ check(forbidden_in(mine) == 0 and forbidden_in(theirs) == 2 and diff == "standar
       "Off: your forbidden cards sit out (the Forbidden Faction keeps theirs)")
 check(options.unlimited_mode() == 0 and not tcg_decks.in_boosters(gust) and "level" not in [k for k, _n in P.OPTIONS],
       "Unlimited Off: forbidden cards gone from boosters, CPU level hidden")
-step("unlimited", "right")
+# Grand Master became per-save Very Hard; current field Options can only lower difficulty.
+import difficulty
+from types import SimpleNamespace
+pd = player.PlayerData()
+pd.event_flags["difficulty"] = "veryhard"
+difficulty.PD = pd
+P = pause_menu.PauseMenu(screen, SimpleNamespace(player_data=pd, map_holder=object()))
+P.mode = "options"
+m.opts, m.mode = P, "options"
 rows = [k for k, _n in P.OPTIONS]
-step("level", "right")
-check(options.label("level") == "Grand Master" and options.grand_master(), "CPU level: Grand Master")
-check(tcg_decks.duel_rules({}, {}, "standard")[2] == "hard", "Grand Master: every CPU plays hard")
-step("unlimited", "left")
-check(not options.grand_master(), "Grand Master only counts with Unlimited on")
+check("difficulty" in rows and "level" not in rows, "Field Options expose per-save difficulty, not obsolete CPU level")
+step("difficulty", "left")
+check(difficulty.current(pd) == "hard", "Difficulty: Very Hard -> Hard via Left")
+step("difficulty", "right")
+check(difficulty.current(pd) == "hard", "Difficulty cannot be raised via Right")
+step("difficulty", "affirm")
+check(difficulty.current(pd) == "hard", "Difficulty cannot be raised via A")
+check(not options.grand_master(), "Legacy Grand Master no longer changes CPU difficulty")
 
 options.UNLOCKED = False
 for f in (options.OPTIONS_FILE,):
     if os.path.exists(f):
         os.remove(f)
 print("\n%s" % ("ALL OK" if not FAILS else "%d FAILED" % len(FAILS)))
+pygame.quit()
+_profile.cleanup()
+raise SystemExit(bool(FAILS))
