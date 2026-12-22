@@ -555,7 +555,9 @@ def gbc_help(surface, s, rect):
     rect = pygame.Rect(rect)
     B.game_box(surface, (rect.x // 2, rect.y // 2, rect.w // 2, rect.h // 2))
     inner = rect.w - 36
-    for font, lh, top in ((B.FONT, 30, 8), (B.SMALL_FONT, 17, 10)):
+    # Prefer the largest readable pixel font that fits the whole help message.
+    # The middle 24-point size avoids jumping straight from 32 to tiny 16.
+    for font, lh, top in ((B.FONT, 30, 8), (F24, 23, 9), (B.SMALL_FONT, 17, 10)):
         lines = wrap(s, font, inner)
         if len(lines) * lh <= rect.h - 16 or font is B.SMALL_FONT:
             break
