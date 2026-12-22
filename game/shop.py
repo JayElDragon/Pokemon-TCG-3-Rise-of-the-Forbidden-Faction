@@ -8,6 +8,7 @@ Coins come from duels and tournaments (economy.py).
 import math
 
 import pygame
+import pixel_font
 
 import audio
 import board_gbc as B
@@ -279,7 +280,9 @@ class Shop:
         title_w = U.text(s, "CARD SHOP", (self.head.x + 18, self.head.y + 5), U.F40, GOLD, shadow=INK)
         counter = D.SET_NAMES[self.set_id].upper() if self.mode == "catalog" else self.counter_label
         cx = self.head.x + 38 + title_w
-        U.text(s, U.fit(counter, U.F32, max(80, self.head.right - cx - 185)), (cx, self.head.y + 10), U.F32, LABEL)
+        counter_room=max(70,self.head.right-cx-max(185,U.F32.size("{:,}".format(self.pd.coins))[0]+65))
+        counter_font=U.F32.fit_width(counter,counter_room,min_size=20) if pixel_font.SIZE else U.F32
+        U.text(s,U.fit(counter,counter_font,counter_room),(cx,self.head.y+10),counter_font,LABEL)
         w = U.text(s, "{:,}".format(self.pd.coins), (self.head.right - 18, self.head.y + 10), U.F32, WHITE, right=True)
         s.blit(coin(24), (self.head.right - 18 - w - 32, self.head.y + 16))
 
@@ -293,8 +296,8 @@ class Shop:
                 chip = pygame.Rect(r.x + 18, r.y + 6, 10, r.h - 12)
                 pygame.draw.rect(s, (72, 72, 96), chip)
                 pygame.draw.rect(s, INK, chip, 2)
-                U.text(s, "???", (r.x + 38, r.y + 3), U.F32, WHITE if on else (110, 110, 140))
-                U.text(s, D.needs_text(e.value), (r.right - 10, r.y + 3), U.F32, (150, 150, 180), right=True)
+                U.text(s, "???", (r.x + 38, r.y + 3), U.F32.at_most(None,r.h-7,"???") if pixel_font.SIZE else U.F32, WHITE if on else (110, 110, 140))
+                U.text(s, D.needs_text(e.value), (r.right - 10, r.y + 3), U.F32.at_most(r.w-105,r.h-7,D.needs_text(e.value),min_size=16) if pixel_font.SIZE else U.F32, (150, 150, 180), right=True)
                 return
             have, total = owned(self.pd, e.value)
             col = SET_COLOURS.get(e.value, (96, 96, 152))
@@ -303,10 +306,11 @@ class Shop:
             pygame.draw.rect(s, INK, chip, 2)
             done = have >= total
             count = "%d/%d" % (have, total)
-            count_w = U.F32.size(count)[0]
+            row_font=U.F32.at_most(None,r.h-10,count,min_size=24) if pixel_font.SIZE else U.F32
+            count_w = row_font.size(count)[0]
             name_w = r.w - 38 - 10 - count_w - (25 if done else 9)
-            U.text(s, U.fit(e.label, U.F32, name_w), (r.x + 38, r.y + 1), U.F32, WHITE if on else LABEL)
-            U.text(s, count, (r.right - 10, r.y + 1), U.F32, GOLD if done else LABEL, right=True)
+            U.text(s, U.fit(e.label, row_font, name_w), (r.x + 38, r.y + 1), row_font, WHITE if on else LABEL)
+            U.text(s, count, (r.right - 10, r.y + 1), row_font, GOLD if done else LABEL, right=True)
             bar(s, pygame.Rect(r.x + 38, r.bottom - 7, r.w - 50, 4), have / max(1, total), col)
             if done:
                 star(s, r.right - 10 - count_w - 14, r.y + 14)
@@ -322,12 +326,16 @@ class Shop:
         subs = {"pack": pack_contents(self.set_id), "box": "%d packs, save %d" % (D.BOX_PACKS, save), "catalog": "Browse cards", "back": "Other sets"}
 
         def row(i, e, r, on):
-            U.text(s, e.label, (r.x + 20, r.y + 1), U.F32, WHITE if on else LABEL)
-            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 23), U.F24, LABEL if on else MUTED)
+            room=r.w-30-(U.F32.size("{:,}".format(self.price(e.value)))[0]+30 if e.value in ("pack","box") else 0)
+            title_font=U.F32.fit_width(e.label,room,min_size=24) if pixel_font.SIZE else U.F32
+            subtitle=subs.get(e.value,"")
+            sub_font=U.F24.at_most(room,27,subtitle,min_size=18) if pixel_font.SIZE else U.F24
+            U.text(s,e.label,(r.x+20,r.y-1 if pixel_font.SIZE else r.y+1),title_font,WHITE if on else LABEL)
+            U.text(s,subtitle,(r.x+20,r.y+(22 if pixel_font.SIZE else 23)),sub_font,LABEL if on else MUTED)
             if e.value in ("pack", "box"):
                 price = self.price(e.value)
                 ok = self.pd.coins >= price
-                w = U.text(s, "{:,}".format(price), (r.right - 10, r.y + 14), U.F32, GOLD if ok else POOR, right=True)
+                w = U.text(s, "{:,}".format(price), (r.right - 10, r.y + 14), U.F32.at_most(None,r.h-16,"{:,}".format(price)) if pixel_font.SIZE else U.F32, GOLD if ok else POOR, right=True)
                 s.blit(coin(16), (r.right - 10 - w - 22, r.y + 18))
 
         list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, 4 * 50), 50, row)
@@ -335,7 +343,7 @@ class Shop:
         have, total = owned(self.pd, self.set_id)
         y = rect.bottom - 84
         pygame.draw.rect(s, B.PANEL_EDGE, (rect.x + 16, y, rect.w - 32, 2))
-        U.text(s, "YOUR COLLECTION", (rect.x + 18, y + 10), U.F32, GOLD)
+        U.text(s, "YOUR COLLECTION", (rect.x + 18, y + 10), U.F32.at_most(rect.w-48-U.F32.size("%d/%d"%(have,total))[0],31,"YOUR COLLECTION",min_size=18) if pixel_font.SIZE else U.F32, GOLD)
         U.text(s, "%d/%d" % (have, total), (rect.right - 18, y + 10), U.F32, WHITE, right=True)
         col = SET_COLOURS.get(self.set_id, (96, 96, 152))
         bar(s, pygame.Rect(rect.x + 18, y + 43, rect.w - 36, 6), have / max(1, total), col)
@@ -393,7 +401,7 @@ class Shop:
         if locked:
             U.text(s, "?", r.center, U.F40, (150, 150, 180), center=True)
             ribbon(s, inner, "LOCKED", col)
-            U.text(s, "Needs " + D.needs_text(sid), (inner.centerx, inner.bottom - 34), U.F32, WHITE,
+            U.text(s, "Needs " + D.needs_text(sid), (inner.centerx, inner.bottom - 34), U.F32.at_most(inner.w-18,30,"Needs "+D.needs_text(sid),min_size=16) if pixel_font.SIZE else U.F32, WHITE,
                    center=True, shadow=INK)
             return
         for j, (dx, dy) in enumerate(((-0.62, 0.18), (0.6, 0.3), (-0.5, 0.78), (0.55, 0.85))):
@@ -416,7 +424,7 @@ class Shop:
         pygame.draw.rect(s, (252, 236, 180), tag, border_radius=4)
         pygame.draw.rect(s, (200, 152, 40), tag, 2, border_radius=4)
         s.blit(coin(16), (tag.x + 8, tag.y + 11))
-        U.text(s, label, (tag.x + 30, tag.y + 4), U.F32, (96, 56, 8))
+        U.text(s, label, (tag.x + 30, tag.y + 4), U.F32.at_most(tw-32,30,label,min_size=22) if pixel_font.SIZE else U.F32, (96, 56, 8))
         word = "BOX x%d" % D.BOX_PACKS if what == "box" else "PACK"
         U.text(s, word, (inner.right - 12, inner.bottom - 41), U.F32, WHITE, right=True, shadow=INK)
         if what == "pack" and len(packs) > 1:
@@ -435,7 +443,7 @@ class Shop:
         tab = pygame.Rect(rect.x, port.bottom + 2, 124, 34)
         B.game_box(s, tab)
         pygame.draw.rect(s, (0, 0, 200), tab.inflate(-6, -6))
-        U.text(s, U.fit(self.clerk_name, U.F32, tab.w - 18), (tab.centerx, tab.y - 1), U.F32, WHITE, center=True)
+        U.text(s, U.fit(self.clerk_name, U.F32, tab.w - 18), (tab.centerx, tab.y - 1), U.F32.at_most(tab.w-18,34,self.clerk_name,min_size=18) if pixel_font.SIZE else U.F32, WHITE, center=True)
         U.help_box(s, self.message or self.describe(), (rect.x + 132, rect.y, rect.w - 132, rect.h), font=U.F32)
 
     def draw_confirm(self, s):
@@ -443,8 +451,15 @@ class Shop:
         r = pygame.Rect((self.width - 480)//2, 182, 480, 212)
         frame(s, r)
         y = r.y + 12
-        for line in U.wrap(self.confirm.title, U.F32, r.w - 32)[:2]:
-            U.text(s, line, (r.x + 16, y), U.F32, GOLD, shadow=INK)
+        confirm_font=U.F32
+        if pixel_font.SIZE:
+            for sz in range(U.F32.point_size,18,-1):
+                f=U.F32.at_size(sz)
+                if len(U.wrap(self.confirm.title,f,r.w-32))<=2 and f.get_height()<=33:
+                    confirm_font=f
+                    break
+        for line in U.wrap(self.confirm.title,confirm_font,r.w - 32)[:2]:
+            U.text(s, line, (r.x + 16, y), confirm_font, GOLD, shadow=INK)
             y += 33
 
         def row(i, e, rr, on):
@@ -622,12 +637,16 @@ class SetCatalog:
                 pygame.draw.rect(s, (52, 52, 112), r)
                 pygame.draw.rect(s, GOLD, r, 2)
             # The same set contains multiple printings of the same name; show card numbers.
-            U.text(s, "No. " + card_number(k)[1], (r.x + 8, r.y + 9), U.F24, LABEL)
+            num="No. " + card_number(k)[1]
+            num_font=U.F24.at_most(65,r.h-12,num,min_size=16) if pixel_font.SIZE else U.F24
+            U.text(s,num,(r.x+8,r.y+9),num_font,LABEL)
             rarity = (c.rarity or "").capitalize() if allowed else "Not in packs"
-            name_w = r.w - 78 - 68 - U.F24.size(rarity)[0] - 12
+            owned_label="x%d"%have
+            count_w=max(68,U.F32.size(owned_label)[0]+20)
+            name_w = r.w - 78 - count_w - U.F24.size(rarity)[0] - 12
             U.text(s, U.fit(T.clean(c.name), U.F32, name_w), (r.x + 78, r.y + 4),
                    U.F32, WHITE if on else LABEL)
-            U.text(s, rarity, (r.right - 68, r.y + 10), U.F24,
+            U.text(s, rarity, (r.right - count_w, r.y + 10), U.F24,
                    GOLD if allowed and c.rarity == "rare" else LABEL if allowed else MUTED, right=True)
             U.text(s, "x%d" % have, (r.right - 8, r.y + 4), U.F32, GOLD if have else MUTED, right=True)
         button(self.PREV, "< Prev", self.index > 0)
@@ -643,9 +662,10 @@ class SetCatalog:
             s.blit(U.card_image(c, tuple(self.CARD.size)), self.CARD.topleft)
             display.hd_card(c, self.CARD, surf=s)
             name = T.clean(c.name)
-            for line_index, line in enumerate(U.wrap(name, U.F32, self.VIEW.w - 22)[:2]):
-                U.text(s, line, (self.VIEW.centerx, self.CARD.bottom + 5 + line_index * 27),
-                       U.F32, WHITE, center=True)
+            name_font=U.F32
+            for line_index, line in enumerate(U.wrap(name, name_font, self.VIEW.w - 22)[:2]):
+                U.text(s, line, (self.VIEW.centerx, self.CARD.bottom + 5 + line_index * (30 if pixel_font.SIZE else 27)),
+                       name_font, WHITE, center=True)
             status = ("Available in packs" if self.current in self.pack_ids else
                       "Not available in packs")
             U.text(s, status, (self.VIEW.centerx, self.VIEW.bottom - 52), U.F24, GOLD, center=True)
@@ -737,7 +757,7 @@ def ribbon(s, inner, word, col):
     pygame.draw.rect(s, INK, r.inflate(4, 4))
     pygame.draw.rect(s, shade(col, 0.9), r)
     pygame.draw.rect(s, shade(col, 1.3), (r.x, r.y, r.w, 2))
-    U.text(s, word, (r.centerx, r.y + 3), U.F32, WHITE, center=True, shadow=INK)
+    U.text(s, word, (r.centerx, r.y + 3), U.F32.at_most(r.w-16,r.h-5,word,min_size=18) if pixel_font.SIZE else U.F32, WHITE, center=True, shadow=INK)
 
 
 def window_back(sid, size):

@@ -98,7 +98,7 @@ run([key("affirm")], frames=3)
 check(m.mode == "options" and m.opts is not None and m.opts.mode == "options", "start menu: A on Options opens it")
 P = m.opts
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "done"], "rows before the credits: %s" % rows)
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "done"], "rows before the credits: %s" % rows)
 
 
 def go_to(name):
@@ -344,11 +344,11 @@ P.mode = "options"
 P.option_index = 0
 m.opts, m.mode = P, "options"
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "unlimited", "done"], "beaten: the Unlimited row appears")
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "unlimited", "done"], "beaten: the Unlimited row appears")
 step("unlimited", "right")
 rows = [k for k, _n in P.OPTIONS]
 check(options.label("unlimited") == "Symmetric" and "level" not in rows, "Unlimited Symmetric: obsolete CPU level row stays removed")
-check(len(P.OPTIONS) * P.ROW_H + P.ROW_Y0 <= 216, "%d rows still fit the panel" % len(P.OPTIONS))
+check(len(P.option_page_indices()) * P.ROW_H + P.ROW_Y0 <= 216, "visible settings fit the panel")
 
 def deck_with_forbidden():
     k = next(k for k, c in tcg_decks.CARDS.items() if c.name == "Gust of Wind")

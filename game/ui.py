@@ -2,6 +2,7 @@ import pygame
 import time
 import key_mappings
 from pixel_font import Font
+import pixel_font
 
 font_height=45
 font = Font("./assets/pokemon-emerald.otf", font_height)
@@ -121,9 +122,9 @@ def small_portrait(img):
     return _small_portraits[key][1]
 
 
-def render_dialogue_line(text, color=black):
-    """Render with the standard dialogue font and its normal antialiasing."""
-    return font.render(text, True, color)
+def render_dialogue_line(text, color=black, selected_font=None):
+    """Original dialogue font, with the chosen size and independent weight."""
+    return (selected_font or font).render(text, True, color)
 
 
 class Dialogue:
@@ -184,9 +185,10 @@ class Dialogue:
 
     def display_text(self):
         surf, extra, bx, bw = self.geometry()
-        if getattr(self, "_wrap_w", None) != bw:          # the box changed width: wrap the page again
+        if (getattr(self, "_wrap_w", None) != bw or
+                getattr(self, "_wrap_size", None) != font.point_size):
             self._wrap_w = bw
-            self.remaining_text = self.remaining_text
+            self._wrap_size = font.point_size
             self.process_current_window()
         real_screen = self.screen
         self.screen = surf
@@ -216,10 +218,11 @@ class Dialogue:
             # a name with U+0337 in it (the ending's "M̷áson"): the mark is not drawn as a letter;
             # the letter before it is broken up like a glitch instead
             name_text = self.name_text.replace("̷", "")
-            name_surface = render_dialogue_line(name_text, white)
+            name_font = font.at_most(box_width - 32, 46, name_text, min_size=24) if pixel_font.SIZE else font
+            name_surface = render_dialogue_line(name_text, white, name_font)
             if "̷" in self.name_text:
                 k = self.name_text.index("̷") - 1
-                name_surface = glitch_letter(name_surface, font.size(name_text[:k])[0], font.size(name_text[k])[0])
+                name_surface = glitch_letter(name_surface, name_font.size(name_text[:k])[0], name_font.size(name_text[k])[0])
             if self.profile_image:
                 name_x = box_x+6
                 name_y = box_y - 46
@@ -250,7 +253,7 @@ class Dialogue:
                 line, left = line[:left], left - len(line) - 1
             text_surface = render_dialogue_line(line)
             text_x = box_x + hor_margin
-            text_y = box_y + vert_margin + i * font_height
+            text_y = box_y + vert_margin + i * self.line_height()
             self.screen.blit(text_surface, (text_x, text_y))
 
     def shown_letters(self):
@@ -263,6 +266,9 @@ class Dialogue:
     def page_done(self):
         return self.shown_letters() is None
 
+    def line_height(self):
+        return max(font.point_size, font.get_height()) if pixel_font.SIZE else 45
+
     def process_current_window(self):
         '''checks to see how much will fit in the current window, adds
         that to... self.lines? I guess? while taking the word off of 
@@ -271,7 +277,8 @@ class Dialogue:
         self.words = self.remaining_text[:]
         self.lines = []
         current_line = ""
-        max_lines = (box_height - 2 * vert_margin) // font_height
+        max_lines = max(1, (box_height - 2 * vert_margin) // self.line_height())
+        max_width = (getattr(self, "_wrap_w", None) or box_width) - 2 * hor_margin
 
         while self.words:
             word = self.words.pop(0)
@@ -290,14 +297,27 @@ class Dialogue:
             if not current_line:
                 box_width_check_line=word 
 
-            if font.size(box_width_check_line)[0] <= (getattr(self, "_wrap_w", None) or box_width) - 2 * hor_margin:
+            if font.size(box_width_check_line)[0] <= max_width:
                 current_line = box_width_check_line
             else:
-                self.lines.append(current_line)
-                current_line = word
-                if len(self.lines) >= max_lines:
-                    self.words.insert(0, word)  # Put the last unprocessed word back
-                    break
+                if current_line:
+                    self.lines.append(current_line)
+                    current_line = ""
+                    if len(self.lines) >= max_lines:
+                        self.words.insert(0, word)
+                        break
+                # Long unbroken tokens must never clip or produce empty pages.
+                if font.size(word)[0] > max_width:
+                    fit = 1
+                    while fit < len(word) and font.size(word[:fit+1])[0] <= max_width:
+                        fit += 1
+                    self.lines.append(word[:fit])
+                    if word[fit:]:
+                        self.words.insert(0, word[fit:])
+                    if len(self.lines) >= max_lines:
+                        break
+                else:
+                    current_line = word
 
         if current_line and len(self.lines) < max_lines:
             self.lines.append(current_line)
@@ -352,7 +372,8 @@ def bg_box(screen,box_x,box_y,box_width,box_height,greyscale=False):
 def club_name_render(screen, text, border=None):
     keys = pygame.key.get_pressed()
     if not key_mappings.held(keys,"up") and not key_mappings.held(keys,"down") and not key_mappings.held(keys,"right") and not key_mappings.held(keys,"left"):
-        name_surface = club_font.render(text, True,(0,0,0))
+        f = club_font.fit_width(text, min(552, screen.get_width()-88), min_size=28) if pixel_font.SIZE else club_font
+        name_surface = f.render(text, True,(0,0,0))
         w=name_surface.get_width()
         h=name_surface.get_height()
         box_x,box_y,box_width,box_height=48,28,w+40,h+20

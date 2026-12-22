@@ -132,6 +132,28 @@ def text(surf, s, x, y, col):
     return x
 
 
+def scaled_label(surf, words, x, y, col, zoom=1, width=None, height=None, align="left"):
+    """Render the authored bitmap glyphs at final resolution, with a bounded Large option.
+
+    Only text grows; UI geometry, hit boxes, sprites and outlines stay at their authored scale.
+    Width/height are in logical glyph pixels, and alignment is retained when scaling.
+    """
+    import pixel_font
+    size = text_w(words)
+    if not size:
+        return
+    scale = zoom * (1.125 if pixel_font.SIZE else 1)
+    if width is not None:
+        scale = min(scale, width * zoom / size)
+    if height is not None:
+        scale = min(scale, height * zoom / 9)
+    glyph = pygame.Surface((size, 9), pygame.SRCALPHA)
+    text(glyph, words, 0, 0, col)
+    image = pygame.transform.scale(glyph, (max(1, round(size * scale)), max(1, round(9 * scale))))
+    offset = image.get_width() // 2 if align == "center" else image.get_width() if align == "right" else 0
+    surf.blit(image, (round(x * zoom) - offset, round(y * zoom)))
+
+
 def fit(s, width):
     if text_w(s) <= width:
         return s

@@ -16,6 +16,7 @@ from fx_viewport import expanded
 import pygame
 
 import audio
+import pixel_font
 import tcg_ui as U
 
 CARD = (240, 330)
@@ -291,13 +292,16 @@ class AttackPicker:
         fade = min(1.0, max(0.0, (t - 0.3) * 2.5))
         dx = int((1 - fade) * 40)
         # title pill: the energy badge in a ring, then the words in a dark pill with a gold edge
-        tr = pygame.Rect(0, 0, U.F32.size(self.title)[0] + 72, 44)
+        title_font = U.F32.fit_width(self.title, 245, min_size=18) if pixel_font.SIZE else U.F32
+        tr = pygame.Rect(0, 0, title_font.size(self.title)[0] + 72, 44)
         tr.midtop = (self.rows[0].rect.centerx + dx + 10, self.title_y)
+        if pixel_font.SIZE:
+            tr.x = min(tr.x, s.get_width()-tr.w-5)
         pill(s, tr.inflate(-20, 0).move(10, 0), (14, 18, 34), (232, 184, 60))
         pygame.draw.circle(s, (232, 184, 60), (tr.x + 22, tr.centery), 27)
         pygame.draw.circle(s, (14, 18, 34), (tr.x + 22, tr.centery), 23)
         s.blit(U.energy_icon(self.typ or "Colorless", 32), (tr.x + 6, tr.centery - 16))
-        italic(s, self.title, (tr.x + 56, tr.centery - 16), U.F32, (248, 248, 240))
+        italic(s, self.title, (tr.x + 56, tr.centery - 16), title_font, (248, 248, 240))
         for i, r in enumerate(self.rows):
             sel = i == self.index
             rr = r.rect.move(dx, 0)
@@ -319,7 +323,7 @@ class AttackPicker:
                 x += 28
             if not r.cost and r.kind in ("attack", "retreat"):
                 U.text(s, "Free", (x, rr.centery - 9), U.F24, (200, 220, 230))
-                x += 40
+                x += max(40, U.F24.size('Free')[0]+7) if pixel_font.SIZE else 40
             nx = x + 8 if r.cost or r.kind in ("attack", "retreat") else rr.x + 18
             label_w = rr.right - nx - (70 if r.right else 12)
             colr = (248, 248, 240) if r.enabled else (170, 170, 176)
@@ -329,7 +333,18 @@ class AttackPicker:
                 sub = r.tag + ("  -  " + sub if sub else "")
                 sub_col = r.tag_col
             import display
-            if display.eff_mode() == 3:
+            if pixel_font.SIZE:
+                # Slanted text needs extra width for the shadow and lean.
+                w = max(1, label_w - 12)
+                if sub:
+                    f = U.F32.at_most(w, rr.h//2, r.label, min_size=14)
+                    sf = U.F24.at_most(w+6, rr.h//2, sub, min_size=14)
+                    italic(s, U.fit(r.label, f, w), (nx, rr.y+2), f, colr)
+                    U.text(s, U.fit(sub, sf, w+6), (nx, rr.centery), sf, sub_col)
+                else:
+                    f = U.F32.at_most(w, rr.h-6, r.label, min_size=16)
+                    italic(s, U.fit(r.label, f, w), (nx, rr.centery-f.get_height()//2), f, colr)
+            elif display.eff_mode() == 3:
                 # Fit one or two full printed-name lines when possible; use
                 # larger pixel lettering for short actions and effects.
                 line_fonts = (U.F32, U.F24) if rr.h >= 44 else (U.F24,)
@@ -361,7 +376,8 @@ class AttackPicker:
                     U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + two_line + 1), U.F24, sub_col)
             if r.right:
                 dcol = r.tag_col if r.tag else (248, 248, 240)
-                italic(s, r.right, (rr.right - 14 - U.F32.size(r.right)[0], rr.centery - 17), U.F32,
+                df = U.F32.at_most(52, rr.h-6, r.right, min_size=16) if pixel_font.SIZE else U.F32
+                italic(s, r.right, (rr.right - 14 - df.size(r.right)[0], rr.centery - 17), df,
                        dcol if r.enabled else (190, 190, 196))
             if sel and t > 1:          # a swoosh runs along the chosen row
                 kk = ((now - self.t0) % 1300) / 1300.0
@@ -434,7 +450,7 @@ def pill(s, rect, fill, edge, width=2, alpha=255):
 
 
 @lru_cache(maxsize=270)
-def _italic_surface(txt, font, col):
+def _italic_surface(txt, font, col, size, bold):
     img = font.render(txt, False, col)
     sh = font.render(txt, False, (0, 0, 0))
     w, h = img.get_size()
@@ -451,7 +467,7 @@ def _italic_surface(txt, font, col):
 
 def italic(s, txt, pos, font, col):
     """Draw the cached slanted label and shadow."""
-    s.blit(_italic_surface(txt, font, tuple(col)), pos)
+    s.blit(_italic_surface(txt, font, tuple(col), pixel_font.SIZE, pixel_font.BOLD), pos)
 
 
 class CardView:
@@ -524,7 +540,12 @@ class CardView:
         # miniature widescreen board. Keep the original pixel font and wrap
         # the complete effect into more pages instead of ever shrinking it.
         import display
-        return (U.F32, 36, 5) if display.eff_mode() == 3 else (U.F24, 29, 7)
+        upright = display.eff_mode() == 3
+        font, step, count = (U.F32, 36, 5) if upright else (U.F24, 29, 7)
+        if pixel_font.SIZE:
+            step = max(step, font.get_height() + 4)
+            count = max(1, 1 + (440 - (232 if upright else 228) - font.get_height()) // step)
+        return font, step, count
 
     def sheet_rows(self):
         rows = []
@@ -598,6 +619,7 @@ class CardView:
 
     def draw(self, s, now):
         import tcg.text as T
+        import display
         dim_picker_backdrop(s, 1.0)
         c, mon, _help, _r = self.cards[self.index]
         t = (now - self.t0) / 300.0
@@ -613,7 +635,8 @@ class CardView:
             U.text(s, "%d/%d" % (self.index + 1, len(self.cards)), (132, 443), U.F24, muted, center=True)
         pill(s, self.panel_rect, (17, 22, 43), gold, 3)
         name = T.clean(T.card_name(c)) if c else "Card"
-        U.text(s, U.fit(name, U.F40, 296), (274, 29), U.F40, paper)
+        nf = U.F40.fit_width(name, 296, min_size=24) if pixel_font.SIZE else U.F40
+        U.text(s, U.fit(name, nf, 296), (274, 29), nf, paper)
         if c and c.kind == "pokemon":
             s.blit(U.energy_icon(c.type, 32), (578, 36))
         for i, r in enumerate(self.tabs()):
@@ -621,8 +644,9 @@ class CardView:
             power_tab = self._sections[i][0] == "Power"
             fill = (52, 62, 132) if selected else (65, 39, 97) if power_tab else (26, 32, 59)
             pill(s, r, fill, gold if selected or power_tab else (73, 89, 125))
-            U.text(s, U.fit(self._sections[i][0], U.F24, r.w - 8), (r.centerx, r.y + 8),
-                   U.F24, gold if power_tab and not selected else paper if selected else muted, center=True)
+            tf = U.F24.at_most(r.w-8, r.h-10, self._sections[i][0], min_size=14) if pixel_font.SIZE else U.F24
+            U.text(s, U.fit(self._sections[i][0], tf, r.w - 8), (r.centerx, r.y + 8),
+                   tf, gold if power_tab and not selected else paper if selected else muted, center=True)
         if self._sections[self.section][0] == "Stats":
             stage = ("Basic", "Stage 1", "Stage 2")[max(0, min(2, c.stage or 0))]
             hp = ("%d/%d" % (mon.hp_left, mon.max_hp)) if mon else str(c.hp)
@@ -637,7 +661,8 @@ class CardView:
                 if typ:
                     s.blit(U.energy_icon(typ, 24), (r.x + 10, r.y + 44))
                 vx = r.x + (40 if typ else 10)
-                U.text(s, U.fit(value, U.F32, r.right-vx-6), (vx, r.y + 39), U.F32, paper)
+                vf = U.F32.at_most(r.right-vx-6, r.h-41, value, min_size=16) if pixel_font.SIZE else U.F32
+                U.text(s, U.fit(value, vf, r.right-vx-6), (vx, r.y + 39), vf, paper)
             if c.evolvesFrom:
                 U.text(s, U.fit("Evolves from " + T.clean(c.evolvesFrom), U.F24, 328), (277, 423), U.F24, gold)
         else:
@@ -645,14 +670,19 @@ class CardView:
             if rows:
                 heading, lines, cost, side = rows[self.page]
                 font, line_h, page_lines = self.reader_style()
-                upright = page_lines == 5
+                upright = display.eff_mode() == 3
                 if heading:
-                    hfont, hlines = U.name_lines(heading, (U.F32, U.F24), 328, max_lines=2)
+                    hfonts = (U.F32, U.F24, U.F24.fixed(), U.F16) if pixel_font.SIZE else (U.F32, U.F24)
+                    hfont, hlines = U.name_lines(heading, hfonts, 328, max_lines=2)
+                    if pixel_font.SIZE and len(hlines) > 2:
+                        hfont = U.F24.fit_width(heading, 322, min_size=12)
+                        hlines = [U.fit(heading, hfont, 322)]
                     if upright:
                         for i, line in enumerate(hlines):
                             U.text(s, line, (277, 137 + i * 32), hfont, gold)
                     else:
-                        U.text(s, U.fit(heading, U.F32, 322), (277, 146), U.F32, gold)
+                        hf = U.F32.fit_width(heading, 322, min_size=16) if pixel_font.SIZE else U.F32
+                        U.text(s, U.fit(heading, hf, 322), (277, 146), hf, gold)
                 x = 277
                 for typ in cost:
                     s.blit(U.energy_icon(typ, 24), (x, 205 if upright else 190))
@@ -860,7 +890,8 @@ def info_panel(s, text, mon=None, rect=None):
     upright = display.eff_mode() == 3
     if mon is not None:
         left = pygame.Rect(rect.x + 18, rect.y + 10, 206 if upright else 300, rect.h - 20)
-        italic(s, U.fit(T.clean(mon.name), U.F32, left.w), (left.x, left.y), U.F32, (248, 248, 240))
+        mf = U.F32.at_most(left.w-12, 34 if upright else 44, T.clean(mon.name), min_size=18) if pixel_font.SIZE else U.F32
+        italic(s, U.fit(T.clean(mon.name), mf, left.w-12 if pixel_font.SIZE else left.w), (left.x, left.y), mf, (248, 248, 240))
         frac = max(0.0, min(1.0, mon.hp_left / max(1, mon.max_hp)))
         col = (88, 208, 96) if frac > 0.5 else ((240, 200, 48) if frac > 0.2 else (232, 72, 64))
         bar = pygame.Rect(left.x, left.y + (34 if upright else 44), 98 if upright else 170, 16)
@@ -870,6 +901,8 @@ def info_panel(s, text, mon=None, rect=None):
         pygame.draw.rect(s, (8, 16, 32), bar, 2, border_radius=8)
         hp_label = "%d/%d HP" % (mon.hp_left, mon.max_hp)
         hp_font = U.F32 if upright and U.F32.size(hp_label)[0] <= left.right-bar.right-10 else U.F24
+        if pixel_font.SIZE:
+            hp_font = hp_font.fit_width(hp_label, left.right-bar.right-8, min_size=14)
         U.text(s, hp_label, (bar.right + 8, bar.y - 6), hp_font, (230, 232, 244))
         ex = left.x
         types = list(getattr(mon, "energy_types", []) or [])
@@ -885,6 +918,21 @@ def info_panel(s, text, mon=None, rect=None):
                    (left.x if upright else left.x + 140, left.y + (77 if upright else 70)), U.F24, (250, 130, 120))
         pygame.draw.line(s, (70, 76, 120), (left.right + 8, rect.y + 14), (left.right + 8, rect.bottom - 14), 2)
         tx = left.right + 24
+    if pixel_font.SIZE:
+        message = T.clean(text or "")
+        width, height = rect.right - tx - 18, rect.h-18
+        for f in (U.F32, U.F24, U.F24.fixed(), U.F16):
+            step = f.get_height()+2
+            lines = U.wrap(message, f, width)
+            capacity = max(1, 1+(height-f.get_height())//step)
+            if len(lines) <= capacity:
+                break
+        if len(lines) > capacity:
+            lines = lines[:capacity]
+            lines[-1] = U.fit(lines[-1]+" ...", f, width)
+        for i, line in enumerate(lines):
+            U.text(s, U.fit(line, f, width), (tx, rect.y+8+i*step), f, (236,238,248))
+        return
     lines = U.wrap(T.clean(text or ""), U.F32, rect.right - tx - 18)
     if len(lines) > 3:                                    # long card text: the 24 font, four lines
         lines = U.wrap(T.clean(text or ""), U.F24, rect.right - tx - 18)[:4]

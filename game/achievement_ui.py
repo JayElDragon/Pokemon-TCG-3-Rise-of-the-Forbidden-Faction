@@ -5,6 +5,7 @@ import pygame
 import achievements as A
 import tcg_ui as U
 import pause_art as P
+import pixel_font
 
 COLORS={"COMMON":(233,235,232),"UNCOMMON":(116,225,139),"RARE":(103,178,251),
         "EPIC":(194,146,250),"LEGENDARY":(255,207,69),"MYTHICAL":(255,115,123)}
@@ -175,6 +176,7 @@ class Ledger:
         self.w = 160
         self.stage = None
         self.frame = None
+        self._detail_labels = []
         self.refresh()
 
     @property
@@ -360,9 +362,12 @@ class Ledger:
         if self.detail and self.rows:
             # Draw on its own layer, so finer label pixels are dimmed as well.
             s.fill((0, 0, 0, 0))
+            self._detail_labels = []
             self.draw_detail(s, self.rows[self.index])
             pygame.transform.scale(s, self.small_frame.get_size(), self.small_frame)
             self.ui_frame.blit(self.small_frame, (0, 0))
+            for words,x,y,col,width,height in self._detail_labels:
+                P.scaled_label(self.ui_frame, words,x,y,col,zoom=4,width=width,height=height)
         self.frame.blit(self.ui_frame, (0, 0))
         if w == 160:
             screen.blit(self.frame, (0, 0))
@@ -405,9 +410,15 @@ class Ledger:
             glyph(s, r.centerx-4, r.y+3, ICONS[art["art"]], accent)
             # Draw labels at 2x the GBC grid, using the game's original pixel glyphs.
             # Icons and borders remain on their original 4x scale.
-            for line_no, line in enumerate(tile_lines(self.trophy_name(a), (r.w-4)*2)):
-                center(self.small, line, r.centerx*2, (r.y+12)*2+line_no*9,
-                       P.CREAM if active else P.INK)
+            lines = tile_lines(self.trophy_name(a), (r.w-4)*2)
+            for line_no, line in enumerate(lines):
+                if pixel_font.SIZE:
+                    P.scaled_label(self.small, line, r.centerx*2, (r.y+12)*2+line_no*(10 if len(lines)<3 else 9),
+                                   P.CREAM if active else P.INK, width=(r.w-4)*2,
+                                   height=10 if len(lines)<3 else 9, align="center")
+                else:
+                    center(self.small, line, r.centerx*2, (r.y+12)*2+line_no*9,
+                           P.CREAM if active else P.INK)
             if done:
                 pygame.draw.rect(s, P.GREEN if active else DONE, (r.right-4, r.y+3, 2, 2))
         if self.rows:
@@ -434,15 +445,29 @@ class Ledger:
         micro_width = (r.w - 10) * 2
         short_title = tile_lines(self.trophy_name(a), micro_width)
         for i, line in enumerate(short_title):
-            center(self.small, line, r.centerx*2, (r.y+38)*2+i*10, P.NAVY, micro_width)
+            if pixel_font.SIZE:
+                P.scaled_label(self.small, line, r.centerx*2, (r.y+38)*2+i*10, P.NAVY,
+                               width=micro_width, height=10, align="center")
+            else:
+                center(self.small, line, r.centerx*2, (r.y+38)*2+i*10, P.NAVY, micro_width)
         body_y = (r.y+42)*2 + len(short_title)*10
         summary = P.wrap(self.summary(a), micro_width)
         limit = max(0, ((r.bottom-14)*2 - body_y) // 10)
         for i, line in enumerate(summary[:limit]):
             ellipsis = "..." if i == limit-1 and limit < len(summary) else ""
-            center(self.small, line+ellipsis, r.centerx*2, body_y+i*10, P.INK, micro_width)
+            if pixel_font.SIZE:
+                P.scaled_label(self.small, P.fit(line+ellipsis,micro_width), r.centerx*2,
+                               body_y+i*10, P.INK, width=micro_width, height=10, align="center")
+            else:
+                center(self.small, line+ellipsis, r.centerx*2, body_y+i*10, P.INK, micro_width)
         center(s, self.status_text(a), r.centerx, r.bottom-11,
                DONE if done else P.NAVY, r.w-10)
+
+    def detail_label(self,s,words,x,y,col,width,height=11):
+        if pixel_font.SIZE:
+            self._detail_labels.append((words,x,y,col,width,height))
+        else:
+            ink(s,words,x,y,col,width)
 
     def draw_detail(self, s, a):
         P.dim_background(s, 145)
@@ -456,18 +481,24 @@ class Ledger:
         badge(s, x+5, top+5, art, big=True)
         title = P.wrap(self.trophy_name(a), w-34)
         for i, line in enumerate(title[:2]):
-            ink(s, line, x+27, top+5+i*TEXT_LINE, P.CREAM, w-34)
+            self.detail_label(s,line,x+27,top+5+i*TEXT_LINE,P.CREAM,w-34,10)
         status = self.status_text(a) if hide else f'{a["rarity"].title()} / {self.status_text(a)}'
-        ink(s, status, x+7, top+30, DONE if done else P.NAVY, w-14)
+        self.detail_label(s,status,x+7,top+30,DONE if done else P.NAVY,w-14)
         y = top+44
         progress = self.progress(a)
         unavailable = None if hide or done else A.UNAVAILABLE.get(a["id"])
-        for line in P.wrap(self.summary(a), w-14):
-            ink(s, line, x+7, y, P.INK, w-14)
-            y += TEXT_LINE
+        lines = [(line,P.INK) for line in P.wrap(self.summary(a),w-14)]
         if unavailable:
-            for line in P.wrap(clean(unavailable), w-14):
-                ink(s, line, x+7, y, P.RED_D, w-14)
+            lines.extend((line,P.RED_D) for line in P.wrap(clean(unavailable),w-14))
+        if pixel_font.SIZE:
+            end = panel.bottom-(24 if progress and progress[1]>1 else 17)
+            step = min(11, (end-y)/max(1,len(lines)))
+            for line,col in lines:
+                self.detail_label(s,line,x+7,y,col,w-14,step)
+                y += step
+        else:
+            for line,col in lines:
+                ink(s,line,x+7,y,col,w-14)
                 y += TEXT_LINE
         if progress and progress[1] > 1:
             value, goal = progress

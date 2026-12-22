@@ -10,6 +10,7 @@ import os
 import pygame
 
 from pixel_font import Font
+import pixel_font
 
 Z = 2
 A = "assets"
@@ -130,7 +131,19 @@ def portrait_ui():
 def label_fit(s, label, rect, *, fonts=(FONT, MID_FONT, COMPACT_FONT, SMALL_FONT), color=LABEL):
     """Center the actual visible pixel glyphs, preferring the largest size that fits."""
     r = pygame.Rect(rect)
-    for font in fonts:
+    choices = list(fonts)
+    if pixel_font.SIZE:
+        choices = [candidate for f in fonts for candidate in (f, f.fixed())]
+    for font in choices:
+        img = font.render(label, False, color)
+        ink = img.get_bounding_rect()
+        if ink.w <= r.w and ink.h <= r.h:
+            s.blit(img, (r.centerx - ink.centerx, r.centery - ink.centery))
+            return font
+    if pixel_font.SIZE and choices and r.w > 0 and r.h > 0:
+        # Rare, crowded status and numeric chips: prevent ink from going
+        # beyond the chip without ever stretching the glyph bitmap.
+        font = choices[-1].at_most(r.w, r.h+4, label, min_size=8)
         img = font.render(label, False, color)
         ink = img.get_bounding_rect()
         if ink.w <= r.w and ink.h <= r.h:
@@ -284,7 +297,11 @@ def energy_tags(s, x, y, types, d=8):
         fill(s, (x, y, w + 1, d + 5), INK)
         energy(s, typ, (x + 1, y + 2), d)
         if label:
-            text(s, label, (x + d + 2, y - 1))
+            if pixel_font.SIZE:
+                label_fit(s, label, R((x + d + 2, y + 1, max(1, w-d-2), d+3)),
+                          fonts=(FONT, MID_FONT, SMALL_FONT), color=WHITE)
+            else:
+                text(s, label, (x + d + 2, y - 1))
         x += w + 2
 
 
@@ -304,10 +321,14 @@ def hp_box(s, hp, maxhp, center=None, right=None, y=None, left=None, *, max_w=No
     n = max(1, maxhp // 10)
     d, step = (7, 8) if n <= 9 else (6, 7)
     t = "%d/%d" % (hp, maxhp)
+    hp_font = FONT
+    if pixel_font.SIZE and max_w is not None:
+        hp_font = FONT.fit_width(t, max(12, int((max_w - 12 - n*2)*Z)), min_size=12)
+    tw = hp_font.size(t)[0] / Z
     if max_w is not None:
-        step = max(2, min(step, int((max_w - text_w(t) - 12) / n)))
+        step = max(2, min(step, int((max_w - tw - 12) / n)))
         d = min(d, step - 1)
-    w = n * step + text_w(t) + 12
+    w = n * step + tw + 12
     r = pygame.Rect(0, 0, round(w), 13)
     if center:
         r.center = center
@@ -317,7 +338,11 @@ def hp_box(s, hp, maxhp, center=None, right=None, y=None, left=None, *, max_w=No
         r.right, r.y = right, y
     pill(s, r)
     x = markers(s, (r.x + 4, r.y + 3 + (7 - d) // 2), hp, maxhp, d, step)
-    text(s, t, (x + 3, r.y - 2))
+    if pixel_font.SIZE:
+        label_fit(s, t, R((x + 1, r.y + 1, max(1, r.right-x-3), r.h - 2)),
+                  fonts=(hp_font, MID_FONT, SMALL_FONT), color=WHITE)
+    else:
+        text(s, t, (x + 3, r.y - 2))
     return r
 
 
@@ -326,7 +351,10 @@ def num_pill(s, center, n):
     r = pygame.Rect(0, 0, round(text_w(t)) + 8, 11)
     r.center = center
     pill(s, r)
-    text(s, t, (r.x + 4, r.y - 3))
+    if pixel_font.SIZE:
+        label_fit(s, t, R(r).inflate(-7, -3), fonts=(FONT, MID_FONT, SMALL_FONT), color=WHITE)
+    else:
+        text(s, t, (r.x + 4, r.y - 3))
 
 
 def status_tags(s, x, y, conds):
@@ -335,7 +363,11 @@ def status_tags(s, x, y, conds):
         w = round(text_w(name)) + 8
         fill(s, (x, y, w, 12), INK)
         fill(s, (x + 1, y + 1, w - 2, 10), col)
-        text(s, name, (x + 4, y - 2))
+        if pixel_font.SIZE:
+            label_fit(s, name, R((x + 1, y + 1, w - 2, 10)).inflate(-4, -1),
+                      fonts=(FONT, MID_FONT, SMALL_FONT), color=WHITE)
+        else:
+            text(s, name, (x + 4, y - 2))
         x += w + 2
 
 
@@ -357,6 +389,32 @@ def plate(s, r, portrait, name, title, col):
     import tcg_ui as U
     x = r.x + 32
     width = (r.right - x - 4) * Z
+    if pixel_font.SIZE:
+        name_r = R((x, r.y+1, r.right-x-3, r.h-2 if not title else 15))
+        area = name_r.inflate(-2, -2)
+        for font in (FONT, MID_FONT, FONT.fixed(), COMPACT_FONT, MID_FONT.fixed(), SMALL_FONT):
+            lines = U.wrap(name, font, area.w)
+            if len(lines) <= 2 and all(font.size(line)[0] <= area.w for line in lines):
+                imgs = [font.render(line, False, WHITE) for line in lines]
+                bounds = [im.get_bounding_rect() for im in imgs]
+                heights = sum(b.h for b in bounds) + 2*(len(lines)-1)
+                if heights <= area.h:
+                    y0 = area.centery - heights // 2
+                    for im, b in zip(imgs, bounds):
+                        s.blit(im, (area.x-b.x, y0-b.y))
+                        y0 += b.h+2
+                    break
+        else:
+            font = SMALL_FONT.fit_width(name, area.w, min_size=8)
+            label_fit(s, name, area, fonts=(font,), color=WHITE)
+        if title:
+            rib = pygame.Rect(x, r.y + 17, r.right-x-6, 11)
+            fill(s, rib, col)
+            pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y),
+                                         P(rib.right, rib.bottom)])
+            label_fit(s, title, R(rib).inflate(-5,-2), fonts=(FONT,MID_FONT,COMPACT_FONT,SMALL_FONT),
+                      color=WHITE)
+        return
     font, lines = U.name_lines(name, (FONT, MID_FONT, SMALL_FONT), width - 2)
     if len(lines) == 1 and font is FONT:
         text(s, lines[0], (x, r.y), WHITE, INK)
@@ -400,7 +458,7 @@ def prizes(s, r, left, total=6):
     r = pygame.Rect(r)
     panel(s, r)
     sr = R(r)
-    if portrait_ui():
+    if portrait_ui() or pixel_font.SIZE:
         label_fit(s, "PRIZES", pygame.Rect(sr.x + 4, sr.y + 2, sr.w - 8, 18), fonts=(MID_FONT, SMALL_FONT))
     else:
         lab = SMALL_FONT.render("PRIZES", False, LABEL)
@@ -450,7 +508,7 @@ def piles(s, r, deck, discard):
     # Narrow portrait piles still fit the full label without touching the deck label.
     small = text_w("Discard") > r.w / 2 - 2
     y = r.y + (4 if small else 1)
-    if portrait_ui():
+    if portrait_ui() or pixel_font.SIZE:
         sr = R(r)
         half = sr.w // 2
         for label, x in (("Deck", sr.x), ("Discard", sr.x + half)):
@@ -466,13 +524,19 @@ def piles(s, r, deck, discard):
     else:
         dotted(s, d)
     fill(s, pygame.Rect(d.x, d.bottom + 1, d.w, 17), INK)
-    text(s, str(deck), (d.centerx, d.bottom + 1), GOLD, center=True)
+    if pixel_font.SIZE:
+        label_fit(s, str(deck), R((d.x,d.bottom+1,d.w,17)).inflate(-2,-2), color=GOLD)
+    else:
+        text(s, str(deck), (d.centerx, d.bottom + 1), GOLD, center=True)
     if discard:
         face(s, q, discard[-1])
     else:
         dotted(s, q)
     fill(s, pygame.Rect(q.x, q.bottom + 1, q.w, 17), INK)
-    text(s, str(len(discard)), (q.centerx, q.bottom + 1), GOLD, center=True)
+    if pixel_font.SIZE:
+        label_fit(s, str(len(discard)), R((q.x,q.bottom+1,q.w,17)).inflate(-2,-2), color=GOLD)
+    else:
+        text(s, str(len(discard)), (q.centerx, q.bottom + 1), GOLD, center=True)
 
 
 def bench(s, r, mons, rects, offsets=None, ready_powers=()):
@@ -506,7 +570,10 @@ def buttons(s, x, y, options, sel, active=True):
         fill(s, r.inflate(-2, 0), edge)
         fill(s, r.inflate(0, -2), edge)
         fill(s, r.inflate(-2, -2), (56, 64, 128) if on else PANEL)
-        text(s, name, (r.x + 14, r.y - 1), WHITE if ok else (96, 96, 128))
+        if pixel_font.SIZE:
+            label_fit(s, name, R((r.x+12,r.y+1,r.w-14,r.h-2)), color=WHITE if ok else (96,96,128))
+        else:
+            text(s, name, (r.x + 14, r.y - 1), WHITE if ok else (96, 96, 128))
         if on:
             s.blit(cur, P(r.x + 3, r.y + 3))
     return rects
@@ -519,10 +586,15 @@ def turn_banner(s, y, n, msg, mine):
     w = max(58, round(max(font.size(line)[0] for line in lines) / Z) + 8)
     fill(s, (0, y, 30 + w, 15), INK)
     fill(s, (0, y + 1, 24, 13), GOLD)
-    text(s, "T%d" % n, (12, y - 1), INK, center=True)
+    if pixel_font.SIZE:
+        label_fit(s, "T%d"%n, R((1,y+1,22,13)), color=INK)
+    else:
+        text(s, "T%d" % n, (12, y - 1), INK, center=True)
     fill(s, (24, y + 1, w, 13), col)
     pygame.draw.polygon(s, col, [P(24 + w, y + 1), P(30 + w, y + 7), P(24 + w, y + 14)])
-    if font is FONT and len(lines) == 1:
+    if pixel_font.SIZE:
+        label_fit(s, msg, R((25,y+1,w-2,13)), color=WHITE)
+    elif font is FONT and len(lines) == 1:
         text(s, msg, (24 + w / 2, y - 1), WHITE, center=True)
     else:
         if len(lines) > 1:
@@ -542,7 +614,7 @@ def stadium(s, r, card=None, *, compact=False):
     tag.midtop = (r.centerx, r.y - (12 if compact else 5))
     fill(s, tag, PANEL_EDGE)
     fill(s, tag.inflate(-2, -2), PANEL)
-    if compact:
+    if compact or pixel_font.SIZE:
         label_fit(s, "STADIUM", R(tag).inflate(-6, -4), fonts=(MID_FONT, COMPACT_FONT, SMALL_FONT))
     else:
         text(s, "STADIUM", (tag.centerx, tag.y - 3), LABEL, center=True)
@@ -555,7 +627,11 @@ def log_box(s, r, lines, col=INK):
     sr = R(r)
     y = sr.y + 6
     for line in lines[-3:]:
-        s.blit(MID_FONT.render(line, False, col), (sr.x + 8, y))
+        if pixel_font.SIZE:
+            label_fit(s, line, pygame.Rect(sr.x+8,y,sr.w-16,21),
+                      fonts=(MID_FONT, COMPACT_FONT, SMALL_FONT), color=col)
+        else:
+            s.blit(MID_FONT.render(line, False, col), (sr.x + 8, y))
         y += 21
 
 

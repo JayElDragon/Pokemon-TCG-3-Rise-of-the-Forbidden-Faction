@@ -17,7 +17,7 @@ OPTIONS_KEY = "gb3_options"
 _ANDROID = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ
 # touch: the on-screen buttons, controls.TOUCH_MODES; always on by default on Android
 DEFAULTS = {"music": 7, "sfx": 8, "text": 1, "duel": 1, "screen": 0, "wide16": 1, "touch": 0 if _ANDROID else 1,
-            "unlimited": 0, "level": 0, "orient": 0, "portrait_size": PORTRAIT_DEFAULT, "hdcards": 1, "trophy_alerts": 1, "fps": 0, "pixel_scale": 0, "bold_text": 1, "keyboard_layout": 0, "gamepad_layout": 0}
+            "unlimited": 0, "level": 0, "orient": 0, "portrait_size": PORTRAIT_DEFAULT, "hdcards": 1, "trophy_alerts": 1, "fps": 0, "pixel_scale": 0, "bold_text": 1, "text_size": 0, "keyboard_layout": 0, "gamepad_layout": 0}
 TOUCH = ["On", "Auto", "Off"]                    # controls.TOUCH_MODES
 SCREENS = ["Full", "4:3", "10:9"]          # display.SCREEN_MODES (held upright: Game Boy layout by itself)          # display.SCREEN_MODES
 # Android view: fixed on startup and reapplied after saving Options.
@@ -28,6 +28,7 @@ VALUES = dict(DEFAULTS)
 # text speed: name and letters a second (0: the whole page at once)
 TEXT_SPEEDS = [("Slow", 30), ("Normal", 60), ("Fast", 120), ("Instant", 0)]
 TEXT_WEIGHTS = ("Normal", "Bold")
+TEXT_SIZES = ("Normal", "Large")
 # duel speed: name and how long the duel's pauses and animations last (1.0 = as designed)
 DUEL_SPEEDS = [("Slow", 1.4), ("Normal", 1.0), ("Fast", 0.6), ("Turbo", 0.35)]
 VOLUME_STEPS = 10
@@ -60,7 +61,7 @@ def top(key):
     """The highest value of an option."""
     return {"music": VOLUME_STEPS, "sfx": VOLUME_STEPS, "text": len(TEXT_SPEEDS) - 1, "duel": len(DUEL_SPEEDS) - 1,
             "screen": len(SCREENS) - 1, "wide16": 1, "touch": len(TOUCH) - 1, "unlimited": len(UNLIMITED) - 1, "level": len(LEVELS) - 1,
-            "orient": len(VIEWS) - 1, "portrait_size": len(PORTRAIT_SIZES) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1, "pixel_scale": 2, "bold_text": len(TEXT_WEIGHTS) - 1, "keyboard_layout": 23, "gamepad_layout": 23}[key]
+            "orient": len(VIEWS) - 1, "portrait_size": len(PORTRAIT_SIZES) - 1, "hdcards": 1, "trophy_alerts": 1, "fps": 1, "pixel_scale": 2, "bold_text": len(TEXT_WEIGHTS) - 1, "text_size": len(TEXT_SIZES) - 1, "keyboard_layout": 23, "gamepad_layout": 23}[key]
 
 
 def trophy_alerts_enabled():
@@ -135,6 +136,8 @@ def apply():
     import pixel_font
     import ui
     pixel_font.set_bold(VALUES["bold_text"])
+    pixel_font.set_size(VALUES["text_size"])
+    ui.font_height = ui.font.point_size
     display.set_screen_mode(VALUES["screen"])
     display.set_fps_counter(VALUES["fps"])
     display.set_pixel_scale(VALUES["pixel_scale"])
@@ -188,6 +191,8 @@ def label(key):
         return ("Fit", "Integer", "Fast")[v]
     if key == "bold_text":
         return TEXT_WEIGHTS[v]
+    if key == "text_size":
+        return TEXT_SIZES[v]
     if key == "portrait_size":
         return "%d%%" % PORTRAIT_SIZES[v]
     if key == "hdcards":

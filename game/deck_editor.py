@@ -12,6 +12,7 @@ the rest. The rules (copy limits, exactly 60, a Basic Pokemon) are the pause men
 import pygame
 
 import audio
+import pixel_font
 import tcg_ui as U
 import tcg_decks as D
 import display as D2
@@ -19,9 +20,9 @@ from tcg import text as T
 from tcg.cards import CARDS, DECK_SIZE
 
 W, H = 1024, 576
-F20 = pygame.font.Font(U.FONT_PATH, 20)      # the text a size up (user, 2026-12-16: it read too small)
-F28 = pygame.font.Font(U.FONT_PATH, 28)
-F32 = pygame.font.Font(U.FONT_PATH, 32)
+F20 = pixel_font.Font(U.FONT_PATH, 20)      # the text a size up (user, 2026-12-16: it read too small)
+F28 = pixel_font.Font(U.FONT_PATH, 28)
+F32 = pixel_font.Font(U.FONT_PATH, 32)
 BG = (16, 20, 38)
 PANEL = (24, 30, 58)
 EDGE = (232, 184, 60)
@@ -41,7 +42,11 @@ GRID = (84, 117)           # a card in the list
 LIST_COLS, LIST_ROWS = 3, 3
 ROW_H = GRID[1] + 26       # one row of the list, in pixels
 ART = (284, 390)           # the focused card on the left, alone           # the focused card on the left
-F24 = pygame.font.Font(U.FONT_PATH, 24)
+F24 = pixel_font.Font(U.FONT_PATH, 24)
+
+
+def bounded(font, label, w, h):
+    return font.at_most(w, h, label, min_size=14) if pixel_font.SIZE else font
 
 
 def sort_key(cid):
@@ -740,14 +745,14 @@ class DeckEditor:
         rounded(s, btn["back"], PANEL, EDGE)
         pygame.draw.polygon(s, GOLD, [(btn["back"].x + 12, btn["back"].centery),
                                       (btn["back"].x + 28, btn["back"].y + 8), (btn["back"].x + 28, btn["back"].bottom - 8)])
-        U.text(s, "Deck Editor", (64, 10), U.F32, WHITE, shadow=(0, 0, 0))
+        U.text(s, "Deck Editor", (64, 10), bounded(U.F32,"Deck Editor",132 if self.compact else 230,38), WHITE, shadow=(0, 0, 0))
         counts = {k: sum(v for c, v in self.work.items() if CARDS[c].kind == k) for k in KIND_COL}
         x = 202 if self.compact else 300
         chip_w = 132 if self.compact else 140
         for k, label in (("pokemon", "Pokemon"), ("trainer", "Trainer"), ("energy", "Energy")):
             r = pygame.Rect(x, 8, chip_w, 34)
             rounded(s, r, PANEL, KIND_COL[k], r=16)
-            U.text(s, "%s %d" % (label, counts[k]), (r.centerx, r.y + 6), U.F24, WHITE, center=True)
+            U.text(s, "%s %d" % (label, counts[k]), (r.centerx, r.y + 6), bounded(U.F24,"%s %d" % (label,counts[k]),r.w-12,r.h-9), WHITE, center=True)
             x += chip_w + 8
         ok = self.problem() is None or (self.slot != self.active and self.problem(self.works[self.active]) is None)
         focused = self.win == "save"
@@ -776,13 +781,20 @@ class DeckEditor:
         owned, n = self.pd.card_pool.get(cid, 0), self.work.get(cid, 0)
         if self.compact:
             name = T.clean(c.name)
-            for i, line in enumerate(U.wrap(name, U.F32, self.LEFT.w - 12)[:2]):
-                U.text(s, line, (self.LEFT.centerx, ar.bottom + 8 + i*28), U.F32, WHITE, center=True)
+            name_font=U.F32
+            if pixel_font.SIZE:
+                for sz in range(U.F32.point_size,19,-1):
+                    f=U.F32.at_size(sz)
+                    if len(U.wrap(name,f,self.LEFT.w-12))<=2 and f.get_height()<=32:
+                        name_font=f
+                        break
+            for i, line in enumerate(U.wrap(name, name_font, self.LEFT.w - 12)[:2]):
+                U.text(s, line, (self.LEFT.centerx, ar.bottom + 8 + i*28), name_font, WHITE, center=True)
             read = btn["read"]
             rounded(s, read, (40, 70, 130), EDGE)
-            U.text(s, "Read card", (read.centerx, read.y + 10), U.F32, WHITE, center=True)
-            U.text(s, "In deck %d" % n, (self.LEFT.centerx, self.LEFT.bottom - 112), U.F32, GOLD, center=True)
-            U.text(s, "Owned %d" % owned, (self.LEFT.centerx, self.LEFT.bottom - 82), U.F32, WHITE, center=True)
+            U.text(s, "Read card", (read.centerx, read.y + 10), bounded(U.F32,"Read card",read.w-12,read.h-14), WHITE, center=True)
+            U.text(s, "In deck %d" % n, (self.LEFT.centerx, self.LEFT.bottom - 112), bounded(U.F32,"In deck %d" % n,self.LEFT.w-12,29), GOLD, center=True)
+            U.text(s, "Owned %d" % owned, (self.LEFT.centerx, self.LEFT.bottom - 82), bounded(U.F32,"Owned %d" % owned,self.LEFT.w-12,29), WHITE, center=True)
         else:
             U.text(s, "In deck %d  Owned %d" % (n, owned), (self.LEFT.centerx, self.LEFT.bottom - 84), F24, GOLD, center=True)
         for key, label, ok in (("plus", "+1", self.can_add(cid) is None), ("minus", "-1", n > 0)):
@@ -904,13 +916,15 @@ class DeckEditor:
             r = btn["slot%d" % i]
             on, empty = i == self.slot, not self.works[i]
             rounded(s, r, (200, 220, 60) if on else (34, 42, 78), WHITE if on else DIM, r=8)
-            U.text(s, str(i + 1), (r.centerx, r.y + 2), F32, (20, 24, 40) if on else (DIM if empty else WHITE),
+            U.text(s, str(i + 1), (r.centerx, r.y + 2), bounded(F32,str(i+1),r.w-6,r.h-5), (20, 24, 40) if on else (DIM if empty else WHITE),
                    center=True)
             if i == self.active:
                 pygame.draw.circle(s, GOLD, (r.right - 5, r.y + 5), 5)
                 pygame.draw.circle(s, (20, 24, 40), (r.right - 5, r.y + 5), 5, 1)
         col = GOLD if t == DECK_SIZE else ((240, 120, 100) if t > DECK_SIZE else WHITE)
-        U.text(s, "%d/%d" % (t, DECK_SIZE), (self.MID.x + (142 if self.compact else 196), self.MID.y + 8), F28 if self.compact else F32, col)
+        count_x = self.MID.x + (142 if self.compact else 196)
+        count = "%d/%d" % (t, DECK_SIZE)
+        U.text(s, count, (count_x, self.MID.y + 8), bounded(F28 if self.compact else F32,count,btn["clear"].x-count_x-4,32), col)
         rounded(s, btn["clear"], (70, 30, 36), (220, 110, 100), r=8)
         U.text(s, "Clear", (btn["clear"].centerx, btn["clear"].y + 5), U.F24, WHITE, center=True)
         for i, cid in enumerate(self.deck):
@@ -949,7 +963,7 @@ class DeckEditor:
         cx, cy = sb.x + 17, sb.centery - 2           # a magnifying glass
         pygame.draw.circle(s, ink if self.typing else DIM, (cx, cy), 7, 2)
         pygame.draw.line(s, ink if self.typing else DIM, (cx + 5, cy + 5), (cx + 10, cy + 10), 3)
-        room = sb.w - 40 - (36 if self.query else 0) - 40
+        room = sb.w - 40 - (36 if self.query else 0) - max(40,U.F24.size(str(len(self.list)))[0]+8)
         if self.query or self.typing:
             shown = self.query
             while shown and U.F24.size(shown)[0] > room:
@@ -959,7 +973,7 @@ class DeckEditor:
                 x = sb.x + 32 + U.F24.size(shown)[0] + 2
                 pygame.draw.line(s, ink, (x, sb.y + 5), (x, sb.bottom - 7), 2)
         else:
-            U.text(s, "Search Card List", (sb.x + 32, sb.y + 5), U.F24, DIM)
+            U.text(s, "Search Card List", (sb.x + 32, sb.y + 5), bounded(U.F24,"Search Card List",room,sb.h-8), DIM)
         n = "%d" % len(self.list)
         U.text(s, n, (sb.right - (40 if self.query else 10) - U.F24.size(n)[0], sb.y + 5), U.F24, DIM if not self.typing else (90, 96, 120))
         if self.query:
@@ -970,7 +984,8 @@ class DeckEditor:
             r = btn["f%d" % i]
             on = i == self.filter
             rounded(s, r, (200, 220, 60) if on else (34, 42, 78), WHITE if on else DIM, r=8)
-            U.text(s, U.fit(name, F20, r.w - 4), (r.centerx, r.y + 7), F20, (20, 24, 40) if on else WHITE,
+            filter_font=bounded(F20,name,r.w-4,r.h-8)
+            U.text(s,U.fit(name,filter_font,r.w-4),(r.centerx,r.y+7),filter_font, (20, 24, 40) if on else WHITE,
                    center=True)
             if self.win == "tabs" and self.fi == i:
                 pygame.draw.rect(s, GOLD, r.inflate(4, 4), 3, border_radius=8)
@@ -1001,11 +1016,12 @@ class DeckEditor:
             if not self.covered():
                 D2.hd_card(CARDS[cid], r, dim=n >= owned, over=[badge], clip=self.list_clip())
             pygame.draw.rect(s, (12, 14, 26), badge, border_radius=5)
-            U.text(s, str(owned), (badge.centerx, badge.y + 2), F24, WHITE, center=True)
-            for k in range(min(n, 4)):                 # dots: how many are in the deck
+            U.text(s, str(owned), (badge.centerx, badge.y + 2), bounded(F24,str(owned),badge.w-4,badge.h-4), WHITE, center=True)
+            for k in range(min(n, 3 if n>4 and pixel_font.SIZE else 4)):                 # dots: how many are in the deck
                 pygame.draw.circle(s, GOLD, (r.x + 8 + k * 14, r.bottom + 11), 5)
             if n > 4:
-                U.text(s, "x%d" % n, (r.x + 60, r.bottom + 1), F24, GOLD)
+                count_font = bounded(F24,"x%d" % n,r.w-48,24)
+                U.text(s, "x%d" % n, (r.right if pixel_font.SIZE else r.x+60, r.bottom + 1), count_font, GOLD, right=bool(pixel_font.SIZE))
             if self.win == "list" and i == self.li:
                 pulse = 160 + int(80 * abs(((now // 4) % 200) / 100.0 - 1))
                 pygame.draw.rect(s, (255, pulse, 60), r.inflate(6, 6), 3, border_radius=4)

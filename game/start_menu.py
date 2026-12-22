@@ -155,6 +155,8 @@ class Context:
         self.canvas = pygame.Surface((W, H))
         self._menu_native = self._menu_surface = None
         self._menu_width = W
+        self._large_labels = []
+        self._large_active = False
         self.ball = None
         import player
         self.infos = [player.slot_info(i) for i in range(player.SLOTS)]
@@ -649,8 +651,24 @@ class Context:
         page.blit(self.screen, ((page.get_width() - self.screen.get_width()) // 2, 0))
         display.want_canvas(page, center_input=True)
 
+    def label(self, c, words, x, y, col, width=None, height=None, align="left"):
+        """Queue large glyphs only on the visible foreground; normal mode is untouched."""
+        if self._large_active:
+            self._large_labels.append((words, x, y, col, width, height, align))
+        else:
+            offset = A.text_w(words)/2 if align == "center" else A.text_w(words) if align == "right" else 0
+            A.text(c, words, int(x-offset), y, col)
+
+    def draw_large_labels(self, screen):
+        for words, x, y, col, width, height, align in self._large_labels:
+            A.scaled_label(screen, words, x, y, col, zoom=4, width=width, height=height, align=align)
+
     def draw(self):
         t = time.time() - self.t0
+        import pixel_font
+        self._large_labels = []
+        large = bool(pixel_font.SIZE and t >= 0.4 and self.mode != "leaving")
+        self._large_active = large and self.mode == "menu"
         title = self.title
         import display
         from opening_canvas import width
@@ -681,7 +699,7 @@ class Context:
             A.grid(c, rows, mx + 12, ry + 1, pal)
             off = key == "continue" and not self.has_save
             colour = A.GREY if off else (A.CREAM if sel else A.INK)
-            A.text(c, label, mx + 25, ry + 2, colour)
+            self.label(c, label, mx + 25, ry + 2, colour, mw-28, self.row_h-3)
         A.grid(c, A.CURSOR[int(t * 4) % 2], mx + 3, ROW0 + self.index * self.row_h + 2, A.CURSOR_PAL)
 
         # where the save was made
@@ -698,7 +716,7 @@ class Context:
                 ..r.."""
             A.grid(c, pin, x + 5, y + 5, {"r": A.RED, "w": A.CREAM})
             place = A.place_name(self.pd.current_map_class)
-            A.text(c, A.fit(place, w - 18), x + 12, y + 5, A.INK)
+            self.label(c, A.fit(place, w-18), x+12, y+5, A.INK, w-18, 10)
             A.grid(c, """
                 .kkkk.
                 kggggk
@@ -706,12 +724,12 @@ class Context:
                 kgwggk
                 kggggk
                 .kkkk.""", x + 5, y + 17, {"k": A.GOLD_D, "g": A.GOLD, "w": A.GOLD_L})
-            A.text(c, str(self.pd.coins), x + 13, y + 16, A.INK)
+            self.label(c, str(self.pd.coins), x+13, y+16, A.INK, w-18, 11)
             deck = self.pd.deck_name or ("%d cards" % sum(self.pd.deck.values()) if self.pd.deck else "No deck")
             A.grid(c, A.ICONS["deck"][0], x + 4, y + 27, A.ICONS["deck"][1])
-            A.text(c, A.fit(deck, w - 19), x + 16, y + 28, A.INK)
+            self.label(c, A.fit(deck, w-19), x+16, y+28, A.INK, w-19, 10)
         else:
-            A.text(c, "No save yet", x + (w - A.text_w("No save yet")) // 2, y + 16, A.GREY_D)
+            self.label(c, "No save yet", x+w/2, y+16, A.GREY_D, w-8, 11, "center")
 
         # the saved player as a card, or an empty card
         if self.has_save:
@@ -734,11 +752,17 @@ class Context:
                 text = difficulty.HELP["locked" if locked else key]
             else:
                 text = self.message or HELP[self.entries[self.index][0]]
-            for k, line in enumerate(A.wrap(text, footer[2] - 14)[:2]):
-                A.text(c, line, footer[0] + 5, 123 + k * 9, A.INK)
+            self._large_active = large
+            lines = A.wrap(text, footer[2] - 14)[:2]
+            for k, line in enumerate(lines):
+                # Two lines are tightly packed; one-line help can scale fully.
+                self.label(c, line, footer[0]+5, 123+k*9, A.INK,
+                           footer[2]-10, 9 if len(lines)>1 else 11)
 
+        self._large_active = large and self.mode == "slots"
         if self.mode in ("slots", "slotmenu") or (self.mode == "confirm" and self.purpose):
             self.draw_slots(c, t)
+        self._large_active = large
         if self.mode == "slotmenu":
             self.draw_slot_menu(c, t)
         if self.mode == "difficulty":
@@ -751,7 +775,7 @@ class Context:
                 sel = (k == 0) == self.confirm_yes
                 if sel:
                     pygame.draw.rect(c, A.NAVY, (97, ry - 1, 50, 11))
-                A.text(c, label, 110, ry + 1, A.CREAM if sel else A.INK)
+                self.label(c, label, 110, ry+1, A.CREAM if sel else A.INK, 35, 10)
             A.grid(c, A.CURSOR[int(t * 4) % 2], 99, 92 + (0 if self.confirm_yes else 12) + 1, A.CURSOR_PAL)
 
         if self.mode == "hero":
@@ -766,11 +790,13 @@ class Context:
         if wide:
             self._wide_fade(c, level)
             pygame.transform.scale(c, self._menu_surface.get_size(), self._menu_surface)
+            self.draw_large_labels(self._menu_surface)
             display.want_canvas(self._menu_surface)  # click coordinates match the expanded rows
             return
         if level:
             c.blit(title.veils[level],(0,0))
         pygame.transform.scale(c, self.screen.get_size(), self.screen)
+        self.draw_large_labels(self.screen)
         if self.mode == "menu":
             # Full in a narrow window still uses the classic frame, not a fake 16:9 background.
             display.want_canvas(self.screen)
@@ -785,7 +811,7 @@ class Context:
         A.window(c, SLOT_WIN)
         title = {"continue": "Continue", "new": "New Game", "plus": "New Game+ source",
                  "plus_target": "New Game+ destination", "copy": "Copy to..."}[self.purpose]
-        A.text(c, title, x0 + (w - A.text_w(title)) // 2, y0 + 4, A.INK)
+        self.label(c, title, x0+w/2, y0+4, A.INK, w-10, 10, "center")
         for k, info in enumerate(self.infos):
             y = SLOT_Y0 + k * SLOT_DY
             sel = k == self.slot_index and self.mode in ("slots", "slotmenu", "confirm")
@@ -796,19 +822,26 @@ class Context:
             else:
                 pygame.draw.rect(c, A.GREY if not ok else A.CREAM, (x0 + 3, y + SLOT_DY - 3, w - 6, 1))
             ink = A.CREAM if sel else (A.INK if ok else A.GREY)
-            A.text(c, str(k + 1), x0 + 12, y + 1, A.RED if not sel else A.GOLD_L)
+            self.label(c, str(k+1), x0+12, y+1, A.RED if not sel else A.GOLD_L, 9, 10)
             if info is None:
-                A.text(c, "Empty", x0 + 22, y + 6, A.GREY_D if not sel else A.CREAM)
+                self.label(c, "Empty", x0+22, y+6, A.GREY_D if not sel else A.CREAM, w-30, 11)
                 continue
-            A.text(c, A.fit(info["name"], 52), x0 + 22, y + 1, ink)
+            self.label(c, A.fit(info["name"], 52), x0+22, y+1, ink, 52, 10)
             dname = difficulty.NAMES.get(info["difficulty"], "Normal")
             dx = x0 + w - 8 - A.text_w(dname)
             A.text(c, dname, dx, y + 1, ink)
             if info["crown"]:
                 A.grid(c, STAR, dx - 8, y + 2, {"g": A.GOLD})
             line = "Medals %d  Cards %d" % (info["medals"], info["cards"])
-            A.text(c, A.fit(line, 96), x0 + 22, y + 11, ink)
-            A.text(c, info["when"], x0 + w - 8 - A.text_w(info["when"]), y + 11, ink)
+            if self._large_active:
+                date = info["when"]
+                date_width = A.text_w(date) * 1.125
+                room = w - 36 - date_width
+                self.label(c, A.fit(line, 96), x0+22, y+11, ink, room, 10)
+                self.label(c, date, x0+w-8, y+11, ink, date_width, 10, "right")
+            else:
+                A.text(c, A.fit(line, 96), x0 + 22, y + 11, ink)
+                A.text(c, info["when"], x0 + w - 8 - A.text_w(info["when"]), y + 11, ink)
         if self.mode == "slots":
             A.grid(c, A.CURSOR[int(t * 4) % 2], x0 + 4, SLOT_Y0 + self.slot_index * SLOT_DY + 1, A.CURSOR_PAL)
 
@@ -820,7 +853,7 @@ class Context:
             sel = k == self.slot_action
             if sel:
                 pygame.draw.rect(c, A.NAVY, (x0 + 3, y - 1, w - 6, 11))
-            A.text(c, label, x0 + 14, y + 1, A.CREAM if sel else (A.RED if label == "Delete" else A.INK))
+            self.label(c, label, x0+14, y+1, A.CREAM if sel else (A.RED if label == "Delete" else A.INK), w-18, 10)
         A.grid(c, A.CURSOR[int(t * 4) % 2], x0 + 4, y0 + 4 + self.slot_action * 12 + 1, A.CURSOR_PAL)
 
     def draw_difficulty(self, c, t):
@@ -828,7 +861,7 @@ class Context:
         x0, y0, w, h = DIFF_WIN
         A.window(c, DIFF_WIN)
         title = "Difficulty"
-        A.text(c, title, x0 + (w - A.text_w(title)) // 2, y0 + 5, A.INK)
+        self.label(c, title, x0+w/2, y0+5, A.INK, w-10, 11, "center")
         open_ = difficulty.unlocked_imakooky()
         for k, key in enumerate(difficulty.ORDER):
             y = DIFF_Y0 + k * DIFF_DY
@@ -838,7 +871,7 @@ class Context:
                 pygame.draw.rect(c, A.NAVY, (x0 + 3, y - 3, w - 6, DIFF_DY - 2))
                 pygame.draw.rect(c, A.BLUE, (x0 + 3, y - 3, w - 6, 1))
             label = "? ? ?" if locked else difficulty.NAMES[key]
-            A.text(c, label, x0 + 18, y + 1, A.CREAM if sel else (A.GREY if locked else A.INK))
+            self.label(c, label, x0+18, y+1, A.CREAM if sel else (A.GREY if locked else A.INK), w-64, 11)
             # pips: how hard, one to five
             for p in range(5):
                 col = (A.RED if p >= 3 else A.GOLD) if p <= k and not locked else A.GREY
@@ -850,7 +883,7 @@ class Context:
         import hero
         A.window(c, HERO_WIN)
         title = "Who are you?"
-        A.text(c, title, HERO_WIN[0] + (HERO_WIN[2] - A.text_w(title)) // 2, HERO_WIN[1] + 5, A.INK)
+        self.label(c, title, HERO_WIN[0]+HERO_WIN[2]/2, HERO_WIN[1]+5, A.INK, HERO_WIN[2]-10, 11, "center")
         for k, kind in enumerate(hero.ORDER):
             x, y = HERO_X[k], HERO_Y
             sel = k == self.hero_index
@@ -871,7 +904,7 @@ class Context:
         face = pygame.transform.scale(hero.portrait_small(self.hero_kind), (24, 24))
         pygame.draw.rect(c, A.INK, (x0 + 7, y0 + 4, 26, 26))
         c.blit(face, (x0 + 8, y0 + 5))
-        A.text(c, "Your name?", x0 + 40, y0 + 6, A.INK)
+        self.label(c, "Your name?", x0+40, y0+6, A.INK, 90, 10)
         # the name on slots, the next one blinking
         for i in range(NAME_MAX):
             sx = x0 + 40 + i * 9

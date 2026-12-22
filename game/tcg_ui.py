@@ -63,7 +63,7 @@ _text_cache = {}
 
 
 def render(s, font=F24, color=BLACK):
-    key = (s, id(font), color, pixel_font.BOLD)
+    key = (s, id(font), color, pixel_font.BOLD, pixel_font.SIZE)
     img = _text_cache.get(key)
     if img is None:
         if len(_text_cache) > 2000:
@@ -420,9 +420,10 @@ class ListMenu:
         if self.title:
             for line in wrap(self.title, F24, rect.w - 28)[:3]:
                 text(surface, line, (rect.x + 14, y), F24, GOLD if dark else NAVY)
-                y += 26
+                y += max(26, F24.get_height() + 2) if pixel_font.SIZE else 26
             y += 4
-        visible = max(1, (rect.bottom - 10 - y) // self.row_h)
+        row_h = max(self.row_h, self.font.get_height() + 4) if pixel_font.SIZE else self.row_h
+        visible = max(1, (rect.bottom - 10 - y) // row_h)
         if self.index < self.top:
             self.top = self.index
         if self.index >= self.top + visible:
@@ -430,7 +431,7 @@ class ListMenu:
         self.rows = []
         for i in range(self.top, min(len(self.entries), self.top + visible)):
             e = self.entries[i]
-            r = pygame.Rect(rect.x + 8, y, rect.w - 16, self.row_h)
+            r = pygame.Rect(rect.x + 8, y, rect.w - 16, row_h)
             self.rows.append((i, r))
             col = e.color or (fg if e.enabled else GREY)
             if i == self.index:
@@ -450,12 +451,18 @@ class ListMenu:
                 x += 20
             if e.icons:
                 x += 4
-            right_w = self.font.size(e.right)[0] + 8 if e.right else 0
-            label = fit(e.label, self.font, r.right - x - right_w - 6)
-            text(surface, label, (x, r.y + (r.h - self.font.get_height()) // 2), self.font, col)
+            f = self.font
+            if pixel_font.SIZE and hasattr(f, "at_most"):
+                f = f.at_most(None, r.h - 2, e.label)
+            right_w = f.size(e.right)[0] + 8 if e.right else 0
+            if pixel_font.SIZE and hasattr(f, "fit_width") and f.size(e.label)[0] > r.right - x - right_w - 6:
+                f = f.fit_width(e.label, r.right - x - right_w - 6)
+                right_w = f.size(e.right)[0] + 8 if e.right else 0
+            label = fit(e.label, f, r.right - x - right_w - 6)
+            text(surface, label, (x, r.y + (r.h - f.get_height()) // 2), f, col)
             if e.right:
-                text(surface, e.right, (r.right - 6, r.y + (r.h - self.font.get_height()) // 2), self.font, col, right=True)
-            y += self.row_h
+                text(surface, e.right, (r.right - 6, r.y + (r.h - f.get_height()) // 2), f, col, right=True)
+            y += row_h
         # scroll marks
         if self.top > 0:
             pygame.draw.polygon(surface, fg, [(rect.right - 22, rect.y + 14), (rect.right - 12, rect.y + 14), (rect.right - 17, rect.y + 8)])
@@ -468,8 +475,11 @@ class ListMenu:
         import board_gbc as B
         h = 16
         if self.title:
-            h += len(wrap(self.title, B.FONT, width - 24)[:3]) * 28 + 10
-        h += len(self.entries) * max(self.row_h, 22 if self.font is F16 else 34)
+            title_lh = max(28, B.FONT.get_height()+2) if pixel_font.SIZE else 28
+            h += len(wrap(self.title, B.FONT, width - 24)[:3]) * title_lh + 10
+        f = B.SMALL_FONT if self.font is F16 else B.FONT
+        h += len(self.entries) * max(self.row_h, 22 if self.font is F16 else 34,
+                                     f.get_height() + 4 if pixel_font.SIZE else 0)
         return min(most, h + 4)
 
     def draw_gbc(self, surface, rect):
@@ -488,11 +498,11 @@ class ListMenu:
             for line in wrap(self.title, B.FONT, rect.w - 24)[:3]:
                 surface.blit(B.FONT.render(line, False, B.INK), (rect.x + 14, y))
                 surface.blit(B.FONT.render(line, False, B.GOLD), (rect.x + 12, y - 2))
-                y += 28
+                y += max(28, B.FONT.get_height()+2) if pixel_font.SIZE else 28
             y += 6
             pygame.draw.rect(surface, B.PANEL_EDGE, (rect.x + 8, y - 4, rect.w - 16, 2))
             y += 4
-        row_h = max(self.row_h, 22 if small else 34)
+        row_h = max(self.row_h, 22 if small else 34, font.get_height()+4 if pixel_font.SIZE else 0)
         visible = max(1, (rect.bottom - 8 - y) // row_h)
         if self.index < self.top:
             self.top = self.index
@@ -531,12 +541,16 @@ class ListMenu:
                 x += 20
             if e.icons:
                 x += 4
-            ty = r.y + (r.h - 34) // 2 - 1 if not small else r.y + (r.h - 16) // 2
-            right_w = font.size(e.right)[0] + 10 if e.right else 0
-            label = fit(e.label, font, r.right - x - right_w - 6)
-            surface.blit(font.render(label, False, col), (x, ty))
+            f = font
+            right_w = f.size(e.right)[0] + 10 if e.right else 0
+            if pixel_font.SIZE and hasattr(f, "at_most"):
+                f = f.at_most(r.right-x-right_w-6, r.h-4, e.label)
+                right_w = f.size(e.right)[0] + 10 if e.right else 0
+            ty = (r.y + (r.h - f.get_height()) // 2) if pixel_font.SIZE else (r.y + (r.h - 34) // 2 - 1 if not small else r.y + (r.h - 16) // 2)
+            label = fit(e.label, f, r.right - x - right_w - 6)
+            surface.blit(f.render(label, False, col), (x, ty))
             if e.right:
-                img = font.render(e.right, False, B.GOLD if col == B.WHITE else col)
+                img = f.render(e.right, False, B.GOLD if col == B.WHITE else col)
                 surface.blit(img, (r.right - 8 - img.get_width(), ty))
             y += row_h
         # scroll marks, blinking like the GB ones
@@ -557,9 +571,13 @@ def gbc_help(surface, s, rect):
     inner = rect.w - 36
     # Prefer the largest readable pixel font that fits the whole help message.
     # The middle 24-point size avoids jumping straight from 32 to tiny 16.
-    for font, lh, top in ((B.FONT, 30, 8), (F24, 23, 9), (B.SMALL_FONT, 17, 10)):
+    candidates = ((B.FONT, 30, 8), (F24, 23, 9), (B.SMALL_FONT, 17, 10))
+    if pixel_font.SIZE:
+        candidates = tuple(item for f, lh, top in candidates for item in
+                           ((f, max(lh, f.get_height()+1), top), (f.fixed(), lh, top)))
+    for i, (font, lh, top) in enumerate(candidates):
         lines = wrap(s, font, inner)
-        if len(lines) * lh <= rect.h - 16 or font is B.SMALL_FONT:
+        if (len(lines) * lh <= rect.h - 16 and all(font.size(line)[0] <= inner for line in lines)) or i == len(candidates)-1:
             break
     y = rect.y + top
     for line in lines:
@@ -590,6 +608,13 @@ def help_box(surface, s, rect, font=F24):
     rect = pygame.Rect(rect)
     box(surface, rect)
     y = rect.y + 10
+    if pixel_font.SIZE and hasattr(font, "fixed"):
+        for candidate in (font, font.fixed(), F24, F24.fixed(), F16, F16.fixed()):
+            if len(wrap(s, candidate, rect.w-28))*(candidate.get_height()+2) <= rect.h-16:
+                font = candidate
+                break
+        else:
+            font = F16.fixed()
     lh = font.get_height() + 2
     for line in wrap(s, font, rect.w - 28):
         if y + lh > rect.bottom - 6:

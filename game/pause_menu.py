@@ -406,7 +406,7 @@ class PauseMenu:
 
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
-                    ("text", "Text speed"), ("bold_text", "Text Weight"), ("duel", "Duel speed"),
+                    ("text", "Text speed"), ("bold_text", "Text Weight"), ("text_size", "Text Size"), ("duel", "Duel speed"),
                     ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Game picture"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("controls", "Controls")]
     ACTIONS = ("controls", "done")          # rows that do something instead of holding a value
@@ -428,7 +428,10 @@ class PauseMenu:
 
     def option_paged(self):
         import display
-        return display.eff_mode() == 3
+        import pixel_font
+        # A large font requires the spacious touch-friendly paged layout.
+        # Keep the familiar landscape normal-size menu when all rows fit.
+        return display.eff_mode() == 3 or bool(pixel_font.SIZE) or len(self.OPTIONS) > 17
 
     def option_page_indices(self):
         if not self.option_paged():
@@ -447,7 +450,8 @@ class PauseMenu:
         "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
         "trophy_alerts": "Show the trophy pop-up and play its jingle. Off still unlocks and saves trophies.",
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
-        "bold_text": "Bold is the default. Normal restores the original pixel text. Both use the same size.",
+        "bold_text": "Bold is the default. Normal restores the original pixel stroke. Text Size is separate.",
+        "text_size": "Normal keeps the original size. Large increases readable game text. Tight labels stay fitted.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
                   "Game Boy Color picture alone. Use View to switch the layout on Android.",
@@ -674,11 +678,23 @@ class PauseMenu:
     def draw_controls(self):
         import board_gbc as B
         import key_mappings as K
+        import pixel_font
         from pause_art import shade_map
         s = self.screen
         shade_map(s)
         B.panel(s, (6, 6, 308, 210))
         B.text(s, "CONTROLS", (14, 6), B.GOLD, shadow=B.INK)
+        def row_text(value, x, y, color, center=False, right=False, shadow=None, width=250):
+            if not pixel_font.SIZE:
+                B.text(s, value, (x,y), color, center=center, right=right, shadow=shadow)
+                return
+            font = B.FONT.at_most(width, 30, value, min_size=24)
+            img = font.render(value, False, color)
+            px = 2*x - (img.get_width()//2 if center else img.get_width() if right else 0)
+            py = 2*y + (30-img.get_height())//2
+            if shadow is not None:
+                s.blit(font.render(value, False, shadow), (px+2,py+2))
+            s.blit(img,(px,py))
         for i, (key, action, name) in enumerate(self.CONTROL_ROWS):
             r = self.control_row_rect(i)
             y = (r.y + 1)//2
@@ -687,14 +703,14 @@ class PauseMenu:
                 pygame.draw.rect(s, (56,64,128), r)
                 pygame.draw.rect(s, B.GOLD, r, 2)
             if key in self.controls_draft:
-                B.text(s, name, (22,y), B.WHITE if sel else B.LABEL, shadow=B.INK)
+                row_text(name,22,y,B.WHITE if sel else B.LABEL,shadow=B.INK,width=252)
                 labels = K.PAD_GROUP_NAMES if key=="gamepad_layout" else K.KEY_GROUP_NAMES
                 text = labels[K.face_layout(self.controls_draft[key])[action]]
-                B.text(s, "<", (153,y), B.WHITE)
-                B.text(s, text, (229,y), B.WHITE, shadow=B.INK, center=True)
-                B.text(s, ">", (296,y), B.WHITE, right=True)
+                row_text("<",153,y,B.WHITE)
+                row_text(text,229,y,B.WHITE,shadow=B.INK,center=True,width=250)
+                row_text(">",296,y,B.WHITE,right=True)
             else:
-                B.text(s, name, (160,y), B.WHITE if sel else B.LABEL, shadow=B.INK, center=True)
+                row_text(name,160,y,B.WHITE if sel else B.LABEL,shadow=B.INK,center=True,width=560)
         if self.control_index < 8:
             help_text = "Left/Right swaps a button with its current action. Touch A/B and game hints stay logical. Apply to save."
         elif self.control_index == 8:

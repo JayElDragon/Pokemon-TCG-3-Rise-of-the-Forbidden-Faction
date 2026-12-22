@@ -11,6 +11,7 @@ import os
 from types import SimpleNamespace
 
 import pygame
+import pixel_font
 
 import attack_fx as AFX
 import coin3d
@@ -165,7 +166,9 @@ def button(s, r, label, on, *, center_label=False, danger=False):
     B.fill(s, r.inflate(0, -2), edge)
     fill = ((126, 53, 67) if on else (70, 39, 58)) if danger else ((56, 64, 128) if on else B.PANEL)
     B.fill(s, r.inflate(-2, -2), fill)
-    if center_label:
+    if pixel_font.SIZE:
+        B.label_fit(s,label,B.R(r).inflate(-12,-4),fonts=(B.FONT,U.F24,U.F16),color=B.WHITE)
+    elif center_label:
         fit = next((f for f in (B.FONT, U.F24, U.F16) if f.size(label)[0] <= B.R(r).w - 12), U.F16)
         ink = fit.render(label, False, B.WHITE)
         bounds = ink.get_bounding_rect()
@@ -2314,10 +2317,16 @@ class Context:
         B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
         oh = self.layout.OPP_HAND
         B.panel(s, oh)
-        B.text(s, "HAND", (oh.x + 4, oh.y - 2), B.LABEL)
+        if pixel_font.SIZE:
+            B.label_fit(s, "HAND", B.R((oh.x+2,oh.y,31,oh.h)),color=B.LABEL)
+        else:
+            B.text(s, "HAND", (oh.x + 4, oh.y - 2), B.LABEL)
         for i in range(min(7, len(op.hand))):
             B.card_back(s, (oh.x + 34 + i * 5, oh.y + 2, 7, 9))
-        B.text(s, str(len(op.hand)), (oh.right - 4, oh.y - 2), B.GOLD, right=True)
+        if pixel_font.SIZE:
+            B.label_fit(s,str(len(op.hand)), B.R((oh.right-15,oh.y,13,oh.h)), color=B.GOLD)
+        else:
+            B.text(s, str(len(op.hand)), (oh.right - 4, oh.y - 2), B.GOLD, right=True)
         B.bench(s, self.layout.OPP_BENCH, op.bench, rects)
         B.piles(s, self.layout.OPP_PILES, len(op.deck),
                 [c for c in op.discard if id(c) not in flying] if flying else op.discard)
@@ -2338,8 +2347,12 @@ class Context:
             card_px = B.R(r)
             hp_label = f"{m.hp_left}/{m.max_hp}"
             hp_font = U.F32 if self.layout.compact and U.F32.size(hp_label)[0] <= card_px.w - 26 else U.F24
+            if pixel_font.SIZE:
+                hp_font = hp_font.fit_width(hp_label, card_px.w-26, min_size=16)
             hp = hp_font.render(hp_label, False, (255, 226, 124))
             badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 26 if hp_font is U.F32 else 22)
+            if pixel_font.SIZE:
+                badge.h=max(badge.h, hp.get_bounding_rect().h+6)
             badge.topright = (card_px.right - 8, card_px.top + 5)
             pygame.draw.rect(s, (26, 32, 57), badge)
             pygame.draw.rect(s, (132, 153, 214), badge, 2)
@@ -2696,6 +2709,8 @@ class Context:
             font = U.F24
             lines = U.wrap(c["text"], font, 540)
         line_h = 36 if font is U.F32 else 28
+        if pixel_font.SIZE:
+            line_h=max(line_h, font.get_height()+4)
         lines = lines[:(9 if self.layout.compact else 3)]
         h = 24 + line_h * len(lines)
         r = pygame.Rect(0, 0, max(font.size(x)[0] for x in lines) + 48, h)

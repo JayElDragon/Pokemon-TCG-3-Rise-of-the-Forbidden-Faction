@@ -10,6 +10,7 @@ Touch: tap a set, a card, or the page arrows."""
 import math
 
 import pygame
+import pixel_font
 
 import audio
 import display
@@ -260,11 +261,13 @@ class Album:
                     (DIM if on else None), r=8)
             have, total = shop.owned(self.pd, sid)
             if self.compact:
-                U.text(s, U.fit(T.clean(self.names[sid]), U.F24, r.w - 16), (r.x+8,r.y+1), U.F24, WHITE)
+                label = T.clean(self.names[sid])
+                font=U.F24.at_most(r.w-16,22,label,min_size=14) if pixel_font.SIZE else U.F24
+                U.text(s, U.fit(label,font,r.w-16), (r.x+8,r.y+1), font, WHITE)
                 U.text(s, "%d/%d" % (have,total),(r.right-8,r.y+24),U.F16,GOLD if have==total else DIM,right=True)
-                bar = pygame.Rect(r.x+8,r.bottom-10,r.w-80,6)
+                bar = pygame.Rect(r.x+8,r.bottom-10,r.w-max(80,U.F16.size("%d/%d"%(have,total))[0]+20),6)
             else:
-                U.text(s, U.fit(T.clean(self.names[sid]), U.F16, r.w - 60), (r.x + 8, r.y + 4), U.F16, WHITE)
+                U.text(s, U.fit(T.clean(self.names[sid]), U.F16, r.w - max(60,U.F16.size("%d/%d" %(have,total))[0]+24)), (r.x + 8, r.y + 4), U.F16, WHITE)
                 U.text(s, "%d/%d" % (have, total), (r.right - 8 - U.F16.size("%d/%d" % (have, total))[0], r.y + 4),
                        U.F16, GOLD if have == total else DIM)
                 bar = pygame.Rect(r.x + 8, r.bottom - 12, r.w - 16, 6)
@@ -299,7 +302,7 @@ class Album:
                 badge = pygame.Rect(r.right - 26, r.bottom - 20, 26, 20)
                 display.hd_card(CARDS[cid], r, over=[badge])
                 pygame.draw.rect(s, (12, 14, 26), badge, border_radius=4)
-                U.text(s, "x%d" % n, (badge.centerx, badge.y + 2), U.F16, GOLD, center=True)
+                U.text(s, "x%d" % n, (badge.centerx, badge.y + 2), U.F16.at_most(badge.w-4,badge.h-4,"x%d"%n,min_size=10) if pixel_font.SIZE else U.F16, GOLD, center=True)
             else:                                       # an empty pocket with the card's number
                 pygame.draw.rect(s, (32, 40, 74), r, border_radius=6)
                 pygame.draw.rect(s, (52, 62, 104), r, 2, border_radius=6)
@@ -340,8 +343,9 @@ class Album:
                 s.blit(sh, r.topleft)
             y = r.bottom + 12
             name = T.clean(c.name) if n else "Not found yet"
-            for line in U.wrap(name, U.F24, self.VIEW.w - 20)[:2]:
-                U.text(s, line, (self.VIEW.centerx, y), U.F24, GOLD if n else DIM, center=True)
+            name_font=U.F24.at_most(self.VIEW.w-20,27,name,min_size=14) if pixel_font.SIZE else U.F24
+            for line in U.wrap(name, name_font, self.VIEW.w - 20)[:2]:
+                U.text(s, line, (self.VIEW.centerx, y), name_font, GOLD if n else DIM, center=True)
                 y += 28
             U.text(s, "No. %s" % number(cid)[1], (self.VIEW.centerx, y + 4), U.F16, DIM, center=True)
             U.text(s, ("You have %d" % n) if n else "Find it in packs", (self.VIEW.centerx, y + 30), U.F24,
@@ -383,4 +387,4 @@ class Album:
         s.blit(U.card_image(CARDS[cid], r.size), r.topleft)
         display._state["hd"] = []                  # the binder's HD cards are under the shade now
         display.hd_card(CARDS[cid], r)
-        U.text(s, "Left/Right: next card   Any button: close", (self.W // 2, self.H - 20), U.F16, DIM, center=True)
+        U.text(s, "Left/Right: next card   Any button: close", (self.W // 2, self.H - 20), U.F16.at_most(self.W-24,18,"Left/Right: next card   Any button: close") if pixel_font.SIZE else U.F16, DIM, center=True)
