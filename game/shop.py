@@ -94,7 +94,13 @@ class Shop:
         self.ic = ic
         self.pd = ic.player_data
         self.picture = ic.screen
-        self.canvas = pygame.Surface((1024, 576)).convert()     # the shop fills a 16:9 screen
+        import display
+        self.width = 768 if display.eff_mode() == 3 else 1024
+        self.canvas = pygame.Surface((self.width, 576)).convert()
+        self.head = pygame.Rect(12, 8, self.width - 24, 56)
+        self.left = pygame.Rect(12, 72, 354 if self.width == 768 else 452, 348)
+        self.show = pygame.Rect(self.left.right + 8, 72, self.width - self.left.right - 20, 348)
+        self.talk = pygame.Rect(12, 428, self.width - 24, 140)
         self.screen = self.canvas
         self.input = U.Input()
         self.backdrop = None
@@ -139,7 +145,7 @@ class Shop:
         sale = " This set is 20% off." if D.shop_discount(self.set_id, self.pd) else ""
         if self.mode == "sets":
             have, total = owned(self.pd, self.set_id)
-            return "%s: you have %d of its %d cards. Each pack: %s.%s" % (
+            return "%s: %d/%d collected. Each pack: %s.%s" % (
                 name, have, total, pack_contents(self.set_id, detailed=True), sale)
         what = (self.confirm_what if self.mode == "confirm" else self.items.current.value)
         if what == "pack":
@@ -162,7 +168,7 @@ class Shop:
             return
         import display
         if self.backdrop is None:
-            self.backdrop = display.wide_backdrop(self.picture)
+            self.backdrop = display.wide_backdrop(self.picture, self.canvas.get_size())
         if self.mode == "opening":
             self.opening.render(event_list)
             if not self.opening.active():
@@ -193,7 +199,7 @@ class Shop:
             elif r and r[0] == "select":
                 what = r[1].value
                 if what == "catalog":
-                    self.catalog = SetCatalog(self.pd, self.set_id)
+                    self.catalog = SetCatalog(self.pd, self.set_id, self.width)
                     self.mode = "catalog"
                     self.message = ""
                 elif self.pd.coins < self.price(what):
@@ -260,21 +266,22 @@ class Shop:
             self.catalog.draw(s, t)
             return
         if self.mode == "sets":
-            self.draw_sets(s, LEFT)
+            self.draw_sets(s, self.left)
         else:
-            self.draw_items(s, LEFT)
-        self.draw_window(s, SHOW, t)
-        self.draw_talk(s, TALK)
+            self.draw_items(s, self.left)
+        self.draw_window(s, self.show, t)
+        self.draw_talk(s, self.talk)
         if self.mode == "confirm":
             self.draw_confirm(s)
 
     def draw_header(self, s):
-        frame(s, HEAD)
-        title_w = U.text(s, "CARD SHOP", (HEAD.x + 18, HEAD.y + 5), U.F40, GOLD, shadow=INK)
+        frame(s, self.head)
+        title_w = U.text(s, "CARD SHOP", (self.head.x + 18, self.head.y + 5), U.F40, GOLD, shadow=INK)
         counter = D.SET_NAMES[self.set_id].upper() if self.mode == "catalog" else self.counter_label
-        U.text(s, counter, (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
-        w = U.text(s, "{:,}".format(self.pd.coins), (HEAD.right - 18, HEAD.y + 10), U.F32, WHITE, right=True)
-        s.blit(coin(24), (HEAD.right - 18 - w - 32, HEAD.y + 16))
+        cx = self.head.x + 38 + title_w
+        U.text(s, U.fit(counter, U.F32, max(80, self.head.right - cx - 185)), (cx, self.head.y + 10), U.F32, LABEL)
+        w = U.text(s, "{:,}".format(self.pd.coins), (self.head.right - 18, self.head.y + 10), U.F32, WHITE, right=True)
+        s.blit(coin(24), (self.head.right - 18 - w - 32, self.head.y + 16))
 
     def draw_sets(self, s, rect):
         m = self.sets
@@ -316,7 +323,7 @@ class Shop:
 
         def row(i, e, r, on):
             U.text(s, e.label, (r.x + 20, r.y + 1), U.F32, WHITE if on else LABEL)
-            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 26), U.F24, LABEL if on else MUTED)
+            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 23), U.F24, LABEL if on else MUTED)
             if e.value in ("pack", "box"):
                 price = self.price(e.value)
                 ok = self.pd.coins >= price
@@ -433,7 +440,7 @@ class Shop:
 
     def draw_confirm(self, s):
         U.dim(s, 120)
-        r = pygame.Rect(272, 182, 480, 212)
+        r = pygame.Rect((self.width - 480)//2, 182, 480, 212)
         frame(s, r)
         y = r.y + 12
         for line in U.wrap(self.confirm.title, U.F32, r.w - 32)[:2]:
@@ -492,15 +499,24 @@ class SetCatalog:
     ROW_H = 46
     VISIBLE = 8
 
-    def __init__(self, pd, sid):
+    def __init__(self, pd, sid, width=1024):
         self.pd, self.sid = pd, sid
+        if width == 768:
+            self.LIST = pygame.Rect(12, 72, 454, 438)
+            self.VIEW = pygame.Rect(474, 72, 282, 438)
+            self.FILTER = pygame.Rect(306, 82, 150, 38)
+            self.PREV = pygame.Rect(12, 518, 104, 50)
+            self.NEXT = pygame.Rect(124, 518, 104, 50)
+            self.BACK = pygame.Rect(236, 518, 122, 50)
+            self.READ = pygame.Rect(474, 518, 282, 50)
+            self.CARD = pygame.Rect(self.VIEW.centerx - 109, 82, 218, 300)
         self.all_ids = sorted((k for k, c in CARDS.items() if c.set == sid), key=card_number)
         self.pack_ids = [k for k in self.all_ids if pack_eligible(CARDS[k])]
         self.all_cards = False
         self.ids = self.pack_ids
         self.index = self.top = 0
         self.detail = None
-        self.detail_offset = 192
+        self.detail_offset = (width - 640) // 2
 
     @property
     def current(self):
@@ -617,7 +633,7 @@ class SetCatalog:
         button(self.PREV, "< Prev", self.index > 0)
         button(self.NEXT, "Next >", self.index + 1 < count)
         button(self.BACK, "Back")
-        U.text(s, "%d/%d" % (self.index + 1 if count else 0, count), (510, 526),
+        U.text(s, "%d/%d" % (self.index + 1 if count else 0, count), (self.LIST.right - 54, 526),
                U.F32, GOLD, center=True)
         button(self.READ, "Read card", bool(self.current))
         if self.current is None:

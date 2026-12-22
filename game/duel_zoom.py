@@ -328,11 +328,37 @@ class AttackPicker:
             if r.tag:                       # weakness / resistance: said under the name, in its colour
                 sub = r.tag + ("  -  " + sub if sub else "")
                 sub_col = r.tag_col
-            two_line = 19 if rr.h < 52 else 26
-            ny = rr.centery - (two_line if sub else 13)
-            italic(s, U.fit(r.label, U.F24, label_w), (nx, ny), U.F24, colr)
-            if sub:
-                U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + two_line + 1), U.F24, sub_col)
+            import display
+            if display.eff_mode() == 3:
+                # Fit one or two full printed-name lines when possible; use
+                # larger pixel lettering for short actions and effects.
+                line_fonts = (U.F32, U.F24) if rr.h >= 44 else (U.F24,)
+                if not sub and rr.h >= 42:
+                    font, labels = U.name_lines(r.label, line_fonts, max(1, label_w), max_lines=2)
+                    if len(labels) > 2 or any(font.size(label)[0] > label_w for label in labels):
+                        labels = [U.fit(r.label, U.F24, label_w)]
+                        font = U.F24
+                    step = 26 if font is U.F32 else 20
+                    top = rr.centery - (step * (len(labels)-1) + font.get_height())//2
+                    for row_i, label in enumerate(labels):
+                        italic(s, label, (nx, top + step*row_i), font, colr)
+                else:
+                    font = next((f for f in line_fonts if f.size(r.label)[0] <= label_w
+                                 and (not sub or rr.h >= 56 or f is U.F24)), U.F24)
+                    if sub:
+                        sub_font = U.F32 if rr.h >= 66 and U.F32.size(sub)[0] <= label_w else U.F24
+                        step = 28 if font is U.F32 or sub_font is U.F32 else 19
+                        ny = rr.centery - step
+                        italic(s, U.fit(r.label, font, label_w), (nx, ny), font, colr)
+                        U.text(s, U.fit(sub, sub_font, label_w), (nx, ny + step + 1), sub_font, sub_col)
+                    else:
+                        italic(s, U.fit(r.label, font, label_w), (nx, rr.centery-font.get_height()//2), font, colr)
+            else:
+                two_line = 19 if rr.h < 52 else 26
+                ny = rr.centery - (two_line if sub else 13)
+                italic(s, U.fit(r.label, U.F24, label_w), (nx, ny), U.F24, colr)
+                if sub:
+                    U.text(s, U.fit(sub, U.F24, label_w), (nx, ny + two_line + 1), U.F24, sub_col)
             if r.right:
                 dcol = r.tag_col if r.tag else (248, 248, 240)
                 italic(s, r.right, (rr.right - 14 - U.F32.size(r.right)[0], rr.centery - 17), U.F32,
@@ -830,28 +856,33 @@ def info_panel(s, text, mon=None, rect=None):
     rect = pygame.Rect(rect or (6, 466, 628, 104))
     pill(s, rect, (14, 18, 34), (232, 184, 60), 3, alpha=240)
     tx = rect.x + 20
+    import display
+    upright = display.eff_mode() == 3
     if mon is not None:
-        left = pygame.Rect(rect.x + 18, rect.y + 10, 300, rect.h - 20)
+        left = pygame.Rect(rect.x + 18, rect.y + 10, 206 if upright else 300, rect.h - 20)
         italic(s, U.fit(T.clean(mon.name), U.F32, left.w), (left.x, left.y), U.F32, (248, 248, 240))
         frac = max(0.0, min(1.0, mon.hp_left / max(1, mon.max_hp)))
         col = (88, 208, 96) if frac > 0.5 else ((240, 200, 48) if frac > 0.2 else (232, 72, 64))
-        bar = pygame.Rect(left.x, left.y + 44, 170, 16)
+        bar = pygame.Rect(left.x, left.y + (34 if upright else 44), 98 if upright else 170, 16)
         pygame.draw.rect(s, (40, 44, 64), bar, border_radius=8)
         if frac > 0:
             pygame.draw.rect(s, col, (bar.x, bar.y, max(8, int(bar.w * frac)), bar.h), border_radius=8)
         pygame.draw.rect(s, (8, 16, 32), bar, 2, border_radius=8)
-        U.text(s, "%d/%d HP" % (mon.hp_left, mon.max_hp), (bar.right + 10, bar.y - 6), U.F24, (230, 232, 244))
+        hp_label = "%d/%d HP" % (mon.hp_left, mon.max_hp)
+        hp_font = U.F32 if upright and U.F32.size(hp_label)[0] <= left.right-bar.right-10 else U.F24
+        U.text(s, hp_label, (bar.right + 8, bar.y - 6), hp_font, (230, 232, 244))
         ex = left.x
         types = list(getattr(mon, "energy_types", []) or [])
         if types:
             for typ in types[:8]:
-                s.blit(U.energy_icon(typ, 26), (ex, left.y + 70))
-                ex += 29
+                s.blit(U.energy_icon(typ, 20 if upright else 26), (ex, left.y + (55 if upright else 70)))
+                ex += 23 if upright else 29
         else:
-            U.text(s, "No Energy", (ex, left.y + 70), U.F24, (160, 164, 190))
+            U.text(s, "No Energy", (ex, left.y + (55 if upright else 70)), U.F24, (160, 164, 190))
         conds = [c.capitalize() for c in mon.conditions()]
         if conds:
-            U.text(s, ", ".join(conds), (left.x + 140, left.y + 70), U.F24, (250, 130, 120))
+            U.text(s, U.fit(", ".join(conds), U.F24, left.w) if upright else ", ".join(conds),
+                   (left.x if upright else left.x + 140, left.y + (77 if upright else 70)), U.F24, (250, 130, 120))
         pygame.draw.line(s, (70, 76, 120), (left.right + 8, rect.y + 14), (left.right + 8, rect.bottom - 14), 2)
         tx = left.right + 24
     lines = U.wrap(T.clean(text or ""), U.F32, rect.right - tx - 18)

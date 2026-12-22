@@ -66,7 +66,21 @@ class DeckEditor:
         self.starts = [dict(x) for x in self.works]
         self.slot = self.active                               # the slot on screen
         self.work = self.works[self.slot]
-        self.canvas = pygame.Surface((W, H)).convert()
+        self.W, self.H = (768, 576) if D2.eff_mode() == 3 else (W, H)
+        self.compact = self.W < W
+        self.LEFT, self.MID, self.RIGHT = LEFT, MID, RIGHT
+        self.MINI, self.GRID, self.ART = MINI, GRID, ART
+        self.LIST_TOP, self.LIST_COLS, self.LIST_ROWS, self.ROW_H = LIST_TOP, LIST_COLS, LIST_ROWS, ROW_H
+        self.deck_cols = 10
+        if self.compact:
+            self.LEFT = pygame.Rect(8, 52, 184, 516)
+            self.MID = pygame.Rect(200, 52, 278, 516)
+            self.RIGHT = pygame.Rect(486, 52, 274, 516)
+            self.MINI, self.GRID, self.ART = (30, 41), (76, 105), (170, 234)
+            self.ROW_H = self.GRID[1] + 26
+            self.deck_cols = 8
+        self.canvas = pygame.Surface((self.W, self.H)).convert()
+        self.detail = None
         self.filter = 0
         self.tfilter = None          # the selected Pokemon type, independent of the Energy category
         self.win = "list"            # deck/list or the right-hand types/tabs/search controls
@@ -199,28 +213,30 @@ class DeckEditor:
 
     # ------------------------------------------------------------ layout
     def list_rect(self, i):
-        row, col = divmod(i, LIST_COLS) if i >= 0 else (0, 0)
+        row, col = divmod(i, self.LIST_COLS) if i >= 0 else (0, 0)
         row -= self.scroll
-        x0 = RIGHT.x + 8                         # left-aligned: the slider runs down the right edge
-        return pygame.Rect(x0 + col * (GRID[0] + 8), RIGHT.y + LIST_TOP + round((row - self.view + self.scroll) * ROW_H), *GRID)
+        x0 = self.RIGHT.x + 8                         # left-aligned: the slider runs down the right edge
+        return pygame.Rect(x0 + col * (self.GRID[0] + 8), self.RIGHT.y + self.LIST_TOP + round((row - self.view + self.scroll) * self.ROW_H), *self.GRID)
 
     def deck_rect(self, i):
-        row, col = divmod(i, 10)
-        return pygame.Rect(MID.x + 14 + col * (MINI[0] + 1), MID.y + 52 + row * (MINI[1] + 5), *MINI)
+        row, col = divmod(i, self.deck_cols)
+        return pygame.Rect(self.MID.x + (10 if self.compact else 14) + col * (self.MINI[0] + 1), self.MID.y + 52 + row * (self.MINI[1] + 5), *self.MINI)
 
     def buttons(self):
-        b = {"back": pygame.Rect(8, 6, 44, 38), "save": pygame.Rect(W - 128, 6, 120, 38),
-             "clear": pygame.Rect(MID.right - 92, MID.y + 8, 80, 32),
-             "plus": pygame.Rect(LEFT.x + 10, LEFT.bottom - 50, 130, 40),
-             "minus": pygame.Rect(LEFT.right - 140, LEFT.bottom - 50, 130, 40),
-             "track": pygame.Rect(RIGHT.right - 14, RIGHT.y + LIST_TOP, 8, RIGHT.h - LIST_TOP - 10)}
+        b = {"back": pygame.Rect(8, 6, 44, 38), "save": pygame.Rect(self.W - 128, 6, 120, 38),
+             "clear": pygame.Rect(self.MID.right - (70 if self.compact else 92), self.MID.y + 8, 62 if self.compact else 80, 32),
+             "plus": pygame.Rect(self.LEFT.x + 10, self.LEFT.bottom - 50, 76 if self.compact else 130, 40),
+             "minus": pygame.Rect(self.LEFT.right - (86 if self.compact else 140), self.LEFT.bottom - 50, 76 if self.compact else 130, 40),
+             "track": pygame.Rect(self.RIGHT.right - 14, self.RIGHT.y + self.LIST_TOP, 8, self.RIGHT.h - self.LIST_TOP - 10)}
         for i, _ in enumerate(TYPES):                         # the type row: an Energy each
-            b["t%d" % i] = pygame.Rect(RIGHT.x + 8 + i * 31, RIGHT.y + 88, 29, 32)
+            b["t%d" % i] = pygame.Rect(self.RIGHT.x + 8 + i * (28 if self.compact else 31), self.RIGHT.y + 88, 26 if self.compact else 29, 32)
         for i, _ in enumerate(FILTERS):
-            b["f%d" % i] = pygame.Rect(RIGHT.x + 8 + i * 70, RIGHT.y + 48, 66, 34)
-        b["search"] = pygame.Rect(RIGHT.x + 8, RIGHT.y + 8, RIGHT.w - 16, 34)
+            b["f%d" % i] = pygame.Rect(self.RIGHT.x + 8 + i * (64 if self.compact else 70), self.RIGHT.y + 48, 61 if self.compact else 66, 34)
+        b["search"] = pygame.Rect(self.RIGHT.x + 8, self.RIGHT.y + 8, self.RIGHT.w - 16, 34)
         for i in range(4):                                    # the deck slots
-            b["slot%d" % i] = pygame.Rect(MID.x + 10 + i * 46, MID.y + 8, 42, 34)
+            b["slot%d" % i] = pygame.Rect(self.MID.x + 10 + i * (34 if self.compact else 46), self.MID.y + 8, 31 if self.compact else 42, 34)
+        if self.compact:
+            b["read"] = pygame.Rect(self.LEFT.x + 8, self.LEFT.y + 320, self.LEFT.w - 16, 50)
         if self.query:
             b["sclear"] = pygame.Rect(b["search"].right - 34, b["search"].y + 2, 30, 30)
         return b
@@ -275,13 +291,13 @@ class DeckEditor:
         return out
 
     def max_scroll(self):
-        rows = (len(self.list) + LIST_COLS - 1) // LIST_COLS
-        return max(0.0, rows - (RIGHT.h - 100) / ROW_H)
+        rows = (len(self.list) + self.LIST_COLS - 1) // self.LIST_COLS
+        return max(0.0, rows - (self.RIGHT.h - (self.LIST_TOP if self.compact else 100)) / self.ROW_H)
 
     def shown(self):
         """The list indexes on screen now (the rows the eased view shows, half-shown ones too)."""
-        first = max(0, int(self.view)) * LIST_COLS
-        return range(first, min(len(self.list), (int(self.view) + LIST_ROWS + 2) * LIST_COLS))
+        first = max(0, int(self.view)) * self.LIST_COLS
+        return range(first, min(len(self.list), (int(self.view) + self.LIST_ROWS + 2) * self.LIST_COLS))
 
     def clamp(self, v):
         return max(0.0, min(self.max_scroll(), v))
@@ -289,8 +305,8 @@ class DeckEditor:
     def thumb_rect(self):
         """The slider's handle on its track: its size is the share of the collection on screen."""
         tr = self.buttons()["track"]
-        rows = max(1, (len(self.list) + LIST_COLS - 1) // LIST_COLS)
-        h = max(36, int(tr.h * min(1.0, LIST_ROWS / rows)))
+        rows = max(1, (len(self.list) + self.LIST_COLS - 1) // self.LIST_COLS)
+        h = max(36, int(tr.h * min(1.0, self.LIST_ROWS / rows)))
         top = self.max_scroll()
         y = tr.y + (int((tr.h - h) * min(1.0, max(0.0, self.view / top))) if top else 0)
         return pygame.Rect(tr.x - 4, y, tr.w + 8, h)
@@ -305,15 +321,26 @@ class DeckEditor:
             self.scroll = self.view = self.clamp(f * top)
 
     def keep_visible(self):
-        row = self.li // LIST_COLS
-        rows_seen = (RIGHT.h - 100) / ROW_H
+        row = self.li // self.LIST_COLS
+        rows_seen = (self.RIGHT.h - (self.LIST_TOP if self.compact else 100)) / self.ROW_H
         if row < self.scroll:
             self.scroll = float(row)
         elif row + 1 > self.scroll + rows_seen:
             self.scroll = self.clamp(row + 1 - rows_seen)
 
     # ------------------------------------------------------------ input
+    def open_detail(self):
+        if self.focus:
+            import duel_zoom as Z
+            self.detail = Z.CardView([(CARDS[self.focus], None, "", None)], 0)
+
     def update(self, presses, taps):
+        if self.detail is not None:
+            off = (self.W - 640)//2
+            if self.detail.handle(presses, [(x-off, y) for x, y in taps]):
+                self.detail = None
+                audio.sfx("back")
+            return
         if self.confirm is not None:
             return self.update_confirm(presses, taps)
         for b in presses:
@@ -321,6 +348,9 @@ class DeckEditor:
                 self.leave()
             elif b == "start":
                 self.save()
+            elif b == "run" and self.compact:
+                self.open_detail()
+                return
             elif b == "select":
                 self.set_filter((self.filter + 1) % len(FILTERS))
             elif b == "affirm":
@@ -353,6 +383,9 @@ class DeckEditor:
                 self.leave()
             elif hit == "save":
                 self.save()
+            elif hit == "read":
+                self.open_detail()
+                return
             elif hit == "clear":
                 if self.work:
                     self.work.clear()
@@ -408,7 +441,7 @@ class DeckEditor:
     def drag_events(self, event_list):
         """Master Duel's drag and drop: pick a card up from the list and drop it on the deck to add it, or pick
         one up from the deck and drop it outside to take it out. A press that doesn't move stays a tap."""
-        if self.confirm is not None:
+        if self.detail is not None or self.confirm is not None:
             self.drag = None
             return event_list
         event_list = self.type_events(event_list)
@@ -416,9 +449,9 @@ class DeckEditor:
         for e in event_list:
             # the slider beside the Card List: drag it (or tap its track) to look through the collection
             if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.max_scroll() and \
-                    self.buttons()["track"].inflate(36, 12).collidepoint(e.pos):
+                    self.buttons()["track"].inflate(12 if self.compact else 36, 12).collidepoint(e.pos):
                 th = self.thumb_rect()
-                grab = e.pos[1] - th.y if th.inflate(36, 0).collidepoint(e.pos) else th.h // 2
+                grab = e.pos[1] - th.y if th.inflate(12 if self.compact else 36, 0).collidepoint(e.pos) else th.h // 2
                 self.slide = grab
                 self.slide_to(e.pos[1], grab)
                 continue
@@ -431,7 +464,7 @@ class DeckEditor:
                     continue
             if e.type == pygame.MOUSEWHEEL:
                 mp = pygame.mouse.get_pos()
-                if not LEFT.collidepoint(mp):
+                if not self.LEFT.collidepoint(mp):
                     self.scroll = self.clamp(self.scroll - e.y * 0.6)
                 continue
             # the card text on the left: a finger moves it up and down
@@ -480,10 +513,10 @@ class DeckEditor:
                 d, self.drag = self.drag, None
                 if not d["live"]:
                     self.tap_card(d["start"])          # just a tap
-                elif d["src"] == "list" and MID.collidepoint(e.pos):
+                elif d["src"] == "list" and self.MID.collidepoint(e.pos):
                     self.win, self.focus = "list", d["cid"]
                     self.add(d["cid"])
-                elif d["src"] == "deck" and not MID.collidepoint(e.pos):
+                elif d["src"] == "deck" and not self.MID.collidepoint(e.pos):
                     self.win, self.focus = "deck", d["cid"]
                     self.remove(d["cid"])
                 continue
@@ -497,14 +530,14 @@ class DeckEditor:
 
     def swipe_to(self, y):
         y0, s0 = self.swipe
-        self.scroll = self.view = self.clamp(s0 - (y - y0) / ROW_H)    # the list sticks to the finger
+        self.scroll = self.view = self.clamp(s0 - (y - y0) / self.ROW_H)    # the list sticks to the finger
         self.track = (self.track + [(pygame.time.get_ticks(), y)])[-5:]
 
     def end_swipe(self):
         self.swipe = None
         (t0, y0), (t1, y1) = self.track[0], self.track[-1]
         if t1 - t0 > 0 and pygame.time.get_ticks() - t1 < 80:
-            self.fling = -(y1 - y0) / max(1, t1 - t0) * 16 / ROW_H        # rows a frame, at 60 fps
+            self.fling = -(y1 - y0) / max(1, t1 - t0) * 16 / self.ROW_H        # rows a frame, at 60 fps
         self.track = []
 
     def ease(self):
@@ -523,10 +556,10 @@ class DeckEditor:
             self.view = self.scroll
 
     def list_clip(self):
-        return pygame.Rect(RIGHT.x + 2, RIGHT.y + LIST_TOP - 6, RIGHT.w - 4, RIGHT.h - LIST_TOP + 2)
+        return pygame.Rect(self.RIGHT.x + 2, self.RIGHT.y + self.LIST_TOP - 6, self.RIGHT.w - 4, self.RIGHT.h - self.LIST_TOP + 2)
 
     def info_rect(self):
-        return pygame.Rect(LEFT.x + 4, LEFT.y + ART[1] + 14, LEFT.w - 8, LEFT.h - ART[1] - 14 - 92)
+        return pygame.Rect(self.LEFT.x + 4, self.LEFT.y + self.ART[1] + 14, self.LEFT.w - 8, self.LEFT.h - self.ART[1] - 14 - 92)
 
     def set_filter(self, f):
         self.filter = f
@@ -552,7 +585,7 @@ class DeckEditor:
             return
         if self.win == "list":
             n = len(self.list)
-            if b == "up" and self.li < LIST_COLS:
+            if b == "up" and self.li < self.LIST_COLS:
                 btn = self.buttons()
                 self.ti = self.nearest_control(btn, "t", len(TYPES), self.list_rect(self.li).centerx)
                 self.win = "types"
@@ -561,13 +594,13 @@ class DeckEditor:
                 if b == "left":
                     self.win = "deck"
                 return
-            col = self.li % LIST_COLS
+            col = self.li % self.LIST_COLS
             if b == "left" and col == 0:
                 self.win = "deck"
                 self.di = min(self.di, max(0, len(self.deck) - 1))
                 return
-            step = {"left": -1, "right": 1, "up": -LIST_COLS, "down": LIST_COLS}[b]
-            if b == "right" and (col == LIST_COLS - 1 or self.li + 1 >= n):
+            step = {"left": -1, "right": 1, "up": -self.LIST_COLS, "down": self.LIST_COLS}[b]
+            if b == "right" and (col == self.LIST_COLS - 1 or self.li + 1 >= n):
                 return
             self.li = max(0, min(n - 1, self.li + step))
             self.keep_visible()
@@ -576,11 +609,11 @@ class DeckEditor:
             if not n:
                 self.win = "list"
                 return
-            col = self.di % 10
-            if b == "right" and (col == 9 or self.di + 1 >= n):
+            col = self.di % self.deck_cols
+            if b == "right" and (col == self.deck_cols-1 or self.di + 1 >= n):
                 self.win = "list"
                 return
-            step = {"left": -1, "right": 1, "up": -10, "down": 10}[b]
+            step = {"left": -1, "right": 1, "up": -self.deck_cols, "down": self.deck_cols}[b]
             self.di = max(0, min(n - 1, self.di + step))
 
     @staticmethod
@@ -596,7 +629,7 @@ class DeckEditor:
                 self.win = "tabs"
             elif b == "down":
                 x = btn["t%d" % self.ti].centerx
-                n = min(len(self.list), LIST_COLS)
+                n = min(len(self.list), self.LIST_COLS)
                 self.li = min(range(n), key=lambda i: abs(self.list_rect(i).centerx - x)) if n else 0
                 self.keep_visible()
                 self.win = "list"
@@ -642,12 +675,12 @@ class DeckEditor:
             self.confirm = None
 
     def confirm_rects(self):
-        return [pygame.Rect(W // 2 - 130, 250 + i * 54, 260, 44) for i in range(3)]
+        return [pygame.Rect(self.W // 2 - 130, 250 + i * 54, 260, 44) for i in range(3)]
 
     # ------------------------------------------------------------ drawing
     def covered(self):
         """Something is drawn over the big card (a question, a card being dragged): no HD card on top then."""
-        return self.confirm is not None or bool(self.drag and self.drag.get("live"))
+        return self.detail is not None or self.confirm is not None or bool(self.drag and self.drag.get("live"))
 
     def draw(self):
         s = self.canvas
@@ -657,8 +690,8 @@ class DeckEditor:
             self._shown_focus = self.focus
             self.info_y = 0.0
         s.fill(BG)
-        for y in range(0, H, 4):                       # a soft diagonal sheen, Master Duel's blue
-            pygame.draw.line(s, (20, 26, 50) if (y // 4) % 2 else BG, (0, y), (W, y))
+        for y in range(0, self.H, 4):                       # a soft diagonal sheen, Master Duel's blue
+            pygame.draw.line(s, (20, 26, 50) if (y // 4) % 2 else BG, (0, y), (self.W, y))
         btn = self.buttons()
         self.draw_top(s, btn)
         self.draw_left(s, btn)
@@ -667,12 +700,12 @@ class DeckEditor:
         if self.drag and self.drag["live"]:
             d = self.drag
             if d["src"] == "list":                        # the deck lights up where it will go
-                glow = pygame.Surface(MID.size, pygame.SRCALPHA)
+                glow = pygame.Surface(self.MID.size, pygame.SRCALPHA)
                 glow.fill((255, 220, 90, 40))
-                s.blit(glow, MID.topleft)
-                pygame.draw.rect(s, GOLD, MID, 4, border_radius=10)
-            elif not MID.collidepoint(d["pos"]):
-                pygame.draw.rect(s, (240, 110, 100), MID, 4, border_radius=10)
+                s.blit(glow, self.MID.topleft)
+                pygame.draw.rect(s, GOLD, self.MID, 4, border_radius=10)
+            elif not self.MID.collidepoint(d["pos"]):
+                pygame.draw.rect(s, (240, 110, 100), self.MID, 4, border_radius=10)
             img = U.card_image(CARDS[d["cid"]], (84, 117))
             r = img.get_rect(center=(d["pos"][0], d["pos"][1] - 20))
             sh = pygame.Surface(r.size, pygame.SRCALPHA)
@@ -681,12 +714,17 @@ class DeckEditor:
             s.blit(img, r)
             pygame.draw.rect(s, GOLD, r, 2)
         if self.message and now - self.msg_t < 2600:
-            r = pygame.Rect(0, 0, F28.size(self.message)[0] + 40, 44)
-            r.midbottom = (W // 2, H - 12)
+            message = U.fit(self.message, F28, self.W - 60)
+            r = pygame.Rect(0, 0, F28.size(message)[0] + 40, 44)
+            r.midbottom = (self.W // 2, self.H - 12)
             rounded(s, r, (60, 20, 24), (240, 120, 100))
-            U.text(s, self.message, (r.centerx, r.y + 8), F28, WHITE, center=True)
+            U.text(s, message, (r.centerx, r.y + 8), F28, WHITE, center=True)
         if self.confirm is not None:
             self.draw_confirm(s)
+        if self.detail is not None:
+            D2._state["hd"] = []
+            U.dim(s, 220)
+            self.detail.draw(s.subsurface(((self.W-640)//2, 0, 640, 576)), now)
         return s
 
     def draw_top(self, s, btn):
@@ -695,25 +733,26 @@ class DeckEditor:
                                       (btn["back"].x + 28, btn["back"].y + 8), (btn["back"].x + 28, btn["back"].bottom - 8)])
         U.text(s, "Deck Editor", (64, 10), U.F32, WHITE, shadow=(0, 0, 0))
         counts = {k: sum(v for c, v in self.work.items() if CARDS[c].kind == k) for k in KIND_COL}
-        x = 300
+        x = 202 if self.compact else 300
+        chip_w = 132 if self.compact else 140
         for k, label in (("pokemon", "Pokemon"), ("trainer", "Trainer"), ("energy", "Energy")):
-            r = pygame.Rect(x, 8, 140, 34)
+            r = pygame.Rect(x, 8, chip_w, 34)
             rounded(s, r, PANEL, KIND_COL[k], r=16)
             U.text(s, "%s %d" % (label, counts[k]), (r.centerx, r.y + 6), U.F24, WHITE, center=True)
-            x += 150
+            x += chip_w + 8
         ok = self.problem() is None or (self.slot != self.active and self.problem(self.works[self.active]) is None)
         rounded(s, btn["save"], (40, 120, 60) if ok else (50, 54, 80), GOLD if ok else DIM)
         U.text(s, "SAVE", (btn["save"].centerx, btn["save"].y + 6), U.F24, WHITE if ok else DIM, center=True)
 
     def draw_left(self, s, btn):
-        rounded(s, LEFT, PANEL, EDGE)
+        rounded(s, self.LEFT, PANEL, EDGE)
         cid = self.focus
         if not cid:
             return
         c = CARDS[cid]
         # the card alone, as big as the window lets it be (user, 2026-12-16: "better the card alone")
-        img = U.card_image(c, ART)
-        ar = img.get_rect(midtop=(LEFT.centerx, LEFT.y + 10))
+        img = U.card_image(c, self.ART)
+        ar = img.get_rect(midtop=(self.LEFT.centerx, self.LEFT.y + 10))
         sh = pygame.Surface(ar.size, pygame.SRCALPHA)
         sh.fill((0, 0, 0, 110))
         s.blit(sh, ar.move(5, 6))
@@ -722,7 +761,17 @@ class DeckEditor:
         if not self.covered():
             D2.hd_card(c, ar)
         owned, n = self.pd.card_pool.get(cid, 0), self.work.get(cid, 0)
-        U.text(s, "In deck %d  Owned %d" % (n, owned), (LEFT.centerx, LEFT.bottom - 84), F24, GOLD, center=True)
+        if self.compact:
+            name = T.clean(c.name)
+            for i, line in enumerate(U.wrap(name, U.F32, self.LEFT.w - 12)[:2]):
+                U.text(s, line, (self.LEFT.centerx, ar.bottom + 8 + i*28), U.F32, WHITE, center=True)
+            read = btn["read"]
+            rounded(s, read, (40, 70, 130), EDGE)
+            U.text(s, "Read card", (read.centerx, read.y + 10), U.F32, WHITE, center=True)
+            U.text(s, "In deck %d" % n, (self.LEFT.centerx, self.LEFT.bottom - 112), U.F32, GOLD, center=True)
+            U.text(s, "Owned %d" % owned, (self.LEFT.centerx, self.LEFT.bottom - 82), U.F32, WHITE, center=True)
+        else:
+            U.text(s, "In deck %d  Owned %d" % (n, owned), (self.LEFT.centerx, self.LEFT.bottom - 84), F24, GOLD, center=True)
         for key, label, ok in (("plus", "+1", self.can_add(cid) is None), ("minus", "-1", n > 0)):
             r = btn[key]
             rounded(s, r, (40, 70, 130) if ok else (40, 44, 64), EDGE if ok else DIM)
@@ -836,7 +885,7 @@ class DeckEditor:
             return y
 
     def draw_mid(self, s, btn, now):
-        rounded(s, MID, PANEL, EDGE)
+        rounded(s, self.MID, PANEL, EDGE)
         t = self.total()
         for i in range(4):                                    # the four deck slots, the one in use starred
             r = btn["slot%d" % i]
@@ -848,12 +897,12 @@ class DeckEditor:
                 pygame.draw.circle(s, GOLD, (r.right - 5, r.y + 5), 5)
                 pygame.draw.circle(s, (20, 24, 40), (r.right - 5, r.y + 5), 5, 1)
         col = GOLD if t == DECK_SIZE else ((240, 120, 100) if t > DECK_SIZE else WHITE)
-        U.text(s, "%d/%d" % (t, DECK_SIZE), (MID.x + 196, MID.y + 8), F32, col)
+        U.text(s, "%d/%d" % (t, DECK_SIZE), (self.MID.x + (142 if self.compact else 196), self.MID.y + 8), F28 if self.compact else F32, col)
         rounded(s, btn["clear"], (70, 30, 36), (220, 110, 100), r=8)
         U.text(s, "Clear", (btn["clear"].centerx, btn["clear"].y + 5), U.F24, WHITE, center=True)
         for i, cid in enumerate(self.deck):
             r = self.deck_rect(i)
-            s.blit(U.card_image(CARDS[cid], MINI), r.topleft)
+            s.blit(U.card_image(CARDS[cid], self.MINI), r.topleft)
             if not self.covered():
                 D2.hd_card(CARDS[cid], r, over=[pygame.Rect(r.x, r.bottom - 3, r.w, 3)])
             pygame.draw.rect(s, KIND_COL[CARDS[cid].kind], (r.x, r.bottom - 3, r.w, 3))
@@ -868,11 +917,11 @@ class DeckEditor:
                "A: add   SELECT: filter   START: save"
         help_line = ("Up from cards: filters and search" if self.win in ("list", "deck") else
                      "A: choose   Arrows: move")
-        U.text(s, U.fit(help_line, F24, MID.w - 16), (MID.centerx, MID.bottom - 60), F24, DIM, center=True)
-        U.text(s, U.fit(hint, F24, MID.w - 16), (MID.centerx, MID.bottom - 32), F24, DIM, center=True)
+        U.text(s, U.fit("A: add/remove   X: read" if self.compact else help_line, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 60), F24, DIM, center=True)
+        U.text(s, U.fit("SELECT: filter   START: save" if self.compact else hint, F24, self.MID.w - 16), (self.MID.centerx, self.MID.bottom - 32), F24, DIM, center=True)
 
     def draw_right(self, s, btn, now):
-        rounded(s, RIGHT, PANEL, EDGE)
+        rounded(s, self.RIGHT, PANEL, EDGE)
         sb = btn["search"]                           # the search bar
         rounded(s, sb, (236, 238, 248) if self.typing else (34, 42, 78), GOLD if self.typing else DIM, r=8)
         if self.win == "search" and not self.typing:
@@ -923,7 +972,7 @@ class DeckEditor:
             cid = self.list[i]
             r = self.list_rect(i)
             owned, n = self.pd.card_pool.get(cid, 0), self.work.get(cid, 0)
-            img = U.card_image(CARDS[cid], GRID)
+            img = U.card_image(CARDS[cid], self.GRID)
             if n >= owned:
                 img = img.copy()
                 img.fill((130, 130, 130), special_flags=pygame.BLEND_MULT)
@@ -951,12 +1000,12 @@ class DeckEditor:
                 pygame.draw.line(s, (40, 46, 80), (th.x + 3, th.centery + k), (th.right - 4, th.centery + k), 1)
 
     def draw_confirm(self, s):
-        sh = pygame.Surface((W, H), pygame.SRCALPHA)
+        sh = pygame.Surface((self.W, self.H), pygame.SRCALPHA)
         sh.fill((0, 0, 0, 160))
         s.blit(sh, (0, 0))
-        box = pygame.Rect(W // 2 - 200, 170, 400, 250)
+        box = pygame.Rect(self.W // 2 - 200, 170, 400, 250)
         rounded(s, box, PANEL, EDGE, 3, 14)
-        U.text(s, "Save your changes?", (W // 2, box.y + 22), U.F32, WHITE, center=True)
+        U.text(s, "Save your changes?", (self.W // 2, box.y + 22), U.F32, WHITE, center=True)
         for i, (r, label) in enumerate(zip(self.confirm_rects(), ("Save", "Discard", "Keep editing"))):
             on = i == self.confirm
             rounded(s, r, (40, 70, 130) if on else (34, 42, 78), GOLD if on else DIM, r=10)

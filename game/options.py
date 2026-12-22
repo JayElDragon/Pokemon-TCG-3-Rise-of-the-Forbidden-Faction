@@ -9,7 +9,7 @@ import os
 import sys
 
 import player
-from display import PORTRAIT_DEFAULT, PORTRAIT_SIZES
+from display import LEGACY_PORTRAIT_SIZES, PORTRAIT_DEFAULT, PORTRAIT_SIZES
 
 OPTIONS_FILE = os.path.join(os.path.dirname(player.SAVE_FILE), ".pokemon_tcg_gb3_options.json")
 OPTIONS_KEY = "gb3_options"
@@ -86,6 +86,14 @@ def load():
             raw = None
         if raw:
             saved = json.loads(raw)
+            # Existing preferences stored indices for the old five choices.
+            # Migrate the old index to its exact percent, rather than silently
+            # shrinking the player's picture after updating the game.
+            if "portrait_size" in saved and saved.get("portrait_size_version", 1) < 2:
+                old = saved["portrait_size"]
+                if isinstance(old, int):
+                    pct = LEGACY_PORTRAIT_SIZES[max(0, min(len(LEGACY_PORTRAIT_SIZES) - 1, old))]
+                    saved["portrait_size"] = PORTRAIT_SIZES.index(pct)
             for k, v in saved.items():
                 if k in DEFAULTS and isinstance(v, int):
                     VALUES[k] = v
@@ -101,7 +109,7 @@ def load():
 
 def save():
     try:
-        s = json.dumps(VALUES)
+        s = json.dumps(dict(VALUES, portrait_size_version=2))
         st = _storage()
         if st is not None:
             st.setItem(OPTIONS_KEY, s)

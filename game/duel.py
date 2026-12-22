@@ -1590,6 +1590,13 @@ class Context:
                 self.read_cursor_card(("mon", menu.mon.id))
                 return
         if getattr(menu, "zoomview", False):
+            if isinstance(menu, DZ.CardView) and data == "stadium_action" and self.stadium_actions():
+                explicit = any(menu.use_rect.collidepoint(pos) for pos in taps)
+                mapped = "affirm" in presses and menu.page >= len(menu.sheet_rows()) - 1
+                if explicit or mapped:
+                    self.pop()
+                    self.open_stadium_actions()
+                    return
             if isinstance(menu, DZ.CardView) and data == "play_hand":
                 card = menu.cards[menu.index][0]
                 legal = any(plays(a, card) for a in self.req.get("actions", []))
@@ -1653,9 +1660,18 @@ class Context:
                 return
             if v[0] == "pile":
                 self.open_discard(v[1], v[2])
+            elif v[0] == "mon":
+                self.view_card(mon=v[1], show_power=True)
+            elif v[0] == "card":
+                self.view_card(card=v[1], cards=[(v[1], None, card_help(v[1]), None)])
             elif v[0] == "log":
-                ents = [U.Entry(s, None) for s, _k in self.log[-200:]] or [U.Entry("(empty)", None)]
-                self.push("view", U.ListMenu(ents, "Duel log", font=U.F16, row_h=22, index=len(ents) - 1))
+                if self.layout.compact:
+                    ents = [U.Entry(line, None) for msg, _k in self.log[-200:]
+                            for line in U.wrap(msg, U.F32, 512)] or [U.Entry("(empty)", None)]
+                    self.push("view", U.ListMenu(ents, "Duel log", font=U.F32, row_h=40, index=len(ents) - 1))
+                else:
+                    ents = [U.Entry(msg, None) for msg, _k in self.log[-200:]] or [U.Entry("(empty)", None)]
+                    self.push("view", U.ListMenu(ents, "Duel log", font=U.F16, row_h=22, index=len(ents) - 1))
             elif v[0] == "resign":
                 self.open_forfeit()
         elif kind == "discard":
@@ -1848,8 +1864,7 @@ class Context:
                 if rows:
                     self.view_card(mon=m, cards=rows, show_power=True)
         elif kind == "stadium" and self.game.stadium:
-            st = self.game.stadium
-            self.view_card(card=st.card, cards=[(st.card, None, card_help(st.card), self.stadium_slot(st))])
+            self.view_stadium()
         elif kind == "discard":
             self.use_target(key)
 
@@ -1934,11 +1949,27 @@ class Context:
             title = "Your discard pile" if key[1] == 0 else "%s's discard pile" % self.opp_name
             self.open_discard(pile, title)
         elif kind == "stadium" and g.stadium:
-            audio.sfx("select")
-            sa = [x for x in acts if x.kind == "stadium"]
-            ents = [U.Entry(T.label(x.label), x, card=g.stadium.card, help=card_help(g.stadium.card)) for x in sa]
-            ents.append(U.Entry("Check card", ("card", g.stadium.card), card=g.stadium.card, help=card_help(g.stadium.card)))
-            self.push("monact", U.ListMenu(ents, T.clean("Shared Stadium: " + g.stadium.card.name)))
+            self.view_stadium(allow_actions=True)
+
+    def view_stadium(self, allow_actions=False):
+        st = self.game.stadium
+        if not st:
+            return
+        self.view_card(card=st.card, cards=[(st.card, None, card_help(st.card), self.stadium_slot(st))])
+        if allow_actions:
+            kind, menu, _ = self.stack[-1]
+            self.stack[-1] = (kind, menu, "stadium_action")
+
+    def stadium_actions(self):
+        return [a for a in self.req.get("actions", []) if a.kind == "stadium"] if self.mode == "turn" else []
+
+    def open_stadium_actions(self):
+        st = self.game.stadium
+        acts = self.stadium_actions()
+        if not st or not acts:
+            return
+        ents = [U.Entry(T.label(a.label), a, card=st.card, help=card_help(st.card)) for a in acts]
+        self.push("monact", U.ListMenu(ents, T.clean("Shared Stadium: " + st.card.name)))
 
     def open_discard(self, pile, title):
         # A navigable list makes every discarded card accessible by keyboard.
@@ -2132,6 +2163,9 @@ class Context:
                 self.review_button(overlay.done_rect, "Confirm")
             elif self.mode == "prompt" and isinstance(overlay, DZ.PrizePicker) and overlay.chosen is None:
                 self.review_button(LIST_CONFIRM_RECT, "Confirm")
+            elif self.stack and self.top()[2] == "stadium_action" and isinstance(overlay, DZ.CardView):
+                if self.stadium_actions():
+                    self.review_button(overlay.use_rect, "Use Stadium")
             elif self.stack and self.top()[2] == "play_hand" and isinstance(overlay, DZ.CardView):
                 card = overlay.cards[overlay.index][0]
                 legal = any(plays(a, card) for a in self.req.get("actions", []))
@@ -2244,16 +2278,32 @@ class Context:
             rects[m.id] = r
             B.power_badge(s, r, m.card, m.id in ready_powers)
             card_px = B.R(r)
-            hp = U.F24.render(f"{m.hp_left}/{m.max_hp}", False, (255, 226, 124))
-            badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 22)
+            hp_label = f"{m.hp_left}/{m.max_hp}"
+            hp_font = U.F32 if self.layout.compact and U.F32.size(hp_label)[0] <= card_px.w - 26 else U.F24
+            hp = hp_font.render(hp_label, False, (255, 226, 124))
+            badge = pygame.Rect(0, 0, max(66, hp.get_width() + 10), 26 if hp_font is U.F32 else 22)
             badge.topright = (card_px.right - 8, card_px.top + 5)
             pygame.draw.rect(s, (26, 32, 57), badge)
             pygame.draw.rect(s, (132, 153, 214), badge, 2)
-            s.blit(hp, hp.get_rect(center=badge.center))
+            ink = hp.get_bounding_rect()
+            s.blit(hp, (badge.centerx - ink.centerx, badge.centery - ink.centery))
             if m.conditions():
                 sx = r.x + 2 if self.layout.compact else (r.right + 4 if side == 1 else r.x - 53)
                 sy = r.y + 31 if self.layout.compact else r.y + 20
-                B.status_tags(s, sx, sy, m.conditions())
+                if self.layout.compact:
+                    # A column of status chips cannot run across the compact bench, piles or Stadium.
+                    for j, condition in enumerate(m.conditions()):
+                        tag_w = r.w - 4
+                        if sy + 11 * j + 11 > r.bottom - 4:
+                            break
+                        chip = pygame.Rect(sx, sy + j * 11, tag_w, 10)
+                        name, col = B.STATUS.get(condition, (condition.upper(), (120, 120, 140)))
+                        B.fill(s, chip, B.INK)
+                        B.fill(s, chip.inflate(-2, -2), col)
+                        B.label_fit(s, name, B.R(chip).inflate(-6, -2),
+                                    fonts=(B.MID_FONT, B.COMPACT_FONT, B.SMALL_FONT), color=B.WHITE)
+                else:
+                    B.status_tags(s, sx, sy, m.conditions())
         cur = g.current
         if cur is not None and g.phase != "over":
             mine = cur.idx == 0
@@ -2377,7 +2427,9 @@ class Context:
                 if m.conditions():
                     B.status_tags(s, 10, 146, m.conditions())
         confirm = kind in ("prompt", "hand", "attack", "pick_act", "monact", "resign")
-        if card is not None or confirm or kind in ("hand", "check", "view", "discard", "attack"):
+        if self.layout.compact and kind == "view" and menu.title == "Duel log":
+            list_rect = pygame.Rect(20, 12, 600, 432)
+        elif card is not None or confirm or kind in ("hand", "check", "view", "discard", "attack"):
             list_rect = pygame.Rect(276, 12, 356, 388 if self.selection_review_kind() else 432)
         else:
             h = min(380, menu.gbc_height(420)) if self.selection_review_kind() else menu.gbc_height(420)
@@ -2531,14 +2583,20 @@ class Context:
         m = self.mid
         if self.banner:
             b = self.banner
-            sub = U.wrap(b.get("sub") or "", U.F24, 580)[:4]
-            w = max([U.F32.size(b["text"])[0]] + [U.F24.size(x)[0] for x in sub]) + 60
-            r = pygame.Rect(0, 0, min(620, w), 60 + 26 * len(sub) + (6 if sub else 0))
+            sub_font = U.F32 if self.layout.compact else U.F24
+            sub = U.wrap(b.get("sub") or "", sub_font, 560)
+            if self.layout.compact and len(sub) > 5:
+                sub_font = U.F24
+                sub = U.wrap(b.get("sub") or "", sub_font, 560)
+            sub = sub[:(8 if self.layout.compact else 4)]
+            line_h = 36 if sub_font is U.F32 else 26
+            w = max([U.F32.size(b["text"])[0]] + [sub_font.size(x)[0] for x in sub]) + 60
+            r = pygame.Rect(0, 0, min(620, w), 60 + line_h * len(sub) + (6 if sub else 0))
             r.center = (320, 226)
             U.box(m, r)
             U.text(m, U.fit(b["text"], U.F32, 590), (320, r.y + 12), U.F32, U.BLACK, center=True)
             for i, line in enumerate(sub):
-                U.text(m, line, (320, r.y + 50 + i * 26), U.F24, (40, 40, 110), center=True)
+                U.text(m, line, (320, r.y + 50 + i * line_h), sub_font, (40, 40, 110), center=True)
         if self.coin:
             self.draw_coin(now)
         if self.notice:
@@ -2574,9 +2632,15 @@ class Context:
             self.callouts.pop(0)
             return
         s = self.mid
-        lines = U.wrap(c["text"], U.F24, 540)[:3]
-        h = 24 + 28 * len(lines)
-        r = pygame.Rect(0, 0, max(U.F24.size(x)[0] for x in lines) + 48, h)
+        font = U.F32 if self.layout.compact else U.F24
+        lines = U.wrap(c["text"], font, 540)
+        if self.layout.compact and len(lines) > 6:
+            font = U.F24
+            lines = U.wrap(c["text"], font, 540)
+        line_h = 36 if font is U.F32 else 28
+        lines = lines[:(9 if self.layout.compact else 3)]
+        h = 24 + line_h * len(lines)
+        r = pygame.Rect(0, 0, max(font.size(x)[0] for x in lines) + 48, h)
         slide = DZ.ease_back(dt / 220.0)
         r.center = (320, 236 - int((1 - slide) * 40))
         fade = min(1.0, (dur - dt) / 200.0)
@@ -2586,7 +2650,7 @@ class Context:
         s.blit(box, r.inflate(8, 8).topleft)
         if fade > 0.3:
             for i, line in enumerate(lines):
-                U.text(s, line, (r.centerx, r.y + 12 + i * 28), U.F24, (248, 248, 240), center=True, shadow=U.BLACK)
+                U.text(s, line, (r.centerx, r.y + 12 + i * line_h), font, (248, 248, 240), center=True, shadow=U.BLACK)
 
     # ------------------------------------------------------------ the coin (TCG Legacy's coin screen, a 3D coin)
     def coin_stage(self, now, title, detail=""):

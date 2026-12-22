@@ -407,7 +407,7 @@ class PauseMenu:
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
                     ("text", "Text speed"), ("bold_text", "Text Weight"), ("duel", "Duel speed"),
-                    ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Portrait size"), ("fps", "FPS counter"), ("touch", "Touch pad"),
+                    ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Game picture"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("controls", "Controls")]
     ACTIONS = ("controls", "done")          # rows that do something instead of holding a value
 
@@ -422,10 +422,26 @@ class PauseMenu:
             rows.append(("difficulty", "Difficulty"))       # (Grand Master is now the Very Hard difficulty)
         return rows + [("done", "Done")]
 
+    OPTION_PAGE_SIZE = 7
+    OPTION_PREV = pygame.Rect(454, 12, 68, 40)
+    OPTION_NEXT = pygame.Rect(540, 12, 68, 40)
+
+    def option_paged(self):
+        import display
+        return display.eff_mode() == 3
+
+    def option_page_indices(self):
+        if not self.option_paged():
+            return range(len(self.OPTIONS))
+        start = (self.option_index // self.OPTION_PAGE_SIZE) * self.OPTION_PAGE_SIZE
+        return range(start, min(len(self.OPTIONS), start + self.OPTION_PAGE_SIZE))
+
     @property
     def ROW_H(self):
+        if self.option_paged():
+            return 23   # 46 px rows: original large glyphs and full touch targets
         n = len(self.OPTIONS)
-        return min(30, (216 - self.ROW_Y0 - 4) // n)          # all rows inside the panel
+        return min(30, (216 - self.ROW_Y0 - 4) // n)
     OPTION_HELP = {
         "music": "Music volume. Left/Right to change it, 0 turns the music off.",
         "sfx": "Sound effect volume. Left/Right to change it, 0 turns the sounds off.",
@@ -438,7 +454,7 @@ class PauseMenu:
         "hdcards": "HD: sharp card pictures in duels, the deck editor, packs and the album. Normal: lighter, "
                    "for a smoother game on slower phones.",
         "orient": "Lock the Android view. Horizontal stays sideways. Vertical stays upright.",
-        "portrait_size": "Resize the game picture in Vertical view. Left/Right previews it live. No stretching.",
+        "portrait_size": "Vertical: more game picture means less red shell. Left/Right previews 70-100% live. Controls stay below.",
         "pixel_scale": "Integer keeps pixels uniform. Fit fills the screen. Fast lowers render resolution on Android.",
         "fps": "Show measured frames per second away from rounded screen corners.",
         "touch": "The buttons on the screen. On: always there. Auto: hidden while you use a gamepad. "
@@ -453,7 +469,10 @@ class PauseMenu:
 
     def option_row_rect(self, i):
         # Board text is anchored at the top; the visible font ink is centered 18 px lower.
-        y = (self.ROW_Y0 + i * self.ROW_H) * 2
+        visible = self.option_page_indices()
+        if i not in visible:
+            return pygame.Rect(0, 0, 0, 0)
+        y = (self.ROW_Y0 + (i - visible.start) * self.ROW_H) * 2
         row = pygame.Rect(14 * 2, 0, 292 * 2, self.ROW_H * 2 - 2)
         row.centery = y + 18
         return row
@@ -504,8 +523,21 @@ class PauseMenu:
                     return
                 if options.change(key, 1) or options.change(key, -99):
                     audio.sfx("select")
+        self.option_index = i
         for pos in taps:
-            for k in range(len(self.OPTIONS)):
+            if self.option_paged():
+                if self.OPTION_PREV.collidepoint(pos):
+                    i = max(0, self.option_page_indices().start - self.OPTION_PAGE_SIZE)
+                    self.option_index = i
+                    audio.sfx("move")
+                    continue
+                if self.OPTION_NEXT.collidepoint(pos):
+                    end = self.option_page_indices().stop
+                    i = end if end < len(self.OPTIONS) else i
+                    self.option_index = i
+                    audio.sfx("move")
+                    continue
+            for k in self.option_page_indices():
                 r = self.option_row_rect(k)
                 if r.collidepoint(pos):
                     i = k
@@ -532,8 +564,18 @@ class PauseMenu:
         shade_map(s)
         B.panel(s, (6, 6, 308, 210))
         B.text(s, "OPTIONS", (14, 6), B.GOLD, shadow=B.INK)
-        for i, (key, name) in enumerate(self.OPTIONS):
-            y = self.ROW_Y0 + i * self.ROW_H
+        visible = self.option_page_indices()
+        if self.option_paged():
+            page = visible.start // self.OPTION_PAGE_SIZE + 1
+            pages = (len(self.OPTIONS) + self.OPTION_PAGE_SIZE - 1) // self.OPTION_PAGE_SIZE
+            B.text(s, "%d/%d" % (page, pages), (194, 6), B.WHITE, center=True)
+            for r, name, enabled in ((self.OPTION_PREV, "<", page > 1), (self.OPTION_NEXT, ">", page < pages)):
+                pygame.draw.rect(s, (56, 64, 128) if enabled else (34, 38, 70), r)
+                pygame.draw.rect(s, B.GOLD if enabled else B.PANEL_EDGE, r, 2)
+                B.text(s, name, (r.centerx // 2, r.y // 2 - 1), B.WHITE if enabled else B.LABEL, center=True)
+        for i in visible:
+            key, name = self.OPTIONS[i]
+            y = self.ROW_Y0 + (i - visible.start) * self.ROW_H
             sel = i == self.option_index
             if sel:
                 r = self.option_row_rect(i)

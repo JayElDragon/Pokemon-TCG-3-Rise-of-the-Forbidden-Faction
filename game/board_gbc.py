@@ -16,6 +16,7 @@ A = "assets"
 FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 32)
 SMALL_FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 16)
 MID_FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 24)    # the duel's messages
+COMPACT_FONT = Font(os.path.join(A, "pokemon-emerald.otf"), 20)
 
 INK = (8, 16, 32)
 WHITE = (248, 248, 240)
@@ -121,6 +122,23 @@ def text(s, txt, pos, col=WHITE, shadow=None, right=False, center=False, small=F
     return img.get_width() / Z
 
 
+def portrait_ui():
+    import display
+    return display.eff_mode() == 3
+
+
+def label_fit(s, label, rect, *, fonts=(FONT, MID_FONT, COMPACT_FONT, SMALL_FONT), color=LABEL):
+    """Center the actual visible pixel glyphs, preferring the largest size that fits."""
+    r = pygame.Rect(rect)
+    for font in fonts:
+        img = font.render(label, False, color)
+        ink = img.get_bounding_rect()
+        if ink.w <= r.w and ink.h <= r.h:
+            s.blit(img, (r.centerx - ink.centerx, r.centery - ink.centery))
+            return font
+    return None
+
+
 def text_w(txt):
     return FONT.size(txt)[0] / Z
 
@@ -223,6 +241,10 @@ def face(s, r, card, selected=False, energies=(), ex=False):
 
 def power_badge_rect(rect):
     box = R(rect)
+    if portrait_ui() and box.w >= 58:
+        # Active's HP badge occupies the top-right; put POWER just beneath it.
+        y = box.top + (34 if box.w >= 108 else 3)
+        return pygame.Rect(box.left + 3, y, 54, 20)
     return pygame.Rect(box.left + 3, box.top + 3, 34, 15)
 
 
@@ -234,8 +256,8 @@ def power_badge(s, rect, card, ready=False):
     stamp = power_badge_rect(rect)
     pygame.draw.rect(s, (17, 74, 48) if ready else (49, 24, 89), stamp, border_radius=3)
     pygame.draw.rect(s, (126, 237, 136) if ready else GOLD, stamp, 1, border_radius=3)
-    img = SMALL_FONT.render("POWER", False, (224, 255, 206) if ready else (255, 236, 173))
-    s.blit(img, img.get_rect(center=stamp.center))
+    label_fit(s, "POWER", stamp.inflate(-4, -2), fonts=(MID_FONT, SMALL_FONT),
+              color=(224, 255, 206) if ready else (255, 236, 173))
 
 
 def energy(s, typ, pos, d=9):
@@ -346,12 +368,24 @@ def plate(s, r, portrait, name, title, col):
         if len(lines) == 1:
             # Keep the existing ribbon style for short names.
             small = text_w(title) > r.right - x - 10
-            w = text_w(title) / 2 if small else text_w(title)
-            rib = pygame.Rect(x, r.y + 17, round(w) + 6, 10)
-            fill(s, rib, col)
-            pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y),
-                                         P(rib.right, rib.bottom)])
-            text(s, title, (rib.x + 3, rib.y + 1 if small else rib.y - 3), small=small)
+            if portrait_ui():
+                # Preserve the portrait border and full title; medium type first.
+                tw = max(0, width - 14)
+                font = next((f for f in (FONT, MID_FONT, COMPACT_FONT, SMALL_FONT)
+                             if f.size(title)[0] <= tw), SMALL_FONT)
+                label = U.fit(title, font, tw)
+                rib = pygame.Rect(x, r.y + 17, min((tw + 6)//2 + 4, font.size(label)[0]//2 + 6), 11)
+                fill(s, rib, col)
+                pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y),
+                                             P(rib.right, rib.bottom)])
+                label_fit(s, label, R(rib).inflate(-5, -2), fonts=(font,), color=WHITE)
+            else:
+                w = text_w(title) / 2 if small else text_w(title)
+                rib = pygame.Rect(x, r.y + 17, round(w) + 6, 10)
+                fill(s, rib, col)
+                pygame.draw.polygon(s, col, [P(rib.right, rib.y), P(rib.right + 4, rib.y),
+                                             P(rib.right, rib.bottom)])
+                text(s, title, (rib.x + 3, rib.y + 1 if small else rib.y - 3), small=small)
         else:
             # A small title under the second line keeps both words and the role visible.
             label = U.fit(title, SMALL_FONT, width - 7)
@@ -365,9 +399,12 @@ def prizes(s, r, left, total=6):
     """The Prize cards, three to a row."""
     r = pygame.Rect(r)
     panel(s, r)
-    lab = SMALL_FONT.render("PRIZES", False, LABEL)
     sr = R(r)
-    s.blit(lab, (sr.centerx - lab.get_width() // 2, sr.y + 3))
+    if portrait_ui():
+        label_fit(s, "PRIZES", pygame.Rect(sr.x + 4, sr.y + 2, sr.w - 8, 18), fonts=(MID_FONT, SMALL_FONT))
+    else:
+        lab = SMALL_FONT.render("PRIZES", False, LABEL)
+        s.blit(lab, (sr.centerx - lab.get_width() // 2, sr.y + 3))
     for i in range(total):
         q = prize_slot(r, i)
         if i < left:
@@ -413,8 +450,15 @@ def piles(s, r, deck, discard):
     # Narrow portrait piles still fit the full label without touching the deck label.
     small = text_w("Discard") > r.w / 2 - 2
     y = r.y + (4 if small else 1)
-    text(s, "Deck", (d.centerx, y), LABEL, center=True, small=small)
-    text(s, "Discard", (q.centerx, y), LABEL, center=True, small=small)
+    if portrait_ui():
+        sr = R(r)
+        half = sr.w // 2
+        for label, x in (("Deck", sr.x), ("Discard", sr.x + half)):
+            label_fit(s, label, pygame.Rect(x + 4, sr.y + 4, half - 8, 29),
+                      fonts=(MID_FONT, COMPACT_FONT, SMALL_FONT))
+    else:
+        text(s, "Deck", (d.centerx, y), LABEL, center=True, small=small)
+        text(s, "Discard", (q.centerx, y), LABEL, center=True, small=small)
     if deck:
         for i in (2, 1):
             fill(s, d.move(i, -i), INK)
@@ -494,11 +538,14 @@ def stadium(s, r, card=None, *, compact=False):
         face(s, r, card)
     else:
         dotted(s, r)
-    tag = pygame.Rect(0, 0, r.w if compact else 44, 10)
+    tag = pygame.Rect(0, 0, max(39, r.w) if compact else 44, 11 if compact else 10)
     tag.midtop = (r.centerx, r.y - (12 if compact else 5))
     fill(s, tag, PANEL_EDGE)
     fill(s, tag.inflate(-2, -2), PANEL)
-    text(s, "STADIUM", (tag.centerx, tag.y if compact else tag.y - 3), LABEL, center=True, small=compact)
+    if compact:
+        label_fit(s, "STADIUM", R(tag).inflate(-6, -4), fonts=(MID_FONT, COMPACT_FONT, SMALL_FONT))
+    else:
+        text(s, "STADIUM", (tag.centerx, tag.y - 3), LABEL, center=True)
 
 
 def log_box(s, r, lines, col=INK):

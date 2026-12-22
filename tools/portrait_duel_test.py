@@ -10,7 +10,7 @@ os.chdir(ROOT/"game");sys.path.insert(0,os.getcwd())
 import pygame
 pygame.init()
 import board_gbc as B
-import duel,display,tcg_decks as decks
+import duel,display,tcg_decks as decks,tcg_ui as U,duel_zoom as DZ
 from types import SimpleNamespace
 from tcg.engine import Mon,make_card
 from tcg.cards import BY_NAME
@@ -83,6 +83,45 @@ async def main():
   ctx.mode='turn';ctx.req={'actions':g.legal_actions(a)}
   ctx.draw()
   if dest and portrait:pygame.image.save(ctx.canvas,dest/f'board-{mode}.png')
-  print('OK',portrait,mode,size,'D-pad and real taps, complete board, SELECT card detail',flush=True)
+  # Verify real font fit and ink containment for the larger compact labels.
+  if portrait:
+   for label,rect,fonts,threshold in (
+      ("POWER",pygame.Rect(5,5,50,18),(B.MID_FONT,B.SMALL_FONT),B.MID_FONT),
+      ("PRIZES",pygame.Rect(5,5,116,18),(B.MID_FONT,B.SMALL_FONT),B.MID_FONT),
+      ("Discard",pygame.Rect(5,5,56,29),(B.MID_FONT,B.COMPACT_FONT,B.SMALL_FONT),B.COMPACT_FONT),
+      ("STADIUM",pygame.Rect(5,5,72,18),(B.MID_FONT,B.COMPACT_FONT,B.SMALL_FONT),B.MID_FONT)):
+    ink=pygame.Surface((200,80),pygame.SRCALPHA)
+    assert B.label_fit(ink,label,rect,fonts=fonts) is threshold,(label,rect)
+    assert rect.contains(ink.get_bounding_rect()),(label,ink.get_bounding_rect())
+   for r in (ctx.layout.OPP_ACTIVE,ctx.layout.YOU_ACTIVE):
+    stamp=B.power_badge_rect(r)
+    assert B.R(r).contains(stamp)
+    assert stamp.top >= B.R(r).top+31 # not on the active HP badge
+  # A read-only log goes through the real check menu, and wraps without dropping words.
+  msg="The opponent has attached a Lightning Energy to Pikachu and selected the Thunder Jolt attack."
+  ctx.log=[(msg,"")]
+  ctx.push("check",U.ListMenu([U.Entry("Duel log",("log",))],"Check"))
+  ctx.handle_sub(ctx.top(),["affirm"],[])
+  kind,menu,_=ctx.top()
+  assert kind=="view" and menu.title=="Duel log"
+  if portrait:
+   assert menu.font is U.F32 and " ".join(e.label for e in menu.entries)==msg
+   ctx.draw_overlay(menu,"view")
+   assert menu.rect.w==600 and all(menu.rect.contains(r) for i,r in menu.rows)
+  else:
+   assert menu.font is U.F16 and menu.entries[0].label==msg
+  ctx.stack.clear()
+  # The original attack-picker layout remains tappable after portrait labels are reflowed.
+  m=a.active
+  picker=DZ.AttackPicker(m,[DZ.Row("attack","Fire Spin",cost=("Fire",)*4,right="100",help="Discard 2 Energy cards attached to Charizard in order to use this attack."),
+                           DZ.Row("check","Read details"),
+                           DZ.Row("attack","A surprisingly long action",note="Not enough Energy",enabled=False),
+                           DZ.Row("power","Energy Burn")],ctx.mid_rect(ctx.layout.YOU_ACTIVE),m.card.type)
+  for row in picker.rows:
+   assert ctx.mid.get_rect().contains(row.rect)
+  picker.draw(ctx.mid,pygame.time.get_ticks()+1200)
+  if dest and portrait and mode==0:
+   pygame.image.save(ctx.canvas,dest/'attack-portrait.png')
+  print('OK',portrait,mode,size,'D-pad and real taps, complete board, SELECT card detail, font fit, log reflow, attack picker',flush=True)
 asyncio.run(main())
 

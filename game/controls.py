@@ -324,7 +324,12 @@ def layout(size=None, pic=None):
     """{name: (kind, rect, extra)} for the touch buttons in window pixels, for this window size."""
     win = display.window_size() if size is None else size
     pic = display.picture_rect() if pic is None else pic
-    key = (tuple(win), tuple(pic))
+    portrait = display.eff_mode() == 3
+    # Anchor the controls to the reserved screen slot, not the current canvas.
+    # A widescreen menu's letterboxing must not move the buttons upward.
+    if portrait:
+        pic = display.portrait_slot(win)
+    key = (tuple(win), tuple(pic), portrait)
     if _s["layout_for"] == key:
         return _s["layout"]
     ww, wh = win
@@ -332,7 +337,7 @@ def layout(size=None, pic=None):
     below = wh - pic.bottom
     lip = display.upright_lip(ww) if display.eff_mode() == 3 else 0   # upright: the bezel's lip under the screen
     over = False
-    if min(left, right) >= 0.14 * ww:                      # wide phone: in the bands beside the picture
+    if not portrait and min(left, right) >= 0.14 * ww:                      # wide phone: in the bands beside the picture
         u = int(min(min(left, right) * 0.78, wh * 0.42))
         pad = pygame.Rect(0, 0, u, u)
         pad.center = (left // 2, int(wh * 0.58))
@@ -343,9 +348,9 @@ def layout(size=None, pic=None):
         sel.center = (left // 2, small_y)
         sta = pygame.Rect(0, 0, int(u * 0.62), int(u * 0.2))
         sta.center = (ww - right // 2, small_y)
-    elif below >= 0.26 * wh:                               # upright phone: under the picture
-        below -= lip
-        u = int(min(ww * 0.42, below * 0.62))
+    elif portrait or below >= 0.26 * wh:                               # upright phone: under the picture
+        below = max(1, below - lip)
+        u = max(1, int(min(ww * 0.42, below * 0.62)))
         cy = pic.bottom + lip + int(below * 0.45)
         pad = pygame.Rect(0, 0, u, u)
         pad.center = (int(ww * 0.25), cy)

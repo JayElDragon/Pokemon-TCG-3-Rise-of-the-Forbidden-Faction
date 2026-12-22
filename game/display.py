@@ -460,13 +460,17 @@ def eff_mode():
     return MODE
 
 
-PORTRAIT_SIZES = (75, 85, 90, 95, 100)
+# The percent describes the maximum safe game-picture width in Vertical view,
+# not the physical display height. 100% uses all available width on a tall phone.
+LEGACY_PORTRAIT_SIZES = (75, 85, 90, 95, 100)
+PORTRAIT_SIZES = tuple(range(70, 101, 5))
 PORTRAIT_DEFAULT = PORTRAIT_SIZES.index(90)
 _portrait_size = PORTRAIT_DEFAULT
 
 
 def set_portrait_size(index):
     global _portrait_size
+    index = max(0, min(len(PORTRAIT_SIZES) - 1, int(index)))
     if index != _portrait_size:
         _portrait_size = index
         if eff_mode() == 3:
@@ -474,13 +478,24 @@ def set_portrait_size(index):
 
 
 def _portrait_slot(ww, wh):
-    # Fit the whole game, leaving a touch panel even on short portrait screens.
+    """A percentage of the largest undistorted game picture, with a usable
+    touch panel reserved even for short/foldable portrait displays.
+    Width is the limiting factor on tall phones; increasing the size never
+    crops the game or steals the control area on shorter displays.
+    """
     pct = PORTRAIT_SIZES[_portrait_size]
-    margin = int(ww * (100 - pct) / 200)
-    y = margin + int(ww * 0.02)
-    max_h = max(1, int(wh * 0.72) - y)
-    w = max(1, min(ww - margin * 2, max_h * W // H))
-    return pygame.Rect((ww - w) // 2, y, w, max(1, w * H // W))
+    gap = max(4, round(ww * 0.025))
+    reserve = min(round(wh * 0.48), upright_lip(ww) + round(ww * 0.42))
+    max_w = max(1, min(ww, (wh - gap - reserve) * W // H))
+    w = max(1, round(max_w * pct / 100))
+    y = gap + round((max_w - w) * 0.10)
+    return pygame.Rect((ww - w) // 2, y, w, max(1, round(w * H / W)))
+
+
+def portrait_slot(size=None):
+    """Public reserved game area; the red shell and touch panel anchor to it,
+    not to a narrower letterboxed canvas."""
+    return _portrait_slot(*(size or window_size()))
 
 
 def set_screen_mode(mode):
@@ -662,7 +677,7 @@ def handheld_geom(size=None):
     k = ww / bw
     lh = int(bh * k)
     if pic.bottom + m + lh > wh:                       # a short screen: the lower half smaller
-        k = max(0.3, (wh - pic.bottom - m) / bh)
+        k = max(0.01, (wh - pic.bottom - m) / bh)
         lh = int(bh * k)
     lw = int(bw * k)
     free = pic.bottom + m
@@ -739,7 +754,7 @@ def _shell(size, pic):
 def _draw_upright(win, pic):
     g = handheld_geom(win.get_size())
     if not g:
-        win.blit(_shell(win.get_size(), pic), (0, 0))
+        win.blit(_shell(win.get_size(), portrait_slot(win.get_size())), (0, 0))
         return
     ww, wh = win.get_size()
     body = _hh["body"]
