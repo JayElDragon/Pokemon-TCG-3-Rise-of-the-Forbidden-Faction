@@ -21,7 +21,7 @@ def make(name):
 def check_rect(r,size):
  assert pygame.Rect((0,0),size).contains(B.R(r)),(r,size)
 async def main():
- cases=[(True,2,(640,576)),(True,1,(768,576)),(True,0,(1024,576)),(False,2,(1024,576))]
+ cases=[(True,2,(640,576)),(True,1,(640,576)),(True,0,(640,576)),(False,2,(1024,576))]
  for portrait,mode,size in cases:
   display.ANDROID=True
   display.VIEW=int(portrait)
@@ -53,6 +53,7 @@ async def main():
   if portrait:
    r=display.picture_rect()
    assert abs(r.w/r.h-size[0]/size[1])<.005,(r,size)
+   assert r == display._state["rect"],(r,display._state["rect"])
   for key,r in ctx.targets():
    if key[0] in ('mon','discard','end','stadium'):check_rect(r,size)
   if ctx.layout.compact:
@@ -65,7 +66,9 @@ async def main():
   back=display._to_game(xy)
   assert B.R(ctx.layout.END_BTN).collidepoint(back),(xy,back,end)
   v=asyncio.get_running_loop().create_future();ctx.future=v
-  ctx.handle([], [back]);assert v.done() and v.result().kind=='end'
+  ctx.handle([], [back])
+  if not v.done():ctx.handle(['affirm'], [])
+  assert v.done() and v.result().kind=='end'
   ctx.future=None
   ctx.mode='turn'
   ctx.cursor=('mon',a.active.id)

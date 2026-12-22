@@ -602,6 +602,11 @@ class Game:
                     return
                 self.draw(p, HAND_SIZE)
                 continue
+            # A corrupted/imported deck with zero Basics can never mulligan
+            # successfully. Official deck construction already precludes it.
+            if not any(is_basic(c) for c in p.deck):
+                self.set_winner(self.opp(p), "reason.noPokemon", {"P": PL(self.opp(p)), "L": PL(p)})
+                return
             while True:
                 self.draw(p, HAND_SIZE)
                 if any(is_basic(c) for c in p.hand):
@@ -613,9 +618,17 @@ class Game:
                 p.hand = []
                 shuffle(p.deck)
         for p in self.players:
-            extra = mulligans[1 - p.idx]
+            # Matched mulligans cancel; only the excess earns a bonus.
+            # Human may decline some/all bonus draws; AI takes all available.
+            extra = min(max(0, mulligans[1 - p.idx] - mulligans[p.idx]),
+                        max(0, len(p.deck) - getattr(self, "prize_count", PRIZES)))
             if extra:
-                self.plog(p, "log.mulliganDraw", {"n": self.draw(p, extra)})
+                choose_bonus = getattr(self.controllers[p.idx], "mulligan_bonus", None)
+                if choose_bonus:
+                    chosen = await choose_bonus(self, p, extra)
+                    extra = max(0, min(extra, int(chosen or 0)))
+                if extra:
+                    self.plog(p, "log.mulliganDraw", {"n": self.draw(p, extra)})
         self.update()
 
         for p in self.players:

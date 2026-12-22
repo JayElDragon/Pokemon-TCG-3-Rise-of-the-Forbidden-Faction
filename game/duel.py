@@ -98,6 +98,11 @@ PORTRAIT_LAYOUTS = {1: _portrait_layout(768), 2: _portrait_layout(640)}
 BOTTOM = pygame.Rect(4, 456, 632, 116)   # screen rect used by the menus' help box
 SELECTION_REVIEW_RECT = pygame.Rect(190, 406, 260, 42)
 SETUP_REVIEW_RECT = pygame.Rect(190, 14, 260, 42)
+TOUCH_CONFIRM_RECT = pygame.Rect(336, 326, 228, 64)
+TOUCH_CANCEL_RECT = pygame.Rect(76, 326, 228, 64)
+MULLIGAN_RECT = pygame.Rect(190, 406, 260, 42)
+LIST_CONFIRM_RECT = pygame.Rect(20, 356, 232, 42)
+LIST_BACK_RECT = pygame.Rect(20, 404, 150, 42)
 TURN_OPTIONS = ("Hand", "Attack", "Power", "Retreat", "Check", "End Turn")   # the submenus open_sub() knows
 COIN_TOSS = 1.7           # seconds in the air
 COIN_HOLD = 2.4           # the result stays up: HEADS/TAILS first, then what it does
@@ -288,6 +293,9 @@ class HumanController:
     async def call_coin(self, game):
         return await self.screen.ask("call")
 
+    async def mulligan_bonus(self, game, p, maximum):
+        return await self.screen.ask("mulligan-bonus", maximum=maximum)
+
 
 class Context:
     def __init__(self, screen, phase_handler):
@@ -302,7 +310,7 @@ class Context:
 
     def set_layout(self):
         import display
-        layout = PORTRAIT_LAYOUTS.get(display.MODE, WIDE_LAYOUT) if display.eff_mode() == 3 else WIDE_LAYOUT
+        layout = PORTRAIT_LAYOUTS[2] if display.eff_mode() == 3 else WIDE_LAYOUT
         if layout is self.layout:
             return
         self.layout = layout
@@ -348,6 +356,7 @@ class Context:
         self.stack = []      # submenus: (kind, menu, data)
         self.selection_review = None
         self.review_menu = None
+        self.touch_confirmation = None
         self.review_index = 0
         self.log = []        # every log line
         self.ticker = []     # recent lines for the message box
@@ -546,6 +555,7 @@ class Context:
         self.req = req
         self.stack = []
         self.menu = None
+        self.touch_confirmation = None
         self.selection_review = None
         self.review_menu = None
         if mode == "turn" and self.game is not None and getattr(self, "turn_seen", None) != self.game.turn:
@@ -561,6 +571,15 @@ class Context:
         elif mode == "call":
             self.menu = U.ListMenu([U.Entry("Heads", "heads"), U.Entry("Tails", "tails")], "", cancel=False)
             self.call_t0 = pygame.time.get_ticks()
+        elif mode == "mulligan":
+            entries = [U.Entry(T.clean(T.card_name(c)), card=c, help=card_help(c)) for c in req["cards"]]
+            title = "Your opening hand" if req["side"] == 0 else "%s's revealed hand" % self.opp_name
+            self.menu = U.ListMenu(entries, title, cancel=False, row_h=38)
+        elif mode == "mulligan-bonus":
+            n = req["maximum"]
+            entries = [U.Entry("Draw %d card%s" % (i, "" if i == 1 else "s") if i else "Skip extra draw", i)
+                       for i in range(n, -1, -1)]
+            self.menu = U.ListMenu(entries, "Mulligan bonus", cancel=False)
         # Review the actual opening hand before either setup decision. This is
         # not an answer to the engine; the original picker remains suspended.
         if self.setup_review_available():
@@ -571,6 +590,7 @@ class Context:
         f = self.future
         self.future = None
         self.aim = None
+        self.touch_confirmation = None
         self.mode = None
         self.menu = None
         self.stack = []
@@ -942,7 +962,10 @@ class Context:
                 self.announce_power(p, mon.card)
 
     async def on_mulligan(self, p):
-        await wait(0.5)
+        # Only failed hands are revealed, never a legal opening or later hand.
+        await self.ask("mulligan", cards=list(p.hand), side=p.idx)
+        if SPEED > 0:
+            audio.sfx("draw")
 
     async def on_game_over(self, game):
         if self.achievement_battle is not None:
@@ -1308,11 +1331,12 @@ class Context:
 
     def can_drag(self):
         return (self.mode == "turn" and not self.stack and not self.notice and not self.coin
-                and not self.banner and not self.zoom and not self.hero and self.game is not None)
+                and not self.banner and not self.zoom and not self.hero and self.game is not None
+                and not self.touch_confirmation and not self.selection_review)
 
     def drag_events(self, event_list):
         """A finger (or the mouse) can pick up a card in the hand and drop it on a Pokemon or on the
-        Bench to play it. A short tap plays it; a stationary hold opens its card info."""
+        Bench to choose a play. A short tap or stationary hold reads the card first."""
         drag = getattr(self, "drag", None)
         if not self.can_drag():
             self.drag = None
@@ -1350,11 +1374,11 @@ class Context:
                 if drag["moved"]:
                     self.drop(card, e.pos)
                 elif pygame.time.get_ticks() - drag["t0"] >= self.HAND_HOLD_MS:
-                    self.view_hand_card(card)
+                    self.view_hand_card(card, playable=True)
                     return []
                 else:
                     i = next(i for i, c in enumerate(hand) if c is card)
-                    self.use_target(("hand", i))
+                    self.view_hand_card(hand[i], playable=True)
                 if not self.can_drag():
                     return []
                 drag = None
@@ -1362,7 +1386,7 @@ class Context:
             out.append(e)
         if drag and not drag["moved"] and pygame.time.get_ticks() - drag["t0"] >= self.HAND_HOLD_MS:
             self.drag = None                 # releasing now cannot play the previewed card
-            self.view_hand_card(drag["card"])
+            self.view_hand_card(drag["card"], playable=True)
             return []
         return out
 
@@ -1390,9 +1414,9 @@ class Context:
         hits = [a for r, a in spots if r.inflate(6, 6).collidepoint(bx, by)]
         if len(hits) == 1:
             audio.sfx("select")
-            self.answer(hits[0])
+            self.confirm_touch("Play %s?" % T.clean(T.card_name(card)), lambda: self.answer(hits[0]))
         elif hits:
-            self.play_card(card)
+            self.confirm_touch("Play %s?" % T.clean(T.card_name(card)), lambda: self.play_card(card))
         else:
             if by < 250:
                 audio.sfx("error")    # dropped somewhere it can't go: it flies back to the hand
@@ -1409,9 +1433,34 @@ class Context:
         big.center = (int(bx), int(by) - 20)          # above the finger, so it can be seen
         B.face(s, big, drag["card"], selected=True)
 
+    def confirm_touch(self, title, callback):
+        """Park an explicitly selected touch action until Confirm; Back is harmless."""
+        self.touch_confirmation = (title, callback)
+
     def handle(self, presses, taps):
         board_taps = taps
         taps = [(x - self.layout.MID_X, y) for (x, y) in taps]       # the pop-ups live on the 640-wide middle
+        if self.touch_confirmation:
+            if "cancel" in presses or any(TOUCH_CANCEL_RECT.collidepoint(p) for p in taps):
+                self.touch_confirmation = None
+                audio.sfx("back")
+            elif "affirm" in presses or any(TOUCH_CONFIRM_RECT.collidepoint(p) for p in taps):
+                _, callback = self.touch_confirmation
+                self.touch_confirmation = None
+                audio.sfx("select")
+                callback()
+            return
+        if self.mode == "mulligan":
+            if "affirm" in presses or any(MULLIGAN_RECT.collidepoint(p) for p in taps):
+                self.answer(True)
+            else:
+                self.menu.handle(presses, taps)
+            return
+        if self.mode == "mulligan-bonus":
+            r = self.choice_input(self.menu, presses, taps)
+            if r and r[0] == "select":
+                self.answer(r[1].value)
+            return
         if self.mode == "turn" and not self.top() and not (self.coin or self.banner or self.zoom or self.hero
                                                          or self.notice):
             self.handle_turn(presses, board_taps)
@@ -1457,6 +1506,20 @@ class Context:
             self.handle_turn(presses, taps)
             return
         if self.mode == "prompt" and getattr(self.menu, "zoomview", False):
+            # Tap a card to highlight it; only the dedicated Confirm or mapped A
+            # commits the active/prize selection.
+            if isinstance(self.menu, (DZ.SetupPicker, DZ.PrizePicker)):
+                if not isinstance(self.menu, DZ.PrizePicker) or self.menu.chosen is None:
+                    for pos in taps:
+                        if (self.menu.done_rect if isinstance(self.menu, DZ.SetupPicker) else LIST_CONFIRM_RECT).collidepoint(pos):
+                            presses = list(presses) + ["affirm"]
+                            break
+                        for i in reversed(range(len(self.menu.rects))):
+                            if self.menu.rects[i].inflate(0, 28).collidepoint(pos):
+                                self.menu.index = i
+                                audio.sfx("move")
+                                break
+                taps = []
             r = self.menu.handle(presses, taps)
             if r and r[0] == "pick":
                 self.answer(r[1])
@@ -1472,7 +1535,7 @@ class Context:
             if "start" in presses and self.mode == "prompt":
                 self.push("check", U.ListMenu(self.check_entries(), "Check the duel", wrap=False))
                 return
-            r = self.menu.handle(presses, taps)
+            r = self.choice_input(self.menu, presses, taps) if self.mode == "prompt" else self.menu.handle(presses, taps)
             if r and r[0] == "select":
                 self.answer(r[1].value)
             elif r and r[0] == "cancel" and self.req.get("prompt").kind == "retreatEnergy":
@@ -1499,6 +1562,23 @@ class Context:
         if "start" in presses and self.game and self.game.phase not in ("setup", "over"):
             self.push("check", U.ListMenu(self.check_entries(), "Check the duel", wrap=False))
 
+    def choice_input(self, menu, presses, taps):
+        """Touch selects a list row for reading; Confirm or A makes the choice."""
+        if any(LIST_CONFIRM_RECT.collidepoint(p) for p in taps):
+            return menu.handle(list(presses) + ["affirm"], [])
+        if menu.cancel and any(LIST_BACK_RECT.collidepoint(p) for p in taps):
+            return menu.handle(["cancel"], [])
+        r = menu.handle(presses, [])
+        if r:
+            return r
+        for pos in taps:
+            for i, rect in menu.rows:
+                if rect.collidepoint(pos):
+                    menu.index = i
+                    audio.sfx("move")
+                    break
+        return None
+
     def handle_sub(self, top, presses, taps):
         kind, menu, data = top
         if "select" in presses:
@@ -1510,14 +1590,27 @@ class Context:
                 self.read_cursor_card(("mon", menu.mon.id))
                 return
         if getattr(menu, "zoomview", False):
+            if isinstance(menu, DZ.CardView) and data == "play_hand":
+                card = menu.cards[menu.index][0]
+                legal = any(plays(a, card) for a in self.req.get("actions", []))
+                if legal and any(menu.use_rect.collidepoint(pos) for pos in taps):
+                    self.pop()
+                    self.play_card(card)
+                    return
             r = menu.handle(presses, taps)
             if not r:
                 return
             if r[0] == "cancel":
                 self.pop()
             elif r[0] == "act":
-                self.pop()
-                self.answer(r[1])
+                if taps and not presses:
+                    def commit():
+                        self.pop()
+                        self.answer(r[1])
+                    self.confirm_touch("Use this action?", commit)
+                else:
+                    self.pop()
+                    self.answer(r[1])
             elif r[0] == "power_choices":
                 options = [self.power_entry(a) for a in r[1]]
                 self.push("pick_act", U.ListMenu(options, "Pokemon Power"))
@@ -1528,7 +1621,7 @@ class Context:
                 self.pop()
                 self.view_card(mon=r[1], show_power=True)
             return
-        r = menu.handle(presses, taps)
+        r = self.choice_input(menu, presses, taps) if kind in ("hand", "attack", "pick_act", "monact", "resign") else menu.handle(presses, taps)
         if not r:
             return
         if r[0] == "cancel":
@@ -1686,8 +1779,9 @@ class Context:
                 for k, r in self.targets():
                     if B.R(r).collidepoint(pos):
                         a = self.aim["acts"][k[1]]
-                        self.aim = None
-                        self.answer(a)
+                        self.cursor = k
+                        self.confirm_touch("Use on %s?" % T.clean(mon_name(self.find_mon(k[1]))),
+                                           lambda: self.answer(a))
                         return
                 self.aim = None                         # a tap anywhere else: never mind
                 audio.sfx("back")
@@ -1728,7 +1822,12 @@ class Context:
                         if m is not None and self.available_powers(m) and B.power_badge_rect(r).inflate(6, 4).collidepoint(pos):
                             self.view_card(mon=m, show_power=True)
                             return
-                    self.use_target(k)
+                    if k[0] == "hand":
+                        self.view_hand_card(self.game.players[0].hand[k[1]], playable=True)
+                    elif k[0] == "end":
+                        self.confirm_touch("End your turn?", lambda: self.use_target(k))
+                    else:
+                        self.use_target(k)
                     return
 
     def read_cursor_card(self, key):
@@ -1848,7 +1947,7 @@ class Context:
             cards = [U.Entry("(empty)", None, enabled=False, help="No discarded cards yet.")]
         self.push("discard", U.ListMenu(cards, T.clean(title), wrap=False))
 
-    def view_hand_card(self, card):
+    def view_hand_card(self, card, playable=False):
         hand = self.game.players[0].hand
         if not any(c is card for c in hand):
             return
@@ -1856,6 +1955,9 @@ class Context:
         cards = [(c, None, ("" if any(plays(a, c) for a in acts) else self.why_not(c))
                   + card_help(c), self.hand_rect(i, len(hand))) for i, c in enumerate(hand)]
         self.view_card(card=card, cards=cards)
+        if playable:
+            kind, menu, _ = self.stack[-1]
+            self.stack[-1] = (kind, menu, "play_hand")
 
     def board_cards(self):
         """Every face-up card on the board, in reading order: [(card, mon, help, board rect)]."""
@@ -2008,20 +2110,33 @@ class Context:
                 B.panel(s, (196, 122, 120, 22))
                 B.text(s, "Shuffling decks...", (256, 124), B.WHITE, shadow=B.INK, center=True)
         # Keep the original popup/wing treatment in classic mode.
-        overlay = None if self.selection_review else (self.stack[-1][1] if self.stack else self.menu if self.mode in ("prompt", "bench", "call") else None)
+        overlay = None if self.selection_review else (self.stack[-1][1] if self.stack else self.menu if self.mode in ("prompt", "bench", "call", "mulligan", "mulligan-bonus") else None)
         if not expanded():
             if overlay or self.mode == "result" or self.notice or self.zoom:
                 self.dim_sides(150)
         elif self.notice or (overlay and self.mode != "call" and not getattr(overlay, "zoomview", False)):
             self.dim_sides(150)
         zoom_popup = overlay is not None and getattr(overlay, "zoomview", False)
-        if self.selection_review:
+        if self.mode == "mulligan":
+            self.draw_mulligan()
+        elif self.mode == "mulligan-bonus":
+            self.draw_mulligan_bonus()
+        elif self.selection_review:
             self.draw_effects()
             self.draw_selection_review()
         elif zoom_popup:
             # Old hits, floating damage and effects belong behind the picker.
             self.draw_effects()
             overlay.draw(self.mid, pygame.time.get_ticks())
+            if self.mode == "prompt" and isinstance(overlay, DZ.SetupPicker) and not overlay.bench:
+                self.review_button(overlay.done_rect, "Confirm")
+            elif self.mode == "prompt" and isinstance(overlay, DZ.PrizePicker) and overlay.chosen is None:
+                self.review_button(LIST_CONFIRM_RECT, "Confirm")
+            elif self.stack and self.top()[2] == "play_hand" and isinstance(overlay, DZ.CardView):
+                card = overlay.cards[overlay.index][0]
+                legal = any(plays(a, card) for a in self.req.get("actions", []))
+                if legal:
+                    self.review_button(overlay.use_rect, "Play card")
         elif self.stack:
             self.draw_overlay(self.stack[-1][1], self.stack[-1][0])
         elif self.mode == "call" and self.menu:
@@ -2033,6 +2148,12 @@ class Context:
         review_kind = self.selection_review_kind()
         if review_kind and not self.selection_review:
             self.review_button(self.selection_review_rect(), "View Hand" if review_kind == "hand" else "View Board")
+        if self.touch_confirmation:
+            U.dim(self.mid, 180)
+            title, _ = self.touch_confirmation
+            U.gbc_help(self.mid, title, pygame.Rect(58, 172, 524, 126))
+            self.review_button(TOUCH_CANCEL_RECT, "Cancel")
+            self.review_button(TOUCH_CONFIRM_RECT, "Confirm")
         if self.mode == "result":
             self.draw_result()
         if self.intro:
@@ -2042,6 +2163,23 @@ class Context:
             sh = pygame.Surface(self.layout.CANVAS)
             sh.set_alpha(int(255 * k))
             self.canvas.blit(sh, (0, 0))
+
+    def draw_mulligan(self):
+        U.dim(self.mid, 150)
+        cur = self.menu.current
+        if cur and cur.card:
+            U.gbc_card(self.mid, cur.card, (20, 24))
+        self.menu.draw(self.mid, pygame.Rect(276, 12, 356, 388), style="gbc")
+        own = self.req["side"] == 0
+        self.review_button(MULLIGAN_RECT, "Mulligan" if own else "Continue")
+        U.gbc_help(self.mid, ("No Basic Pokemon! Shuffle this hand back and draw seven cards."
+                             if own else "%s has no Basic Pokemon and must take a mulligan." % self.opp_name), BOTTOM)
+
+    def draw_mulligan_bonus(self):
+        U.dim(self.mid, 150)
+        self.menu.draw(self.mid, pygame.Rect(276, 12, 356, 388), style="gbc")
+        self.review_button(LIST_CONFIRM_RECT, "Confirm")
+        U.gbc_help(self.mid, "Your opponent took more mulligans. Choose how many extra cards to draw.", BOTTOM)
 
     def dim_sides(self, alpha):
         """Darken the side columns behind a pop-up in the middle (the pop-up darkens its own part)."""
@@ -2238,12 +2376,17 @@ class Context:
                     B.energy_tags(s, 10, 170, m.energy_types, 10)
                 if m.conditions():
                     B.status_tags(s, 10, 146, m.conditions())
-        if card is not None or kind in ("hand", "check", "view", "discard", "attack"):
+        confirm = kind in ("prompt", "hand", "attack", "pick_act", "monact", "resign")
+        if card is not None or confirm or kind in ("hand", "check", "view", "discard", "attack"):
             list_rect = pygame.Rect(276, 12, 356, 388 if self.selection_review_kind() else 432)
         else:
             h = min(380, menu.gbc_height(420)) if self.selection_review_kind() else menu.gbc_height(420)
             list_rect = pygame.Rect(110, max(12, ((400 if self.selection_review_kind() else 440) - h) // 2), 420, h)
         menu.draw(s, list_rect, style="gbc")
+        if confirm:
+            self.review_button(LIST_CONFIRM_RECT, "Confirm")
+            if menu.cancel:
+                self.review_button(LIST_BACK_RECT, "Back")
         help_text = cur.help if cur else ""
         if kind == "hand" and cur and cur.value:
             c = cur.value[1]

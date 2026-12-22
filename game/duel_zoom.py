@@ -492,13 +492,33 @@ class CardView:
             self.section, self.page = index, 0
             audio.sfx("move")
 
+    @staticmethod
+    def reader_style():
+        # In portrait the card reader is a phone-sized 10:9 page, not a
+        # miniature widescreen board. Keep the original pixel font and wrap
+        # the complete effect into more pages instead of ever shrinking it.
+        import display
+        return (U.F32, 36, 5) if display.eff_mode() == 3 else (U.F24, 29, 7)
+
     def sheet_rows(self):
         rows = []
+        font, _, page_lines = self.reader_style()
         for heading, text, cost, side in self._sections[self.section][1]:
-            lines = U.wrap(text, U.F24, 316)
-            for off in range(0, max(1, len(lines)), 7):
+            lines = []
+            for line in U.wrap(text, font, 328):
+                # A long unbroken card name/rule token must also fit the panel.
+                while font.size(line)[0] > 328:
+                    end = 1
+                    while end < len(line) and font.size(line[:end + 1])[0] <= 328:
+                        end += 1
+                    lines.append(line[:end])
+                    line = line[end:]
+                lines.append(line)
+            for off in range(0, max(1, len(lines)), page_lines):
                 rows.append((heading + (" (cont.)" if off else "") if heading else "",
-                             lines[off:off + 7], cost if not off else (), side if not off else ""))
+                             lines[off:off + page_lines], cost if not off else (), side if not off else ""))
+        # Orientation may change live; retain a valid page after reflowing.
+        self.page = max(0, min(self.page, len(rows) - 1))
         return rows
 
     def available_power(self):
@@ -598,16 +618,24 @@ class CardView:
             rows = self.sheet_rows()
             if rows:
                 heading, lines, cost, side = rows[self.page]
+                font, line_h, page_lines = self.reader_style()
+                upright = page_lines == 5
                 if heading:
-                    U.text(s, U.fit(heading, U.F32, 322), (277, 146), U.F32, gold)
+                    hfont, hlines = U.name_lines(heading, (U.F32, U.F24), 328, max_lines=2)
+                    if upright:
+                        for i, line in enumerate(hlines):
+                            U.text(s, line, (277, 137 + i * 32), hfont, gold)
+                    else:
+                        U.text(s, U.fit(heading, U.F32, 322), (277, 146), U.F32, gold)
                 x = 277
                 for typ in cost:
-                    s.blit(U.energy_icon(typ, 24), (x, 190))
+                    s.blit(U.energy_icon(typ, 24), (x, 205 if upright else 190))
                     x += 29
                 if side:
-                    U.text(s, side, (595, 188), U.F24, muted, right=True)
+                    U.text(s, side, (595, 203 if upright else 188), U.F24, muted, right=True)
+                body_y = (232 if heading else 156) if upright else 228
                 for i, line in enumerate(lines):
-                    U.text(s, line, (277, 228 + i * 29), U.F24, paper)
+                    U.text(s, line, (277, body_y + i * line_h), font, paper)
                 if len(rows) > 1:
                     r = pygame.Rect(276, 440, 330, 43)
                     pill(s, r, (42, 54, 105), gold)

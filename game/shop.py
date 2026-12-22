@@ -18,6 +18,7 @@ import tcg_decks as D
 import tcg_ui as U
 from gauntlet import Gauntlet
 from tcg.cards import CARDS
+from tcg import text as T
 
 CLERK = "Penny"
 SHOP_SETS = D.TCG_ISLAND_SETS
@@ -97,7 +98,7 @@ class Shop:
         self.screen = self.canvas
         self.input = U.Input()
         self.backdrop = None
-        self.mode = "sets"            # sets -> items -> confirm -> opening
+        self.mode = "sets"            # sets -> items -> confirm -> opening / catalog
         self.done = False
         self.message = ""
         self.opening = None
@@ -106,6 +107,7 @@ class Shop:
         self.items = None
         self.confirm = None
         self.confirm_what = None
+        self.catalog = None
 
     # ---------------------------------------------------------------- menus
     def set_entries(self):
@@ -121,7 +123,7 @@ class Shop:
     def item_entries(self):
         return [U.Entry("Booster pack", "pack", right=str(D.pack_price(self.set_id, self.pd))),
                 U.Entry("Booster box", "box", right="{:,}".format(D.box_price(self.set_id, self.pd))),
-                U.Entry("Back", "back")]
+                U.Entry("View set", "catalog"), U.Entry("Back", "back")]
 
     @property
     def set_id(self):
@@ -147,6 +149,8 @@ class Shop:
             save = self.price("pack") * D.BOX_PACKS - self.price("box")
             return "%d %s packs for %s. Save %s versus single packs.%s" % (
                 D.BOX_PACKS, name, coins_text(self.price("box")), coins_text(save), sale)
+        if what == "catalog":
+            return "Browse all the cards you could find in this set before you buy."
         return "Pick another set."
 
     # ---------------------------------------------------------------- loop
@@ -188,7 +192,11 @@ class Shop:
                 self.message = ""
             elif r and r[0] == "select":
                 what = r[1].value
-                if self.pd.coins < self.price(what):
+                if what == "catalog":
+                    self.catalog = SetCatalog(self.pd, self.set_id)
+                    self.mode = "catalog"
+                    self.message = ""
+                elif self.pd.coins < self.price(what):
                     audio.sfx("error")
                     self.message = "That costs %s, and you have %s. Win some duels and come back!" % (
                         coins_text(self.price(what)), coins_text(self.pd.coins))
@@ -199,6 +207,10 @@ class Shop:
                                               "Buy %s for %s?" % (label, coins_text(self.price(what))), row_h=40)
                     self.mode = "confirm"
                     self.message = ""
+        elif self.mode == "catalog":
+            if self.catalog.handle(presses, taps):
+                self.mode = "items"
+                self.catalog = None
         elif self.mode == "confirm":
             r = self.confirm.handle(presses, taps)
             if r and (r[0] == "cancel" or (r[0] == "select" and not r[1].value)):
@@ -244,6 +256,9 @@ class Shop:
         s.blit(self.backdrop, (0, 0))
         s.blit(backdrop_tint(), (0, 0))
         self.draw_header(s)
+        if self.mode == "catalog":
+            self.catalog.draw(s, t)
+            return
         if self.mode == "sets":
             self.draw_sets(s, LEFT)
         else:
@@ -256,7 +271,8 @@ class Shop:
     def draw_header(self, s):
         frame(s, HEAD)
         title_w = U.text(s, "CARD SHOP", (HEAD.x + 18, HEAD.y + 5), U.F40, GOLD, shadow=INK)
-        U.text(s, self.counter_label, (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
+        counter = D.SET_NAMES[self.set_id].upper() if self.mode == "catalog" else self.counter_label
+        U.text(s, counter, (HEAD.x + 48 + title_w, HEAD.y + 10), U.F32, LABEL)
         w = U.text(s, "{:,}".format(self.pd.coins), (HEAD.right - 18, HEAD.y + 10), U.F32, WHITE, right=True)
         s.blit(coin(24), (HEAD.right - 18 - w - 32, HEAD.y + 16))
 
@@ -296,21 +312,21 @@ class Shop:
         U.text(s, U.fit(D.SET_NAMES[self.set_id].upper(), U.F32, rect.w - 32), (rect.x + 16, rect.y + 10),
                U.F32, GOLD, shadow=INK)
         save = D.pack_price(self.set_id, self.pd) * D.BOX_PACKS - D.box_price(self.set_id, self.pd)
-        subs = {"pack": pack_contents(self.set_id), "box": "%d packs, save %d" % (D.BOX_PACKS, save), "back": "Other sets"}
+        subs = {"pack": pack_contents(self.set_id), "box": "%d packs, save %d" % (D.BOX_PACKS, save), "catalog": "Browse cards", "back": "Other sets"}
 
         def row(i, e, r, on):
             U.text(s, e.label, (r.x + 20, r.y + 1), U.F32, WHITE if on else LABEL)
-            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 30), U.F32, LABEL if on else MUTED)
+            U.text(s, subs.get(e.value, ""), (r.x + 20, r.y + 26), U.F24, LABEL if on else MUTED)
             if e.value in ("pack", "box"):
                 price = self.price(e.value)
                 ok = self.pd.coins >= price
                 w = U.text(s, "{:,}".format(price), (r.right - 10, r.y + 14), U.F32, GOLD if ok else POOR, right=True)
                 s.blit(coin(16), (r.right - 10 - w - 22, r.y + 18))
 
-        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, 3 * 65), 65, row)
+        list_rows(s, m, pygame.Rect(rect.x + 6, rect.y + 44, rect.w - 12, 4 * 50), 50, row)
         # the player's collection of this set
         have, total = owned(self.pd, self.set_id)
-        y = rect.bottom - 92
+        y = rect.bottom - 84
         pygame.draw.rect(s, B.PANEL_EDGE, (rect.x + 16, y, rect.w - 32, 2))
         U.text(s, "YOUR COLLECTION", (rect.x + 18, y + 10), U.F32, GOLD)
         U.text(s, "%d/%d" % (have, total), (rect.right - 18, y + 10), U.F32, WHITE, right=True)
@@ -444,6 +460,186 @@ POOR = (232, 96, 88)
 SET_COLOURS = {"base1": (32, 88, 168), "base2": (56, 136, 64), "base3": (168, 128, 88), "base4": (40, 64, 168),
                "base5": (168, 40, 48), "gym1": (48, 128, 88), "gym2": (216, 120, 40)}
 _look = {}
+
+
+def pack_eligible(card):
+    """Match the actual shop booster pool without drawing cards or advancing RNG."""
+    return (D.in_boosters(card) and not (card.kind == "energy" and not card.special)
+            and D.playable(card))
+
+
+def card_number(cid):
+    tail = cid.rsplit("-", 1)[-1]
+    digits = "".join(ch for ch in tail if ch.isdigit())
+    return int(digits) if digits else 9999, tail
+
+
+class SetCatalog:
+    """Read-only shop set checklist, including unowned cards and pack availability.
+
+    The default view is the actual booster pool. All Cards shows the rest of
+    the printed set (e.g. basic Energy and gifts) explicitly marked unavailable.
+    Neither browsing nor opening card details calls the pack generator.
+    """
+    LIST = pygame.Rect(12, 72, 568, 438)
+    VIEW = pygame.Rect(588, 72, 424, 438)
+    FILTER = pygame.Rect(422, 82, 150, 38)
+    PREV = pygame.Rect(12, 518, 122, 50)
+    NEXT = pygame.Rect(144, 518, 122, 50)
+    BACK = pygame.Rect(274, 518, 160, 50)
+    READ = pygame.Rect(588, 518, 424, 50)
+    CARD = pygame.Rect(691, 82, 218, 300)
+    ROW_H = 46
+    VISIBLE = 8
+
+    def __init__(self, pd, sid):
+        self.pd, self.sid = pd, sid
+        self.all_ids = sorted((k for k, c in CARDS.items() if c.set == sid), key=card_number)
+        self.pack_ids = [k for k in self.all_ids if pack_eligible(CARDS[k])]
+        self.all_cards = False
+        self.ids = self.pack_ids
+        self.index = self.top = 0
+        self.detail = None
+        self.detail_offset = 192
+
+    @property
+    def current(self):
+        return self.ids[self.index] if self.ids else None
+
+    def rows(self):
+        return [(i, pygame.Rect(self.LIST.x + 8, self.LIST.y + 56 + (i - self.top) * self.ROW_H,
+                                self.LIST.w - 16, self.ROW_H - 4))
+                for i in range(self.top, min(len(self.ids), self.top + self.VISIBLE))]
+
+    def move(self, i):
+        if not self.ids:
+            return
+        before = self.index
+        self.index = max(0, min(len(self.ids) - 1, i))
+        self.top = min(max(self.top, self.index - self.VISIBLE + 1), self.index)
+        if before != self.index:
+            audio.sfx("move")
+
+    def toggle_filter(self):
+        old = self.current
+        self.all_cards = not self.all_cards
+        self.ids = self.all_ids if self.all_cards else self.pack_ids
+        self.index = self.top = 0
+        if old in self.ids:
+            self.move(self.ids.index(old))
+        audio.sfx("select")
+
+    def open_detail(self):
+        if self.current is not None:
+            import duel_zoom as Z
+            # Pure card data, no live Mon/actions: the shared sheet cannot play a card.
+            self.detail = Z.CardView([(CARDS[k], None, "", None) for k in self.ids], self.index)
+
+    def handle(self, presses, taps):
+        if self.detail is not None:
+            # CardView draws in the centred 640x576 surface, as in the duel.
+            inner_taps = [(x - self.detail_offset, y) for x, y in taps]
+            if any(b in ("up", "down") for b in presses):
+                for b in presses:
+                    if b in ("up", "down"):
+                        self.detail.flip(-1 if b == "up" else 1)
+            if self.detail.handle([b for b in presses if b not in ("up", "down")], inner_taps):
+                self.move(self.detail.index)
+                self.detail = None
+                audio.sfx("back")
+            return False
+        for b in presses:
+            if b in ("cancel", "start"):
+                audio.sfx("back")
+                return True
+            if b == "select":
+                self.toggle_filter()
+            elif b == "affirm":
+                self.open_detail()
+                return False
+            elif b in ("up", "down", "left", "right"):
+                self.move(self.index + {"up": -1, "down": 1, "left": -self.VISIBLE,
+                                        "right": self.VISIBLE}[b])
+        for pos in taps:
+            if self.BACK.collidepoint(pos):
+                audio.sfx("back")
+                return True
+            elif self.PREV.collidepoint(pos):
+                self.move(self.index - self.VISIBLE)
+            elif self.NEXT.collidepoint(pos):
+                self.move(self.index + self.VISIBLE)
+            elif self.FILTER.collidepoint(pos):
+                self.toggle_filter()
+            elif self.READ.collidepoint(pos) or self.CARD.collidepoint(pos):
+                self.open_detail()
+                return False
+            else:
+                for i, r in self.rows():
+                    if r.collidepoint(pos):
+                        self.move(i)
+                        break
+        return False
+
+    def draw(self, s, now):
+        import display
+        frame(s, self.LIST)
+        frame(s, self.VIEW)
+        count = len(self.ids)
+        label = "All cards (%d)" % count if self.all_cards else "Pack cards (%d)" % count
+        U.text(s, U.fit(label, U.F32, self.LIST.w - self.FILTER.w - 32),
+               (self.LIST.x + 14, self.LIST.y + 13), U.F32, GOLD)
+
+        def button(r, label, enabled=True):
+            pygame.draw.rect(s, (52, 52, 112) if enabled else (36, 38, 62), r)
+            pygame.draw.rect(s, GOLD if enabled else B.PANEL_EDGE, r, 2)
+            U.text(s, U.fit(label, U.F32, r.w - 16), (r.centerx, r.centery - 16), U.F32,
+                   WHITE if enabled else MUTED, center=True)
+
+        button(self.FILTER, "Pack only" if self.all_cards else "All cards")
+        for i, r in self.rows():
+            k = self.ids[i]
+            c = CARDS[k]
+            allowed = k in self.pack_ids
+            have = self.pd.card_pool.get(k, 0)
+            on = i == self.index
+            if on:
+                pygame.draw.rect(s, (52, 52, 112), r)
+                pygame.draw.rect(s, GOLD, r, 2)
+            # The same set contains multiple printings of the same name; show card numbers.
+            U.text(s, "No. " + card_number(k)[1], (r.x + 8, r.y + 9), U.F24, LABEL)
+            rarity = (c.rarity or "").capitalize() if allowed else "Not in packs"
+            name_w = r.w - 78 - 68 - U.F24.size(rarity)[0] - 12
+            U.text(s, U.fit(T.clean(c.name), U.F32, name_w), (r.x + 78, r.y + 4),
+                   U.F32, WHITE if on else LABEL)
+            U.text(s, rarity, (r.right - 68, r.y + 10), U.F24,
+                   GOLD if allowed and c.rarity == "rare" else LABEL if allowed else MUTED, right=True)
+            U.text(s, "x%d" % have, (r.right - 8, r.y + 4), U.F32, GOLD if have else MUTED, right=True)
+        button(self.PREV, "< Prev", self.index > 0)
+        button(self.NEXT, "Next >", self.index + 1 < count)
+        button(self.BACK, "Back")
+        U.text(s, "%d/%d" % (self.index + 1 if count else 0, count), (510, 526),
+               U.F32, GOLD, center=True)
+        button(self.READ, "Read card", bool(self.current))
+        if self.current is None:
+            U.text(s, "No cards in this view.", self.VIEW.center, U.F24, MUTED, center=True)
+        else:
+            c = CARDS[self.current]
+            s.blit(U.card_image(c, tuple(self.CARD.size)), self.CARD.topleft)
+            display.hd_card(c, self.CARD, surf=s)
+            name = T.clean(c.name)
+            for line_index, line in enumerate(U.wrap(name, U.F32, self.VIEW.w - 22)[:2]):
+                U.text(s, line, (self.VIEW.centerx, self.CARD.bottom + 5 + line_index * 27),
+                       U.F32, WHITE, center=True)
+            status = ("Available in packs" if self.current in self.pack_ids else
+                      "Not available in packs")
+            U.text(s, status, (self.VIEW.centerx, self.VIEW.bottom - 52), U.F24, GOLD, center=True)
+            U.text(s, "Owned: %d" % self.pd.card_pool.get(self.current, 0),
+                   (self.VIEW.centerx, self.VIEW.bottom - 30), U.F24, LABEL, center=True)
+        if self.detail is not None:
+            # Dim the full shop before drawing the same readable sheet used for duels.
+            display._state["hd"] = []
+            U.dim(s, 220)
+            self.detail.draw(s.subsurface((self.detail_offset, 0, 640, 576)), now)
 
 
 def shade(col, f):
