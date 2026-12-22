@@ -75,9 +75,11 @@ def _portrait_layout(width):
     specs = {
         "OPP_PLATE": (2, 2, 116, 32), "OPP_HAND": (122, 6, 88, 13),
         "OPP_PRIZES": (2, 39, 62, 70), "OPP_BENCH": (68, 36, 116, 91),
-        "OPP_ACTIVE": (186, 25, 56, 104), "OPP_PILES": (244, 2, 74, 64),
+        # Keep the original active card ratio (240x330); only fit it to the
+        # compact reserved slot, centered vertically. Never stretch to fill it.
+        "OPP_ACTIVE": (186, 38, 56, 77), "OPP_PILES": (244, 2, 74, 64),
         "OPP_STADIUM": (269, 82, 35, 46), "YOU_PILES": (2, 151, 64, 62),
-        "YOU_STADIUM": (17, 224, 34, 27), "YOU_ACTIVE": (70, 150, 60, 100),
+        "YOU_STADIUM": (17, 224, 34, 27), "YOU_ACTIVE": (70, 158, 60, 83),
         "YOU_BENCH": (132, 155, 116, 91), "YOU_PRIZES": (252, 158, 66, 68),
         "LOG_BOX": (225, 231, 93, 55), "YOU_PLATE": (2, 254, 72, 32),
         "END_BTN": (224, 133, 48, 22), "FORFEIT_BTN": (274, 133, 44, 22),
