@@ -1451,8 +1451,8 @@ class AirportNeo:
         self.bg_image=pygame.transform.scale(self.bg_image, (self.bg_image.get_width() * 4, self.bg_image.get_height() * 4))
         self.obstacles=[_mirror(r) for r in AirportTcg().obstacles]
         self.step_triggers=[AirportNeoBottomExit, AirportNeoPlaneGate, neo_flight_GreeterBlock()]
-        self.interact_object_triggers=[neo_flight_statue()]
-        self.npcs=[map_npcs.NeoGreeter, map_npcs.StadiumFan, map_npcs.Traveller, map_npcs.NeoNadia]
+        self.interact_object_triggers=[neo_flight_statue(), map_objects.NeoAirportShopCounter]
+        self.npcs=[map_npcs.NeoGreeter, map_npcs.StadiumFan, map_npcs.Traveller, map_npcs.NeoNadia, map_npcs.Polly]
 
 
 def neo_flight_GreeterBlock():

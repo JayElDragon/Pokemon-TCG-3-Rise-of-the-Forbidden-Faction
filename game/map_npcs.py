@@ -896,6 +896,7 @@ NeoNadia = type("NeoNadia", (story_npc("Nadia", 78, None, (4, 8), "up", "neo_fli
 
 # The airport card shop: Penny stands behind the counter; the counter (map_objects) talks to her.
 Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
+Polly = story_npc("Polly", 18, None, (4, 3), "down", "shop.neo_clerk")
 
 # Ishihara's house (the owner is away; Tammy looks after his card library)
 Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3", portrait_file="neo/tammy_ishihara.png")

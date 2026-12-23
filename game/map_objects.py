@@ -122,6 +122,16 @@ class AirportShopCounter(BaseMapObjectClass):
         shop.clerk(None, inner_context)
 
 
+class NeoAirportShopCounter(BaseMapObjectClass):
+    """The mirrored airport counter, open to travellers on the Neo side."""
+    def def_rect(self):
+        self.rect = pygame.Rect(192, 256, 192, 64)
+
+    def interact_object(self, inner_context):
+        import shop
+        shop.neo_clerk(None, inner_context)
+
+
 class _Shelf(BaseMapObjectClass):
     which = "top"
 

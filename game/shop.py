@@ -66,6 +66,24 @@ def clerk(npc, ic):
     return g
 
 
+def neo_clerk(npc, ic):
+    """Polly shares the other airport counter's catalog and medal unlocks."""
+    pd = ic.player_data
+    g = Gauntlet(ic)
+    name = "Polly"
+    portrait = clerk_portrait()
+    if not pd.event_flags.get("met_polly"):
+        pd.event_flags["met_polly"] = True
+        g.steps.append(g.say("Welcome to Neo Continent! I'm Polly. My sister Penny runs the "
+                             "other airport counter. We stock the same packs and boxes.", name, portrait))
+    else:
+        g.steps.append(g.say("Back for boosters? You have %s." % coins_text(pd.coins), name, portrait))
+    g.steps.append(("overlay", lambda: Shop(ic, name, counter_label="NEO AIRPORT COUNTER")))
+    g.steps.append(g.say("Thanks for stopping by! Good luck on Neo Continent.", name, portrait))
+    g.start(npc)
+    return g
+
+
 def lounge_clerk(npc, ic):
     """The card counter in a club lounge: one of Penny's sisters runs each one."""
     pd = ic.player_data
