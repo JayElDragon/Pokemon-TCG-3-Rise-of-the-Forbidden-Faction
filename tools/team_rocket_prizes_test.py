@@ -81,6 +81,8 @@ async def run(layout, print_id):
 
     # Actually choose the card through the human UI and execute the legal engine action.
     ctx.cursor=("hand",0);key(ctx,"affirm")
+    assert ctx.touch_confirmation and not future.done()
+    key(ctx,"affirm")
     assert future.done()
     act=future.result(); assert act.card.id==print_id and act.tkind=="teamRocket"
     got=act.card; await g.perform(me,act); assert g.prizes_face_up and got in me.discard and got not in me.hand
