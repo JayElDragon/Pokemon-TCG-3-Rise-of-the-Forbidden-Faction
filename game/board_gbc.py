@@ -453,8 +453,8 @@ def plate(s, r, portrait, name, title, col):
             text(s, label, (x + 2, rib.y - 1), small=True)
 
 
-def prizes(s, r, left, total=6):
-    """The Prize cards, three to a row."""
+def prizes(s, r, left, total=6, *, revealed=()):
+    """Prize slots show backs unless the caller supplies public face-up cards."""
     r = pygame.Rect(r)
     panel(s, r)
     sr = R(r)
@@ -466,7 +466,10 @@ def prizes(s, r, left, total=6):
     for i in range(total):
         q = prize_slot(r, i)
         if i < left:
-            card_back(s, q)
+            if i < len(revealed):
+                face(s, q, revealed[i])
+            else:
+                card_back(s, q)
         else:
             dotted(s, q)
 

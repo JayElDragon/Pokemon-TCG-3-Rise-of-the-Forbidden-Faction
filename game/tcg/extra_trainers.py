@@ -11,8 +11,8 @@ engine calls at fixed moments (end_turn, on_bench, attacks_of, ...).
 Simplified on purpose (the duel has no hidden cards to look at): Blaine's Quiz #1 (no
 Pokemon lengths in the data: a coin decides whether the opponent guesses right), Sabrina's ESP
 (re-flips the first tails of that attack), Lt. Surge's Secret Plan (the card shows at once: a
-Basic Pokemon goes to the Bench, anything else is discarded), Charity (no damage reduction),
-Here Comes Team Rocket! (Prizes are never shown anyway).
+Basic Pokemon goes to the Bench, anything else is discarded), Charity (no damage reduction).
+Here Comes Team Rocket! sets a duel-wide flag: both Prize piles stay public until the duel ends.
 """
 import random
 

@@ -771,14 +771,14 @@ class Hero:
 
 
 class PrizePicker:
-    """TCG Legacy's prize stage: your face-down Prize cards fan out, you pick one (tap it, or arrows + A), it rises
-    to the middle, flips to show itself, and then goes to your hand."""
+    """Prize cards fan out. Hidden cards flip on selection; revealed ones stay face up."""
     zoomview = True
     W, H = 96, 132
     RISE, FLIP, SHOW = 300, 420, 650
 
-    def __init__(self, cards, ids):
+    def __init__(self, cards, ids, *, face_up=False):
         self.cards, self.ids = cards, ids          # the real cards (for the reveal) and the engine's option ids
+        self.face_up = face_up
         self.index = 0
         self.t0 = pygame.time.get_ticks()
         self.chosen = None
@@ -834,7 +834,8 @@ class PrizePicker:
             rr = r.move(0, int((1 - k) * 260))
             if i == self.index and self.chosen is None:
                 rr = rr.move(0, -14 - int(abs(math.sin(now / 220.0)) * 4))
-            s.blit(back, rr.topleft)
+            img = U.card_image(self.cards[i], (self.W, self.H)) if self.face_up else back
+            s.blit(img, rr.topleft)
             pygame.draw.rect(s, (8, 16, 32), rr, 2)
             if i == self.index and self.chosen is None:
                 pygame.draw.rect(s, (8, 16, 32), rr.inflate(14, 14), 3, border_radius=6)
@@ -847,7 +848,9 @@ class PrizePicker:
             big.center = (320, 300)
             r = lerp_rect(self.rects[self.chosen], big, ease_out(dt / self.RISE))
             card = self.cards[self.chosen]
-            if dt < self.RISE:
+            if self.face_up:
+                face, sx = card, 1.0
+            elif dt < self.RISE:
                 face, sx = None, 1.0
             else:
                 f = min(1.0, (dt - self.RISE) / self.FLIP)
@@ -870,8 +873,12 @@ class PrizePicker:
                 import tcg.text as T
                 U.text(s, T.clean(T.card_name(card)), (320, r.bottom + 12), U.F32, (255, 230, 80), center=True,
                        shadow=U.BLACK)
-        info_panel(s, "Tap a card, or move with the arrows and press A." if self.chosen is None else
-                   "Your Prize card goes to your hand.")
+        if self.face_up and self.chosen is None:
+            import tcg.text as T
+            info_panel(s, T.clean(T.card_name(self.cards[self.index])) + " - select and confirm.")
+        else:
+            info_panel(s, "Tap a card, or move with the arrows and press A." if self.chosen is None else
+                       "Your Prize card goes to your hand.")
 
 
 def info_panel(s, text, mon=None, rect=None):

@@ -2372,7 +2372,9 @@ class Game:
 
     async def take_prize(self, p):
         i = await self.ask(p, dict(kind="prize", title="prompt.prize.title", text="prompt.prize.text",
-                                   options=[Obj(id=str(k), back=True) for k in range(len(p.prizes))]))
+                                   options=[Obj(id=str(k), back=not self.prizes_face_up,
+                                                card=c if self.prizes_face_up else None)
+                                            for k, c in enumerate(p.prizes)]))
         try:
             k = min(int(i), len(p.prizes) - 1)
         except (TypeError, ValueError):

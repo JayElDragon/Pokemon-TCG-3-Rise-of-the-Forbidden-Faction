@@ -838,8 +838,10 @@ class Context:
     async def on_prize(self, p, card):
         audio.sfx("prize")
         mine = p.idx == 0
-        # mine was already turned over on the prize stage: it flies face up
-        self.anim("fly", 0.6, card=card if mine else None, flip=False, start=self.prize_center(p.idx), end=self.hand_center(p.idx),
+        # My card was shown during selection. Opponent's card is public only if
+        # Here Comes Team Rocket! revealed both sets of Prize cards.
+        public = self.game is not None and self.game.prizes_face_up
+        self.anim("fly", 0.6, card=card if mine or public else None, flip=False, start=self.prize_center(p.idx), end=self.hand_center(p.idx),
                   size=(56, 78) if mine else (28, 40), lift=50)
         await wait(0.6)
         if mine and self.prize_lines:
@@ -1011,7 +1013,7 @@ class Context:
             me = self.game.players[0]
             ids = [o.id for o in prompt.options]
             cards = [me.prizes[min(int(i), len(me.prizes) - 1)] for i in ids]
-            self.menu = DZ.PrizePicker(cards, ids)
+            self.menu = DZ.PrizePicker(cards, ids, face_up=self.game.prizes_face_up)
             return
         if getattr(prompt, "kind", None) == "setup-active" and prompt.options:
             self.menu = DZ.SetupPicker([o.card for o in prompt.options], [o.id for o in prompt.options])
@@ -1316,6 +1318,10 @@ class Context:
                 slot = "Active" if m is p.active else "Bench %d" % i
                 e.append(U.Entry(T.clean("%s %s: %s" % (side, slot, mon_name(m))), ("mon", m), card=m.card, mon=m,
                                  right="%d HP" % m.hp_left, help=mon_help(m)))
+            if g.prizes_face_up:
+                for i, c in enumerate(p.prizes):
+                    e.append(U.Entry(T.clean("%s Prize %d: %s" % (side, i + 1, T.card_name(c))),
+                                     ("card", c), card=c, help=card_help(c)))
         e.append(U.Entry("Your discard pile (%d)" % len(me.discard), ("pile", me.discard, "Your discard pile")))
         e.append(U.Entry("%s's discard pile (%d)" % (self.opp_name, len(op.discard)), ("pile", op.discard, "%s's discard pile" % self.opp_name)))
         if g.stadium:
@@ -1810,6 +1816,10 @@ class Context:
                 if pl.active:
                     spots.append((pl.active, self.layout.OPP_ACTIVE if side == 1 else self.layout.YOU_ACTIVE))
             return [(("mon", m.id), r) for m, r in spots if m.id in self.aim["acts"]]
+        if g.prizes_face_up:
+            for side, p, panel in ((1, op, self.layout.OPP_PRIZES), (0, me, self.layout.YOU_PRIZES)):
+                for i in range(len(p.prizes)):
+                    t.append((("prize", side, i), B.prize_slot(panel, i)))
         for i, m in enumerate(op.bench):
             t.append((("mon", m.id), self.bench_slot(1, i)))
         t.append((("discard", 1), self.discard_slot(1)))
@@ -1976,6 +1986,8 @@ class Context:
                 rows = [row for row in self.board_cards() if row[1] is m]
                 if rows:
                     self.view_card(mon=m, cards=rows, show_power=True)
+        elif kind == "prize" and self.game.prizes_face_up:
+            self.use_target(key)
         elif kind == "stadium" and self.game.stadium:
             self.view_stadium()
         elif kind == "discard":
@@ -2006,6 +2018,10 @@ class Context:
             if m.tools:
                 return label + " / " + T.clean(", ".join(t.card.name for t in m.tools))
             return label + (" / Power: " + notice[0] if notice else "")
+        if key[0] == "prize" and g.prizes_face_up:
+            pile = g.players[key[1]].prizes
+            if 0 <= key[2] < len(pile):
+                return T.clean("%s Prize: %s" % ("Your" if key[1] == 0 else "Opp.", T.card_name(pile[key[2]])))
         if key[0] == "discard":
             pile = g.players[key[1]].discard
             return "%s discard (%d): Open pile" % ("Your" if key[1] == 0 else "Opp.", len(pile))
@@ -2056,6 +2072,11 @@ class Context:
             if m is not None:
                 audio.sfx("select")
                 self.open_mon(m)
+        elif kind == "prize" and g.prizes_face_up:
+            pile = g.players[key[1]].prizes
+            if 0 <= key[2] < len(pile):
+                audio.sfx("select")
+                self.view_card(card=pile[key[2]])
         elif kind == "discard":
             audio.sfx("select")
             pile = g.players[key[1]].discard
@@ -2118,6 +2139,10 @@ class Context:
             out.append((me.active.card, me.active, mon_facts(me.active), self.layout.YOU_ACTIVE))
         for i, m in enumerate(me.bench):
             out.append((m.card, m, mon_facts(m), self.bench_slot(0, i)))
+        if g.prizes_face_up:
+            for p, panel in ((op, self.layout.OPP_PRIZES), (me, self.layout.YOU_PRIZES)):
+                for i, c in enumerate(p.prizes):
+                    out.append((c, None, card_help(c), B.prize_slot(panel, i)))
         return out
 
     def view_card(self, mon=None, card=None, cards=None, rect=None, show_power=False):
@@ -2366,7 +2391,8 @@ class Context:
                   and 0 <= pygame.time.get_ticks() - a["t0"] < a["dur"]}
         # opponent
         B.plate(s, self.layout.OPP_PLATE, self.portrait, T.clean(self.opp_name).upper(), self.opp_title, (176, 40, 56))
-        B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0))
+        B.prizes(s, self.layout.OPP_PRIZES, len(op.prizes), getattr(g, "prize_count", PRIZES) - getattr(g, "prize_cut", {}).get(1, 0),
+                 revealed=op.prizes if g.prizes_face_up else ())
         oh = self.layout.OPP_HAND
         B.panel(s, oh)
         if pixel_font.SIZE:
@@ -2443,7 +2469,8 @@ class Context:
                 [c for c in me.discard if id(c) not in flying] if flying else me.discard)
         B.stadium(s, self.layout.YOU_STADIUM, g.stadium.card if g.stadium and g.stadium.owner == 0 else None,
                   compact=self.layout.compact)
-        B.prizes(s, self.layout.YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES))
+        B.prizes(s, self.layout.YOU_PRIZES, len(me.prizes), getattr(g, "prize_count", PRIZES),
+                 revealed=me.prizes if g.prizes_face_up else ())
         n = len(me.hand)
         lifted = None
         dragging = getattr(self, "drag", None) if my_turn else None
