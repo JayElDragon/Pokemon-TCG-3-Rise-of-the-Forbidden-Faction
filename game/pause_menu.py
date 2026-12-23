@@ -406,7 +406,7 @@ class PauseMenu:
 
     # ---------------------------------------------------------------- options
     BASE_OPTIONS = [("music", "Music"), ("sfx", "Sound FX"), ("trophy_alerts", "Trophy alerts"),
-                    ("text", "Text speed"), ("bold_text", "Text Weight"), ("text_size", "Text Size"), ("duel", "Duel speed"),
+                    ("text", "Text speed"), ("bold_text", "Text Weight"), ("text_size", "Text Size"), ("duel", "Duel speed"), ("review_opening_hand", "Review Opening Hand"), ("confirm_item_use", "Confirm Item Use"),
                     ("screen", "Screen"), ("pixel_scale", "Pixel scale"), ("hdcards", "Cards"), ("orient", "View"), ("portrait_size", "Game picture"), ("fps", "FPS counter"), ("touch", "Touch pad"),
                     ("controls", "Controls")]
     ACTIONS = ("controls", "done")          # rows that do something instead of holding a value
@@ -452,6 +452,8 @@ class PauseMenu:
         "text": "How fast the words appear in a conversation. A shows the whole page at once.",
         "bold_text": "Bold is the default. Normal restores the original pixel stroke. Text Size is separate.",
         "text_size": "Normal keeps the original size. Large increases readable game text. Tight labels stay fitted.",
+        "review_opening_hand": "On: see every card in your hand before choosing Active and Bench Pokemon. Off: use the original Basic picker; View Hand stays available.",
+        "confirm_item_use": "On: confirm before playing a Trainer or Item. Cancel keeps the card. Off: use the original action flow.",
         "duel": "How long the pauses and animations in a duel last. Turbo is for seasoned duellists!",
         "screen": "The game's shape on your screen. Full: all of it. 4:3: a classic frame. 10:9: the "
                   "Game Boy Color picture alone. Use View to switch the layout on Android.",

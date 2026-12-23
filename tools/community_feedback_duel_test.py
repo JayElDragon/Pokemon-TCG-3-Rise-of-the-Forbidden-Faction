@@ -67,6 +67,10 @@ async def touch(layout):
     midtap(ctx,menu.back_rect);assert ctx.top() is None and not future.done()
     tap(ctx,B.R(ctx.hand_rect(0,len(me.hand))).center)
     midtap(ctx,ctx.top()[1].use_rect)
+    assert ctx.touch_confirmation and not future.done()
+    midtap(ctx,duel.TOUCH_CANCEL_RECT);assert not future.done() and me.hand[0].name=="Bill"
+    tap(ctx,B.R(ctx.hand_rect(0,len(me.hand))).center);midtap(ctx,ctx.top()[1].use_rect)
+    midtap(ctx,duel.TOUCH_CONFIRM_RECT)
     assert future.done() and future.result().card.name=="Bill"
     # Touch Energy: read first; then choose target; confirm remains explicit.
     future=ctx.ask("turn",actions=g.legal_actions(me))
@@ -86,7 +90,9 @@ async def touch(layout):
     # Keyboard controller mappings still commit exactly as before.
     future=ctx.ask("turn",actions=g.legal_actions(me))
     ctx.cursor=("hand",0)
-    key(ctx,"affirm");assert future.done() and future.result().card.name=="Bill"
+    key(ctx,"affirm");assert ctx.touch_confirmation and not future.done()
+    key(ctx,"cancel");assert not future.done()
+    key(ctx,"affirm");key(ctx,"affirm");assert future.done() and future.result().card.name=="Bill"
     # Selection list first row and repeated taps should never answer directly.
     p=Obj(kind="target", title="prompt.gen.title", text="", options=[
         Obj(id="1",card=me.hand[0]),Obj(id="2",card=me.hand[1])])

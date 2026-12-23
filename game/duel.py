@@ -568,7 +568,7 @@ class Context:
         if mode == "prompt":
             self.open_prompt(req["prompt"])
         elif mode == "bench":
-            self.bench_pick = {c.uid for c in req["basics"]}
+            self.bench_pick = {c.uid for c in req["basics"][:5]}
             self.menu = DZ.SetupPicker(list(req["basics"]), [c.uid for c in req["basics"]], bench=True,
                                        picked=[c.uid for c in req["basics"]][:5])
         elif mode == "call":
@@ -585,11 +585,26 @@ class Context:
             self.menu = U.ListMenu(entries, "Mulligan bonus", cancel=False)
         # Review the actual opening hand before either setup decision. This is
         # not an answer to the engine; the original picker remains suspended.
-        if self.setup_review_available():
+        import options
+        if self.setup_review_available() and options.VALUES["review_opening_hand"]:
             self.open_selection_review("hand")
         return self.future
 
-    def answer(self, value):
+    def answer(self, value, *, item_confirmed=False):
+        # Funnel ALL player action paths (touch, card view, board targeting
+        # and controller) through one gate, before the engine receives it.
+        import options
+        if (not item_confirmed and options.VALUES["confirm_item_use"]
+                and self.mode == "turn" and self.future is not None
+                and getattr(value, "kind", None) == "trainer"):
+            future = self.future
+            card = getattr(value, "card", None)
+            title = "Use %s?" % T.clean(T.card_name(card)) if card else "Use this Trainer?"
+            def commit():
+                if self.future is future and self.mode == "turn":
+                    self.answer(value, item_confirmed=True)
+            self.confirm_touch(title, commit)
+            return
         f = self.future
         self.future = None
         self.aim = None
@@ -1069,8 +1084,13 @@ class Context:
             # Every actual instance is listed, including duplicate printings,
             # Trainers, Energy and evolutions; do not use prompt.options here.
             entries = [U.Entry(T.clean(T.card_name(c)), card=c, help=card_help(c)) for c in hand]
+            if self.mode == "bench":
+                for entry in entries:
+                    if any(c is entry.card for c in self.req["basics"]):
+                        entry.check = entry.card.uid in self.menu.picked
+                entries.append(U.Entry("Confirm Bench", "done", help="Start the duel with the selected Basic Pokemon. A or tap again toggles a Basic."))
             self.review_menu = U.ListMenu(entries or [U.Entry("(empty)", enabled=False)],
-                                         "Your hand (%d)" % len(hand), row_h=38, cancel=False)
+                                         ("Choose Bench from hand" if self.mode == "bench" else "Choose Active from hand"), row_h=38, cancel=False)
         else:
             self.review_menu = None
             if self.menu and not getattr(self.menu, "zoomview", False):
@@ -1104,6 +1124,27 @@ class Context:
         self.answer(str(card.uid))
         return True
 
+    def toggle_opening_bench(self):
+        entry = self.review_menu.current
+        if entry and entry.value == "done":
+            self.answer([c.uid for c in self.req["basics"] if c.uid in self.menu.picked][:5])
+            return
+        if not entry or not any(c is entry.card for c in self.req["basics"]):
+            audio.sfx("error")
+            return
+        uid = entry.card.uid
+        picked = self.menu.picked
+        if uid in picked:
+            picked.remove(uid)
+        elif len(picked) < 5:
+            picked.add(uid)
+        else:
+            audio.sfx("error")
+            return
+        self.bench_pick = set(picked)
+        entry.check = uid in picked
+        audio.sfx("move")
+
     def selection_review_input(self, presses, taps, board_taps):
         if self.selection_review == "hand":
             active = self.mode == "prompt" and getattr(self.req.get("prompt"), "kind", None) == "setup-active"
@@ -1112,7 +1153,9 @@ class Context:
                 self.close_selection_review()
                 return
             if any(SELECTION_REVIEW_RECT.collidepoint(p) for p in taps):
-                if not self.confirm_opening_review():
+                if self.mode == "bench":
+                    self.answer([c.uid for c in self.req["basics"] if c.uid in self.menu.picked][:5])
+                elif not self.confirm_opening_review():
                     self.close_selection_review()
                 return
             if "affirm" in presses:
@@ -1120,15 +1163,18 @@ class Context:
                     if not self.confirm_opening_review():
                         audio.sfx("error")
                 else:
-                    self.close_selection_review()
+                    self.toggle_opening_bench()
                 return
             # Touch a row to inspect it. Tapping the highlighted row is
             # deliberate selection; the explicit Choose Active button above
             # also commits directly, never returning to the old picker.
             r = self.review_menu.handle(presses, taps)
-            if active and r and r[0] == "select":
-                if not self.confirm_opening_review():
-                    audio.sfx("error")
+            if r and r[0] == "select":
+                if active:
+                    if not self.confirm_opening_review():
+                        audio.sfx("error")
+                elif self.mode == "bench":
+                    self.toggle_opening_bench()
             return
         if any(b in ("affirm", "cancel", "start") for b in presses) or any(B.R(self.layout.LOG_BOX).collidepoint(p) for p in board_taps):
             self.close_selection_review()
@@ -1155,7 +1201,7 @@ class Context:
                 U.gbc_card(self.mid, cur.card, (20, 24))
             menu.draw(self.mid, pygame.Rect(276, 12, 356, 388), style="gbc")
             if self.mode == "bench":
-                label = "Choose Bench"
+                label = "Confirm Bench (%d)" % len(self.menu.picked)
             elif self.opening_review_active_card():
                 label = "Choose Active"
             else:
@@ -1464,7 +1510,12 @@ class Context:
         hits = [a for r, a in spots if r.inflate(6, 6).collidepoint(bx, by)]
         if len(hits) == 1:
             audio.sfx("select")
-            self.confirm_touch("Play %s?" % T.clean(T.card_name(card)), lambda: self.answer(hits[0]))
+            if hits[0].kind == "trainer":
+                self.answer(hits[0])
+            else:
+                self.confirm_touch("Play %s?" % T.clean(T.card_name(card)), lambda: self.answer(hits[0]))
+        elif hits and all(a.kind == "trainer" for a in hits):
+            self.play_card(card)
         elif hits:
             self.confirm_touch("Play %s?" % T.clean(T.card_name(card)), lambda: self.play_card(card))
         else:
@@ -1660,7 +1711,7 @@ class Context:
             if r[0] == "cancel":
                 self.pop()
             elif r[0] == "act":
-                if taps and not presses:
+                if taps and not presses and getattr(r[1], "kind", None) != "trainer":
                     def commit():
                         self.pop()
                         self.answer(r[1])
@@ -1849,7 +1900,6 @@ class Context:
                     return
                 elif b == "affirm" and self.cursor and self.cursor[0] == "mon" and self.cursor[1] in self.aim["acts"]:
                     a = self.aim["acts"][self.cursor[1]]
-                    self.aim = None
                     self.answer(a)
                     return
             for pos in taps:
@@ -1857,8 +1907,10 @@ class Context:
                     if B.R(r).collidepoint(pos):
                         a = self.aim["acts"][k[1]]
                         self.cursor = k
-                        self.confirm_touch("Use on %s?" % T.clean(mon_name(self.find_mon(k[1]))),
-                                           lambda: self.answer(a))
+                        if a.kind == "trainer":
+                            self.answer(a)
+                        else:
+                            self.confirm_touch("Use on %s?" % T.clean(mon_name(self.find_mon(k[1]))), lambda: self.answer(a))
                         return
                 self.aim = None                         # a tap anywhere else: never mind
                 audio.sfx("back")

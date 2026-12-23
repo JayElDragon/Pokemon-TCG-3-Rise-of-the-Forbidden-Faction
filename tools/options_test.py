@@ -98,7 +98,7 @@ run([key("affirm")], frames=3)
 check(m.mode == "options" and m.opts is not None and m.opts.mode == "options", "start menu: A on Options opens it")
 P = m.opts
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "done"], "rows before the credits: %s" % rows)
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "review_opening_hand", "confirm_item_use", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "done"], "rows before the credits: %s" % rows)
 
 
 def go_to(name):
@@ -113,6 +113,16 @@ def step(name, button, times=1):
     for _ in range(times):
         run([key(button)])
 
+
+# ---- V71 independent duel convenience controls
+check(options.VALUES["review_opening_hand"] == options.VALUES["confirm_item_use"] == 1, "V71 preferences default on")
+step("review_opening_hand","left")
+check(options.VALUES["review_opening_hand"] == 0 and options.VALUES["confirm_item_use"] == 1, "opening review toggles independently")
+step("confirm_item_use","left")
+check(options.VALUES["confirm_item_use"] == 0 and options.VALUES["review_opening_hand"] == 0, "item confirm toggles independently")
+step("review_opening_hand","right");step("confirm_item_use","right")
+if os.environ.get("V71_CAPTURE"):
+    P.draw_options();pygame.image.save(screen,os.path.join(os.environ["V71_CAPTURE"],"options-v71.png"))
 
 # ---- Music
 pygame.mixer.init()
@@ -344,7 +354,7 @@ P.mode = "options"
 P.option_index = 0
 m.opts, m.mode = P, "options"
 rows = [k for k, _n in P.OPTIONS]
-check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "unlimited", "done"], "beaten: the Unlimited row appears")
+check(rows == ["music", "sfx", "trophy_alerts", "text", "bold_text", "text_size", "duel", "review_opening_hand", "confirm_item_use", "screen", "pixel_scale", "hdcards", "orient", "portrait_size", "fps", "touch", "controls", "unlimited", "done"], "beaten: the Unlimited row appears")
 step("unlimited", "right")
 rows = [k for k, _n in P.OPTIONS]
 check(options.label("unlimited") == "Symmetric" and "level" not in rows, "Unlimited Symmetric: obsolete CPU level row stays removed")
