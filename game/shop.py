@@ -34,10 +34,9 @@ CYCLE = 1200                      # ms each pack shows in the preview
 
 
 def owned(pd, set_id):
-    """(different cards owned, cards in the set). Cards from the Trading Post don't count."""
+    """(different cards owned, cards in the set), regardless of acquisition source."""
     ids = [k for k, c in CARDS.items() if c.set == set_id]
-    traded = pd.event_flags.get("traded", {})
-    return sum(1 for k in ids if pd.card_pool.get(k, 0) - traded.get(k, 0) > 0), len(ids)
+    return sum(1 for k in ids if pd.card_pool.get(k, 0) > 0), len(ids)
 
 
 def coins_text(n):

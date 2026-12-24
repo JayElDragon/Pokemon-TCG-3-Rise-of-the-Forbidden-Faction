@@ -846,6 +846,7 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
         if evo:
             t = await g.pick_mon(p, "snipe", evo, "prompt.q.n.devolveWhich", {"c": atk.name}, "", lambda m: len(m.stack) * 10 + m.damage)
             if await g.flip("attack", {"atk": atk.name}, [O("x.devolve"), O("nothing")]):
+                g.release_retreat_holds(o, t)
                 c = t.stack.pop()
                 o.deck.append(c)
                 E().shuffle(o.deck)
@@ -1076,6 +1077,7 @@ async def post(g, p, o, a, d, atk, ctx, dealt):
             t = await g.pick_mon(p, "snipe", evo, "prompt.q.n.devolveWhich", {"c": atk.name}, "",
                                  lambda m: (1 if g.owner_of(m) is not p else -1) * (len(m.stack) * 10 + m.damage))
             q = g.owner_of(t)
+            g.release_retreat_holds(q, t)
             c = t.stack.pop()
             q.hand.append(c)
             t.status = Obj()

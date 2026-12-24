@@ -3,8 +3,8 @@ with Charity behind the counter and Jumbo Stevo on the sofa (both drawn into the
 
 Charity trades any card for 5 spare cards one rarity lower (common < uncommon < rare; a common
 costs 5 commons). Spare means owned and not in the deck; basic energy doesn't count. After a
-trade the player must win 3 duels elsewhere before the next one. Traded cards don't count in the
-album (shop.owned reads event_flags["traded"]).
+trade the player must win 3 duels elsewhere before the next one. Traded cards count in the
+album like any other owned card; trade history is retained separately.
 
 Jumbo Stevo awards the jumbo promos on his first defeat; rematches pay coins only.
 """

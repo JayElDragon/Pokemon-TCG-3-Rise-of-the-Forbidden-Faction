@@ -572,6 +572,7 @@ async def play(g, p, o, c, act, L):
             g.plog(p, "log.bench", {"c": C(x)})
         shuffle(p.deck)
     elif tk == "hyperDevolution":
+        g.release_retreat_holds(p, m)
         top = m.stack.pop()
         p.hand.append(top)
         m.status = Obj()

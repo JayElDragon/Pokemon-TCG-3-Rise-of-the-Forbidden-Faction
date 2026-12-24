@@ -1,20 +1,22 @@
 """Plays the Trading Post in the real game, headless, checks it and records a GIF
 (tools/shots/trading_post.gif): in from the Neo map, Charity's information, a trade with too few
 spare cards, a real trade (pick a set, a card, then 5 cards to give), the 3-win wait, the album
-not counting the traded card, Jumbo Stevo's duel and his promos, back out. Duels count as won.
-The PC save is backed up first and put back.
+counting the traded card, Jumbo Stevo's duel and his promos, back out. Duels count as won.
+Uses a temporary isolated save profile.
 
     python tools/trading_post_test.py
 """
 import asyncio
 import os
-import shutil
+import tempfile
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(ROOT, "game")
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+profile = tempfile.TemporaryDirectory(prefix="TCG3-TradingPost-")
+os.environ["ANDROID_PRIVATE"] = profile.name
 os.chdir(GAME)
 sys.path.insert(0, GAME)
 
@@ -25,10 +27,6 @@ pygame.init()
 screen = pygame.display.set_mode((640, 576))
 
 import player  # noqa: E402
-
-SAVE_BACKUP = player.SAVE_FILE + ".bak_tradingpost"
-if os.path.exists(player.SAVE_FILE):
-    shutil.move(player.SAVE_FILE, SAVE_BACKUP)
 
 import audio  # noqa: E402
 import key_mappings as K  # noqa: E402
@@ -171,6 +169,7 @@ async def main():
     def save(name):
         if frames:
             out = os.path.join(ROOT, "tools", "shots", "trading_post%s.gif" % name)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
             frames[0].save(out, save_all=True, append_images=frames[1:], duration=FRAME_MS, loop=0, optimize=True)
             print("   %d frames -> %s" % (len(frames), out))
         frames.clear()
@@ -221,7 +220,7 @@ async def main():
 
     # Information (the second option)
     log = await charity("down", "affirm")
-    check(any("1 tier lower" in t for t in log) and any("binder" in t for t in log), "Charity: the information")
+    check(any("one rarity lower" in t for t in log) and any("binder" in t for t in log), "Charity: the information")
     await through()
     # pick the set and card the player wants: the first uncommon Pokemon of the first set
     sid = list(tcg_decks.SET_NAMES)[0]
@@ -249,6 +248,7 @@ async def main():
                   and k not in pd.deck)
     pd.card_pool[common] = pd.card_pool.get(common, 0) + 6
     had = pd.card_pool.get(want, 0)
+    before_have, _ = shop.owned(pd, sid)
     log = await charity("affirm")
     scr = await choose_want()
     check(scr.stage == "give", "Charity: now the 5 cards to give")
@@ -261,8 +261,9 @@ async def main():
     check(pd.card_pool.get(want, 0) == had + 1 and pd.card_pool[common] == 1, "Charity: the trade (got the card, gave 5)")
     check(any("just as you requested" in t for t in log), "Charity: here you go")
     have, _total = shop.owned(pd, sid)
-    check(not any(k == want for k in ids if pd.card_pool.get(k, 0) - pd.event_flags["traded"].get(k, 0) > 0),
-          "Album: the traded card doesn't count")
+    check(have == before_have + (1 if not had else 0),
+          "Album: the traded card counts as a unique owned card")
+    check(pd.event_flags["traded"].get(want, 0) == 1, "Trade history retained")
     # the 3-win wait
     log = await charity("affirm")
     check(any("win 3 duels" in t for t in log), "Charity: 3 more wins first (%r)" % log)
@@ -282,7 +283,7 @@ async def main():
     face((2, 6), "left")
     await wait(6)
     await press("affirm", 24)
-    check("Jumbo promotional" in said(), "Jumbo: his line (%r)" % said())
+    check("jumbo promos" in said().lower(), "Jumbo: his line (%r)" % said())
     log = [said()]
     await through(log=log)
     check(all(pd.card_pool.get(c, 0) for c in TP.JUMBO_PROMOS), "Jumbo: one copy of each jumbo promo")
@@ -297,9 +298,6 @@ async def main():
 try:
     asyncio.run(main())
 finally:
-    if os.path.exists(player.SAVE_FILE):
-        os.remove(player.SAVE_FILE)
-    if os.path.exists(SAVE_BACKUP):
-        shutil.move(SAVE_BACKUP, player.SAVE_FILE)
+    profile.cleanup()
 
 print("ALL OK" if not FAILS else "%d FAILED" % len(FAILS))

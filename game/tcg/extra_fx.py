@@ -220,6 +220,7 @@ async def attach_from(g, p, m, en):
 async def evolve_into(g, p, m, card):
     frm = m.name
     await g._hook("on_evolve", p, m, card)
+    g.release_retreat_holds(p, m)
     m.stack.append(card)
     m.played_turn = g.turn
     m.status = Obj()

@@ -2234,8 +2234,10 @@ class Context:
         for x in acts:
             if x.kind == "power" and x.target is m and x.pkind == "xt.drop":
                 rows.append(DZ.Row("discard_doll", T.label(x.label), x, help=card_help(m.card)))
-        if m is me.active and any(x.kind == "retreat" for x in acts):
-            cost = next(x.cost for x in acts if x.kind == "retreat")
+        if m is me.active and acts:
+            retreat = next((x for x in acts if x.kind == "retreat"), None)
+            cost = g.retreat_cost(me, m)
+            blocked = "" if retreat else (g.retreat_block_reason(me) or "Can't retreat now")
             why = ""
             printed = getattr(m.card, "retreat", cost) or 0
             if cost < printed:              # the card says more: say what lowered it (user, 2026-12-16)
@@ -2246,8 +2248,13 @@ class Context:
                     why = " (Card: %d. Balloon Berry makes it free.)" % printed
                 else:
                     why = " (Card: %d. Lowered this turn.)" % printed
+            elif cost > printed:
+                why = " (Card: %d. Effects in play increase it.)" % printed
+            help_text = "Switch it with a Benched Pokemon. Costs %d Energy.%s" % (cost, why)
+            if blocked:
+                help_text = "%s. %s" % (T.clean(blocked), help_text)
             rows.append(DZ.Row("retreat", "Retreat", None, ["Colorless"] * cost,
-                               help="Switch it with a Benched Pokemon. Costs %d Energy.%s" % (cost, why)))
+                               help=help_text, enabled=bool(retreat), note=T.clean(blocked)))
         if acts and m in me.bench:
             # Only Switch is offered here; Retreat uses its regular menu.
             switch = next((x for x in acts if x.kind == "trainer" and x.target is m

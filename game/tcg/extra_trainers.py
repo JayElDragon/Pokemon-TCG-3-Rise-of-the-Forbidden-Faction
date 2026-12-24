@@ -455,6 +455,7 @@ async def play(g, p, o, c, act, L):
         if card:
             frm = m.name
             await g._hook("on_evolve", p, m, card)
+            g.release_retreat_holds(p, m)
             m.stack.append(g.take_from_hand(p, card))
             m.played_turn = g.turn
             m.status = Obj()

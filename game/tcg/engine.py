@@ -319,6 +319,42 @@ class Game:
             c += m.effects.retreatUp.n
         return max(0, c)
 
+    def retreat_block_reason(self, p):
+        """Explain the same rules that determine whether the Active may retreat."""
+        a = p.active
+        if a is None:
+            return "No Active Pokemon"
+        if not p.bench:
+            return "No Benched Pokemon"
+        if a.id in (p.flags.retreat_failed or ()):
+            return "Confused retreat failed this turn"
+        if a.status.asleep:
+            return "Asleep"
+        if a.status.paralyzed:
+            return "Paralyzed"
+        nr = a.effects.noRetreat
+        o = self.opp(p)
+        if nr:
+            if nr.holder is None:
+                return "Blocked by an attack effect"
+            if o.active and o.active.id == nr.holder:
+                return "Blocked by %s's Mean Look" % o.active.name
+        if XT.no_retreat(a):
+            return "This Trainer cannot retreat"
+        if XPN.no_retreat(self, p, a):
+            return "Blocked by %s's Pokemon Power" % o.active.name
+        short = self.retreat_cost(p, a) - len(a.energy_types)
+        if short > 0:
+            return "Needs %d more Energy" % short
+        return ""
+
+    def release_retreat_holds(self, p, holder):
+        """Holder-dependent effects end as soon as that Pokemon leaves/evolves."""
+        for m in self.all_mons(self.opp(p)):
+            nr = m.effects.noRetreat
+            if nr and nr.holder == holder.id:
+                m.effects.pop("noRetreat", None)
+
     def bench_max(self):
         return 4 if self.stadium_is("narrow") else MAX_BENCH
 
@@ -511,6 +547,7 @@ class Game:
 
     def remove_from_play(self, p, m):
         if p.active is m:
+            self.release_retreat_holds(p, m)
             p.active = None
         else:
             p.bench.remove(m)
@@ -728,8 +765,7 @@ class Game:
 
         a = p.active
         cost = self.retreat_cost(p, a) if a else 0
-        stuck = a and (a.status.asleep or a.status.paralyzed)
-        if a and a.id not in (p.flags.retreat_failed or ()) and p.bench and not stuck and not a.effects.noRetreat and not XT.no_retreat(a) and not XPN.no_retreat(self, p, a) and len(a.energy_types) >= cost:
+        if not self.retreat_block_reason(p):
             for b in p.bench:
                 add("retreat", lbl("retreat", {"from": a.name, "to": b.name}), {"target": b, "cost": cost})
 
@@ -1152,6 +1188,7 @@ class Game:
         elif k == "evolve":
             m, frm = act.target, act.target.name
             await self._hook("on_evolve", p, m, act.card)
+            self.release_retreat_holds(p, m)
             m.stack.append(self.take_from_hand(p, act.card))
             m.played_turn = self.turn
             m.status = Obj()
@@ -1436,6 +1473,7 @@ class Game:
         elif tk == "ltSurge":
             b = await self.pick_card(p, "setup-active", [x for x in p.hand if is_basic(x)], "prompt.q.newActive", {"c": C(c)}, "", unique=False, ai=lambda x: x.hp)
             old = p.active
+            self.release_retreat_holds(p, old)
             old.status = Obj()
             old.effects = Obj()
             p.bench.append(old)
@@ -1609,6 +1647,7 @@ class Game:
                 if c:
                     await self._hook("on_evolve", p, m, c)
                     frm = m.name
+                    self.release_retreat_holds(p, m)
                     m.stack.append(self.search_deck(p, c))
                     m.status = Obj()
                     m.effects = Obj()
@@ -1649,6 +1688,7 @@ class Game:
 
     def swap_active(self, p, benched):
         old = p.active
+        self.release_retreat_holds(p, old)
         old.status = Obj()
         old.effects = kept_effects(old.effects)
         p.bench[p.bench.index(benched)] = old
@@ -2340,6 +2380,7 @@ class Game:
             await self._hook("on_ko", p, m)
             p.discard += m.all_cards()
             if p.active is m:
+                self.release_retreat_holds(p, m)
                 p.active = None
             else:
                 p.bench.remove(m)

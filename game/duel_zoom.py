@@ -216,7 +216,8 @@ class AttackPicker:
         i = self.index
         for _ in range(n):
             i = (i + d) % n
-            if self.rows[i].enabled:
+            if self.rows[i].enabled or self.rows[i].kind == "retreat":
+                # Let pad users inspect the reason why Retreat is blocked.
                 break
         if i != self.index:
             self.index = i
