@@ -361,7 +361,8 @@ class LakesideHall:
         self.obstacles = [pygame.Rect(x * T, y * T, T, T) for y, row in enumerate(HALL) for x, c in enumerate(row)
                           if c == "#"]
         self.step_triggers = [LakesideHallExit]
-        self.npcs = [RANGER_NPCS[k] for k in present(ff_base.PD)] if ff_base.PD else [RANGER_NPCS["Red"]]
+        self.npcs = ([RANGER_NPCS[k] for k in present(ff_base.PD)] if ff_base.PD else [RANGER_NPCS["Red"]])
+        self.npcs.append(map_npcs.NeoLakesideClerk)
 
 
 class LakesideHallExit(mapinfo.BaseExitClass):

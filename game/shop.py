@@ -83,6 +83,32 @@ def neo_clerk(npc, ic):
     return g
 
 
+NEO_OUTPOSTS = {
+    "Perrie": ("Trading Post", "We're right next to the Trading Post. Charity handles trades; I sell booster packs and boxes."),
+    "Pansy": ("Neo Stadium", "Stock up before facing the Grandmasters! I sell the same boosters as Polly at the airport."),
+    "Petunia": ("Lakeside Hall", "Between challenges, you can stock up on packs and boxes right here."),
+}
+
+
+def neo_outpost_clerk(npc, ic):
+    """The three Neo outposts all use the normal shared shop and medal gates."""
+    pd = ic.player_data
+    name = npc.name
+    place, welcome = NEO_OUTPOSTS[name]
+    portrait = clerk_portrait()
+    g = Gauntlet(ic)
+    visited = pd.event_flags.setdefault("met_neo_outpost_clerks", [])
+    if name not in visited:
+        visited.append(name)
+        g.steps.append(g.say("Hi! I'm %s. %s" % (name, welcome), name, portrait))
+    else:
+        g.steps.append(g.say("Back for boosters? You have %s." % coins_text(pd.coins), name, portrait))
+    g.steps.append(("overlay", lambda: Shop(ic, name, counter_label=place.upper() + " COUNTER")))
+    g.steps.append(g.say("Good luck with your next duel!", name, portrait))
+    g.start(npc)
+    return g
+
+
 def lounge_clerk(npc, ic):
     """The card counter in a club lounge: one of Penny's sisters runs each one."""
     pd = ic.player_data

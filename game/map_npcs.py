@@ -898,6 +898,11 @@ NeoNadia = type("NeoNadia", (story_npc("Nadia", 78, None, (4, 8), "up", "neo_fli
 Penny = story_npc("Penny", 18, None, (7, 3), "down", "shop.clerk")
 Polly = story_npc("Polly", 18, None, (4, 3), "down", "shop.neo_clerk")
 
+# Neo card shops: off the main aisles, with the same clerk art as Polly.
+NeoTradingClerk = story_npc("Perrie", 18, None, (7, 5), "down", "shop.neo_outpost_clerk")
+NeoStadiumClerk = story_npc("Pansy", 18, None, (11, 10), "up", "shop.neo_outpost_clerk")
+NeoLakesideClerk = story_npc("Petunia", 18, None, (8, 8), "left", "shop.neo_outpost_clerk")
+
 # Ishihara's house (the owner is away; Tammy looks after his card library)
 Tamsin = story_npc("Tammy", 94, None, (2, 2), "down", "townsfolk.librarian", sheet="GB3", portrait_file="neo/tammy_ishihara.png")
 

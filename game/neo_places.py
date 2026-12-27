@@ -150,7 +150,7 @@ class NeoStadium:
     def __init__(self):
         self.bg_image, self.obstacles = _room("neo stadium.png", STADIUM)
         self.step_triggers = [NeoStadiumExit]
-        self.npcs = list(GRANDMASTERS)
+        self.npcs = list(GRANDMASTERS) + [map_npcs.NeoStadiumClerk]
 
 
 class NeoStadiumExit(mapinfo.BaseExitClass):

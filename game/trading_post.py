@@ -16,6 +16,7 @@ import characters
 import economy
 import map_helpers
 import mapinfo
+import map_npcs
 import tcg_decks as D
 import tcg_ui as U
 from gauntlet import Gauntlet
@@ -337,6 +338,7 @@ class TradingPost:
                           for x, c in enumerate(row) if c == "#"]
         self.step_triggers = [TradingPostExit]
         self.interact_object_triggers = [CharityCounter, JumboSofa]
+        self.npcs = [map_npcs.NeoTradingClerk]
 
 
 class TradingPostExit(mapinfo.BaseExitClass):
